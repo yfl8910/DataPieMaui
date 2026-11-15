@@ -45,10 +45,11 @@ public sealed class QueryResultSnapshot : IDisposable
         Connection = connection;
         Source = source;
     }
-    public QueryResultSnapshot SearchFull(Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int>? matchColumns = null)
+    public QueryResultSnapshot SearchFull(Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int>? matchColumns = null,
+        CancellationToken cancellation = default)
     {
         if (archive == null) throw new InvalidOperationException("The full query result is not available. Run the query again to enable full-result search.");
-        return new QueryResultSnapshot(archive.Search(matcher, matchColumns: matchColumns), Connection, Source, formats, archive);
+        return new QueryResultSnapshot(archive.Search(matcher, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, formats, archive);
     }
     public bool HasArchive => archive != null;
     public void Export(string path, bool csv)

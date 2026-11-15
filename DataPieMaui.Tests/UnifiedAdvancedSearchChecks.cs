@@ -119,6 +119,21 @@ internal static class UnifiedAdvancedSearchChecks
                 var narrowMatch = snapshot.SearchFull(get => (string)get("1") == "row 1505", new[] { 1 });
                 Check(narrowMatch.RowCount == 1 && ((byte[])narrowMatch.GetValue(0, 3)).SequenceEqual(new byte[] { 0, 254, 255 }),
                     "Column-limited search did not restore the binary value of the matching row");
+                using (var cancelSearch = new CancellationTokenSource())
+                {
+                    int visited = 0;
+                    try
+                    {
+                        snapshot.SearchFull(_ =>
+                        {
+                            if (++visited == 5) cancelSearch.Cancel();
+                            return false;
+                        }, new[] { 1 }, cancelSearch.Token);
+                        throw new Exception("Canceled search scanned the entire archive");
+                    }
+                    catch (OperationCanceledException ex) when (ex.CancellationToken == cancelSearch.Token) { }
+                    Check(visited == 5, "Archive search continued matching rows after cancellation");
+                }
                 await preview.ApplyPreviewConditionsAsync(new[] { new SearchCondition("1", "row 1505") }); await preview.CopyAsync(true);
                 Check(desktop.Text!.Contains("1505\trow 1505") && desktop.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 2, "Simple search did not find rows beyond the initial preview");
                 var config = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("last", "0", "Greater", "1500") }) }, Array.Empty<AnalysisParameter>());

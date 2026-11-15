@@ -102,12 +102,18 @@ internal static class TableEditorChecks
             session.NavigateToPage(1);
             Check(Convert.ToInt64(session.Data.Rows[0]["Id"]) == 101 && session.Data.Rows.Count == 100,
                 "Forward paging skipped a row after an earlier row was removed");
+            Check(!session.IsInsertable("Id"), "Paging made the generated rowid key insertable");
+            Execute("ALTER TABLE SearchRows ADD COLUMN Status TEXT NOT NULL DEFAULT 'new'; ALTER TABLE SearchRows ADD COLUMN Label TEXT GENERATED ALWAYS AS (upper(Name)) VIRTUAL;");
             session.NavigateToPage(0);
             Check(session.Data.Rows.Count == 99 && Convert.ToInt64(session.Data.Rows[98]["Id"]) == 100 && session.HasNext,
                 "Backward paging repeated the next page's first record or reversed the display");
+            Check(session.HasDefault("Status") && !session.Data.Columns["Status"]!.AllowDBNull
+                && !session.IsEditable("Label") && !session.IsInsertable("Label"), "Paging failed to reload metadata after SQLite DDL");
             session.NavigateToPage(1);
-            Execute("INSERT INTO SearchRows VALUES(1,'match 1');");
-            Execute("INSERT INTO SearchRows VALUES(207,'match new');");
+            Check(session.HasDefault("Status") && !session.Data.Columns["Status"]!.AllowDBNull
+                && !session.IsEditable("Label") && !session.IsInsertable("Label"), "Cached metadata changed after another page load");
+            Execute("INSERT INTO SearchRows(Id,Name) VALUES(1,'match 1');");
+            Execute("INSERT INTO SearchRows(Id,Name) VALUES(207,'match new');");
             session.NavigateToPage(2);
             Check(session.TotalRows == 205, "Paging changed total count");
             Check(session.Data.Rows.Count == 6 && !session.HasNext && session.SearchColumn == "Name", "Paging lost filter or did not load current data");

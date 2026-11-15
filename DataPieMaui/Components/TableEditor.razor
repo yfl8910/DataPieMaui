@@ -218,7 +218,7 @@ else if (DialogOpen)
                     {
                         var columns = matchColumns.Select(name => int.Parse(name, CultureInfo.InvariantCulture)).ToArray();
                         QueryResultSnapshot filteredSnapshot;
-                        try { filteredSnapshot = await Task.Run(() => original.SearchFull(matcher, columns)); }
+                        try { filteredSnapshot = await SearchArchiveAsync(original, matcher, columns); }
                         catch (Exception ex) when (IsObsoleteSearch(original, ex)) { return; }
                         if (previewDisposed || !ReferenceEquals(Preview.Current, original)) return;
                         previewSnapshot = filteredSnapshot; previewMatcher = null;
@@ -483,7 +483,10 @@ else if (DialogOpen)
 @code {
     [Parameter] public QueryResultSession? Preview { get; set; }
     [Parameter] public IDesktopServices Desktop { get; set; } = default!;
+    [Parameter] public bool IsActive { get; set; } = true;
+    protected override bool ShouldRender() => IsActive;
     private QueryResultSnapshot? previewSnapshot;
+    private CancellationTokenSource? archiveSearch;
     private int[] previewOrder = [];
     private const int PreviewPageSize = 100;
     private int previewPage, previewSortColumn = -1;
@@ -529,7 +532,7 @@ else if (DialogOpen)
         try
         {
             var matchColumns = active.Select(c => int.Parse(c.Column, CultureInfo.InvariantCulture)).ToArray();
-            var snapshot = original.HasArchive ? await Task.Run(() => original.SearchFull(Matches, matchColumns)) : original;
+            var snapshot = original.HasArchive ? await SearchArchiveAsync(original, Matches, matchColumns) : original;
             if (previewDisposed || !ReferenceEquals(Preview.Current, original)) return;
             previewSnapshot = snapshot; previewMatcher = original.HasArchive ? null : Matches;
             previewAdvanced = null; previewDraftConditions = previewConditions = active;
@@ -591,5 +594,20 @@ else if (DialogOpen)
         }
         catch (Exception ex) { previewMessage = "Copy failed: " + ex.Message; }
     }
-    public void Dispose() { previewDisposed = true; if (Preview != null) Preview.Changed -= RefreshPreview; }
+    private async Task<QueryResultSnapshot> SearchArchiveAsync(QueryResultSnapshot original,
+        Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int> columns)
+    {
+        using var search = new CancellationTokenSource();
+        archiveSearch = search;
+        var cancellation = search.Token;
+        try { return await Task.Run(() => original.SearchFull(matcher, columns, cancellation), cancellation); }
+        finally { archiveSearch = null; }
+    }
+
+    public void Dispose()
+    {
+        previewDisposed = true;
+        if (Preview != null) Preview.Changed -= RefreshPreview;
+        archiveSearch?.Cancel();
+    }
 }

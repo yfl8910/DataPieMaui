@@ -107,6 +107,8 @@ else if (settingsDialog == "save-template")
 </CascadingValue>
 @code {
     [Parameter] public string InitialLanguage { get; set; } = "en";
+    [Parameter] public bool IsActive { get; set; } = true;
+    protected override bool ShouldRender() => IsActive;
     protected override string CurrentLanguage => Language ?? InitialLanguage;
     [Parameter, EditorRequired] public DataAnalysisSession Session { get; set; } = default!;
     [Parameter, EditorRequired] public IDesktopServices Desktop { get; set; } = default!;

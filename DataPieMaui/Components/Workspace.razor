@@ -79,15 +79,15 @@
                         <ChildContent>
                             @if (tab.Preview is { } preview)
                             {
-                                <TableEditor Preview="preview" Desktop="Controller.Context.Desktop" />
+                                <TableEditor Preview="preview" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
                             }
                             else if (tab.Editor is { } editor)
                             {
-                                <TableEditor Session="editor" ConnectionLabel="@tab.ConnectionLabel" Desktop="Controller.Context.Desktop" />
+                                <TableEditor Session="editor" ConnectionLabel="@tab.ConnectionLabel" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
                             }
                             else if (tab.Analysis is { } analysis)
                             {
-                                <DataAnalysis Session="analysis" Desktop="Controller.Context.Desktop" />
+                                <DataAnalysis Session="analysis" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
                             }
                         </ChildContent>
                         <ErrorContent><div class="callout danger">@L("Close and reopen this page to try again.", "请关闭并重新打开此页面。")</div></ErrorContent>

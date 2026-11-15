@@ -129,10 +129,11 @@ public sealed class QueryResultArchive : IDisposable
         14 => r.ReadBytes(r.ReadInt32()), 15 => r.ReadSByte(), 16 => r.ReadUInt16(), 17 => r.ReadUInt32(), 18 => r.ReadUInt64(),
         _ => throw new InvalidDataException("Invalid query snapshot value.")
     };
-    public QueryPreviewResult Search(Func<Func<string, object>, bool> matcher, int limit = 1000, IReadOnlyCollection<int> matchColumns = null)
+    public QueryPreviewResult Search(Func<Func<string, object>, bool> matcher, int limit = 1000,
+        IReadOnlyCollection<int> matchColumns = null, CancellationToken cancellation = default)
     {
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
-        return SearchRows(matcher, limit, matchColumns);
+        return SearchRows(matcher, limit, matchColumns, cancellation);
     }
 
     private static void Skip(BinaryReader reader)
@@ -153,8 +154,10 @@ public sealed class QueryResultArchive : IDisposable
         if (length > 0) reader.BaseStream.Seek(length, SeekOrigin.Current);
     }
 
-    private QueryPreviewResult SearchRows(Func<Func<string, object>, bool> matcher, int limit, IReadOnlyCollection<int> matchColumns)
+    private QueryPreviewResult SearchRows(Func<Func<string, object>, bool> matcher, int limit,
+        IReadOnlyCollection<int> matchColumns, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         using var input = OpenReadStream();
         using var reader = new BinaryReader(input, Encoding.UTF8, true);
         var rows = new List<object[]>(limit); bool truncated = false;
@@ -175,6 +178,7 @@ public sealed class QueryResultArchive : IDisposable
         Func<string, object> getValue = GetValue;
         for (long n = 0; n < RowCount; n++)
         {
+            cancellation.ThrowIfCancellationRequested();
             if (disposed) throw new OperationCanceledException("The query result was replaced.");
             long start = selected == null ? 0 : input.Position;
             for (int i = 0; i < row.Length; i++)
@@ -196,6 +200,7 @@ public sealed class QueryResultArchive : IDisposable
             rows.Add(row);
             row = new object[columns.Length];
         }
+        cancellation.ThrowIfCancellationRequested();
         return QueryPreviewResult.FromRows(columns, types, rows, truncated);
     }
     private FileStream OpenReadStream()

@@ -14,6 +14,7 @@ public sealed class TableEditorSession
     private readonly string connectionString, databaseType, destination;
     private readonly HashSet<string> keys;
     private string sqliteRowId;
+    private long? sqliteSchemaVersion;
     private readonly string rowIdAlias = "__editor_" + Guid.NewGuid().ToString("N");
     private readonly Dictionary<DataRow, object> rowIds = new();
     private readonly Dictionary<string, (string SqlType, bool ReadOnly, int Size)> metadata = new();
@@ -172,6 +173,15 @@ public sealed class TableEditorSession
         access.conn.Open();
         using var command = access.conn.CreateCommand();
         command.CommandTimeout = 30;
+        bool sqlite = databaseType == "SQLITE";
+        long? schemaVersion = null;
+        if (sqlite)
+        {
+            // This cookie changes on DDL, letting ordinary paging reuse metadata across connections.
+            command.CommandText = "PRAGMA main.schema_version";
+            schemaVersion = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+        bool reuseMetadata = sqlite && !refreshCount && schemaVersion == sqliteSchemaVersion;
         var predicate = BuildPredicate(conditions, advanced);
         SearchConditions.Bind(command, predicate.Parameters);
         string filter = predicate.Sql.Length == 0 ? "" : " WHERE " + predicate.Sql;
@@ -205,26 +215,40 @@ public sealed class TableEditorSession
             ? $"SELECT * FROM {destination}{filter} ORDER BY {order} OFFSET {offset} ROWS FETCH NEXT {PageSize + 1} ROWS ONLY"
             : $"SELECT {projection} FROM {destination}{filter} ORDER BY {order} LIMIT {PageSize + 1} OFFSET {offset}";
         using var reader = command.ExecuteReader(CommandBehavior.KeyInfo);
-        using var schema = reader.GetSchemaTable();
-        var nextMetadata = new Dictionary<string, (string, bool, int)>();
-        var nextInsertable = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = 0; i < reader.FieldCount; i++)
+        if (reuseMetadata)
         {
-            if (reader.GetName(i) == rowIdAlias) continue;
-            DataRow info = schema.Rows[i];
-            bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
-            string type = reader.GetDataTypeName(i).ToLowerInvariant();
-            if (!Flag("IsReadOnly") && !Flag("IsExpression") && !Flag("IsAutoIncrement")
-                && type is not ("timestamp" or "rowversion") && Comparable(reader.GetFieldType(i)) && reader.GetFieldType(i) != typeof(byte[]))
-                nextInsertable.Add(reader.GetName(i));
-            nextMetadata.Add(reader.GetName(i), (type, Flag("IsReadOnly") || Flag("IsExpression") || Flag("IsAutoIncrement")
-                || keys.Contains(reader.GetName(i)) || type is "timestamp" or "rowversion" || !Comparable(reader.GetFieldType(i))
-                || reader.GetFieldType(i) == typeof(byte[]), databaseType == "SQLITE" ? 0 : Convert.ToInt32(info["ColumnSize"])));
+            int firstColumn = sqliteRowId == null ? 0 : 1;
+            reuseMetadata = reader.FieldCount == Data.Columns.Count + firstColumn;
+            for (int i = firstColumn; reuseMetadata && i < reader.FieldCount; i++)
+            {
+                var column = Data.Columns[i - firstColumn];
+                reuseMetadata = column.ColumnName == reader.GetName(i) && column.DataType == reader.GetFieldType(i);
+            }
+        }
+        var nextMetadata = reuseMetadata ? null : new Dictionary<string, (string, bool, int)>();
+        var nextInsertable = reuseMetadata ? null : new HashSet<string>(StringComparer.Ordinal);
+        if (!reuseMetadata)
+        {
+            using var schema = reader.GetSchemaTable();
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                if (reader.GetName(i) == rowIdAlias) continue;
+                DataRow info = schema.Rows[i];
+                bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
+                string type = reader.GetDataTypeName(i).ToLowerInvariant();
+                var fieldType = reader.GetFieldType(i);
+                if (!Flag("IsReadOnly") && !Flag("IsExpression") && !Flag("IsAutoIncrement")
+                    && type is not ("timestamp" or "rowversion") && Comparable(fieldType) && fieldType != typeof(byte[]))
+                    nextInsertable.Add(reader.GetName(i));
+                nextMetadata.Add(reader.GetName(i), (type, Flag("IsReadOnly") || Flag("IsExpression") || Flag("IsAutoIncrement")
+                    || keys.Contains(reader.GetName(i)) || type is "timestamp" or "rowversion" || !Comparable(fieldType)
+                    || fieldType == typeof(byte[]), sqlite ? 0 : Convert.ToInt32(info["ColumnSize"])));
+            }
         }
         var next = new DataTable();
         try
         {
-            if (databaseType == "SQLITE")
+            if (sqlite)
             {
                 // DataTable.Load imports provider constraints, including VARCHAR(n) lengths
                 // and key comparisons that need not match SQLite's rules. Preserve every row.
@@ -235,12 +259,15 @@ public sealed class TableEditorSession
                     reader.GetValues(values);
                     next.Rows.Add(values);
                 }
+                if (reuseMetadata)
+                    foreach (DataColumn column in Data.Columns)
+                        next.Columns[column.ColumnName].AllowDBNull = column.AllowDBNull;
             }
             else next.Load(reader);
         }
         catch { next.Dispose(); throw; }
         reader.Close();
-        if (databaseType == "SQLITE")
+        if (sqlite && !reuseMetadata)
         {
             // SQLite's reader schema does not mark generated table columns read-only.
             using var columns = access.conn.CreateCommand();
@@ -293,8 +320,12 @@ public sealed class TableEditorSession
         }
         next.AcceptChanges();
         Data.Dispose(); Data = next;
-        metadata.Clear(); foreach (var entry in nextMetadata) metadata.Add(entry.Key, entry.Value);
-        insertable.Clear(); insertable.UnionWith(nextInsertable);
+        if (!reuseMetadata)
+        {
+            metadata.Clear(); foreach (var entry in nextMetadata) metadata.Add(entry.Key, entry.Value);
+            insertable.Clear(); insertable.UnionWith(nextInsertable);
+        }
+        sqliteSchemaVersion = schemaVersion;
         Page = page; HasNext = hasNext;
         TotalRows = totalRows;
         Conditions = conditions.ToArray();
