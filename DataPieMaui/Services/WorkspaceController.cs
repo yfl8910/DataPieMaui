@@ -6,6 +6,7 @@ namespace DataPieMaui.Services;
 public sealed class WorkspaceController
 {
     public WorkspaceContext Context { get; }
+    internal WorkspaceTabs Tabs { get; }
     public DatabaseConversionService Conversion { get; }
     public bool IsOperationRunning => Context.Operations.IsRunning;
     public bool CanClose => Context.Dialogs.Current?.Procedure is { } procedure ? !procedure.Running : Context.Dialogs.Current?.Editor is { } editor
@@ -18,7 +19,11 @@ public sealed class WorkspaceController
     }
 
     public WorkspaceController(IDesktopServices desktop, string storePath)
+        : this(desktop, storePath, new WorkspaceTabs()) { }
+
+    internal WorkspaceController(IDesktopServices desktop, string storePath, WorkspaceTabs tabs)
     {
+        Tabs = tabs;
         Context = new WorkspaceContext(desktop, storePath);
         Conversion = new DatabaseConversionService(Context);
     }
@@ -28,6 +33,7 @@ public sealed class WorkspaceController
         if (IsOperationRunning) return;
         Context.Section = section == "About" || section == "Connections" || Context.State.IsConnected
             ? section : "Connections";
+        Tabs.Activate(null);
         Context.Notify();
     }
 

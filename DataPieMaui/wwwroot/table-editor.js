@@ -1,6 +1,8 @@
 // Keep keyboard focus in the modal and return it to its opener on close.
 window.tableEditorModal = (() => {
     let current = null;
+    let currentPanel = null;
+    const rememberedBounds = new WeakMap();
     let opener = null;
     let normalBounds = null;
     let maximized = false;
@@ -79,7 +81,7 @@ window.tableEditorModal = (() => {
         return [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]')].filter(element => element.getClientRects().length > 0);
     }
     function keydown(event) {
-        if (!current) return;
+        if (!current || current.closest('[hidden]') || document.querySelector('#workspace-dialog[open]')) return;
         if (interactive() && !maximized && event.key.startsWith('Arrow') && (event.target.matches('[data-dialog-drag]') || event.target.matches('[data-dialog-resize]'))) {
             const step = event.shiftKey ? 40 : 10;
             const dx = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
@@ -106,21 +108,28 @@ window.tableEditorModal = (() => {
     document.addEventListener('keydown', keydown);
     return {
         sync() {
-            const selectAll = document.querySelector('[data-page-select-all]');
+            const panel = document.querySelector('.workspace-session:not([hidden])');
+            const selectAll = panel?.querySelector('[data-page-select-all]');
             if (selectAll) selectAll.indeterminate = selectAll.dataset.partial === 'true';
-            const dialog = document.querySelector('.editor-dialog');
+            if (document.querySelector('#workspace-dialog[open]')) return;
+            const dialog = panel?.querySelector('.editor-dialog');
+            if (current && dialog !== current && movable() && normalBounds)
+                rememberedBounds.set(currentPanel, normalBounds);
             if (dialog && dialog !== current) {
                 opener = document.activeElement;
                 current = dialog;
+                currentPanel = panel;
                 gesture = null;
-                normalBounds = null; maximized = false;
+                normalBounds = rememberedBounds.get(panel) ?? null;
+                maximized = false;
                 applyBounds();
                 // Focus the dialog heading area, never the destructive action.
                 current.focus();
             } else if (!dialog && current) {
                 gesture = null;
                 current = null;
-                if (opener?.isConnected) opener.focus();
+                currentPanel = null;
+                if (opener?.isConnected && !opener.closest('[hidden], [inert]')) opener.focus();
                 opener = null;
             } else if (dialog && !dialog.contains(document.activeElement)) {
                 dialog.focus();

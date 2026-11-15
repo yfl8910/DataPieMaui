@@ -1,4 +1,6 @@
 @implements IDisposable
+@using DataPieMaui.Services.Shared
+@inject IJSRuntime JS
 
 <CascadingValue Name="UiLanguage" Value="language">
 <div class="workspace-shell" lang="@language">
@@ -9,7 +11,7 @@
                 @foreach (var item in navigation)
                 {
                     bool enabled = item.Id is "Connections" or "About" || Controller.Context.State.IsConnected;
-                    <button class="nav-item @(Controller.Context.Section == item.Id ? "active" : "")" disabled="@(!enabled || Controller.Context.State.Busy)" aria-current="@(Controller.Context.Section == item.Id ? "page" : null)" @onclick="() => Controller.Navigate(item.Id)"><span class="nav-symbol" aria-hidden="true">
+                    <button class="nav-item @(Tabs.Active == null && Controller.Context.Section == item.Id ? "active" : "")" disabled="@(!enabled || Controller.Context.State.Busy)" aria-current="@(Tabs.Active == null && Controller.Context.Section == item.Id ? "page" : null)" @onclick="() => Controller.Navigate(item.Id)"><span class="nav-symbol" aria-hidden="true">
                         @if (item.Id == "TableDesign")
                         {
                             <svg class="nav-table-design-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">
@@ -25,14 +27,28 @@
         </aside>
         <div class="workspace-main">
             <header class="topbar">
-                <span>@L("Workspace", "工作台") / <strong>@Title</strong></span>
+                <span>@L("Workspace", "工作台") / <strong>@(Tabs.Active is { } active ? TabTitle(active) : Title)</strong></span>
                 <span class="connection-pill"><i class="@(Controller.Context.State.IsConnected ? "connected" : "")"></i>@(Controller.Context.State.IsConnected ? Controller.Context.State.Connection : L("Not connected", "未连接"))</span>
                 <select class="language-picker" aria-label="@L("Language", "界面语言")" value="@language" @onchange="ChangeLanguage" disabled="@Controller.Context.State.Busy">
                     <option value="en" lang="en">English</option>
                     <option value="zh-CN" lang="zh-CN">简体中文</option>
                 </select>
             </header>
-            <main class="page-content">
+            @if (Tabs.Items.Count > 0)
+            {
+                <div class="workspace-tab-strip" role="group" aria-label="@L("Open workspace pages", "已打开的工作台页面")">
+                    <button type="button" aria-pressed="@(Tabs.Active == null ? "true" : "false")" @onclick="() => Tabs.Activate(null)">@Title</button>
+                    @foreach (var tab in Tabs.Items)
+                    {
+                        var title = TabTitle(tab);
+                        <div class="workspace-tab" @key="tab">
+                            <button type="button" title="@title" aria-pressed="@(Tabs.Active == tab ? "true" : "false")" @onclick="() => Tabs.Activate(tab)">@title</button>
+                            <button type="button" class="workspace-tab-close" aria-label="@(L("Close", "关闭") + " " + title)" @onclick="() => CloseTabAsync(tab)">×</button>
+                        </div>
+                    }
+                </div>
+            }
+            <main class="page-content" hidden="@(Tabs.Active != null)">
                 <div class="page-heading"><p>@Description</p></div>
                 <CascadingValue Value="Controller" IsFixed="true">
                     <ErrorBoundary @ref="boundary">
@@ -56,6 +72,28 @@
                     </ErrorBoundary>
                 </CascadingValue>
             </main>
+            @foreach (var tab in Tabs.Items)
+            {
+                <section class="workspace-session" hidden="@(Tabs.Active != tab)" @key="tab" aria-label="@TabTitle(tab)">
+                    <ErrorBoundary>
+                        <ChildContent>
+                            @if (tab.Preview is { } preview)
+                            {
+                                <TableEditor Preview="preview" Desktop="Controller.Context.Desktop" />
+                            }
+                            else if (tab.Editor is { } editor)
+                            {
+                                <TableEditor Session="editor" ConnectionLabel="@tab.ConnectionLabel" Desktop="Controller.Context.Desktop" />
+                            }
+                            else if (tab.Analysis is { } analysis)
+                            {
+                                <DataAnalysis Session="analysis" Desktop="Controller.Context.Desktop" />
+                            }
+                        </ChildContent>
+                        <ErrorContent><div class="callout danger">@L("Close and reopen this page to try again.", "请关闭并重新打开此页面。")</div></ErrorContent>
+                    </ErrorBoundary>
+                </section>
+            }
         </div>
         <footer class="statusbar" aria-live="polite">
             <span class="status-dot @(Controller.Context.State.Busy ? "working" : "")"></span>
@@ -74,7 +112,9 @@
     [Parameter] public Action<string>? SaveLanguage { get; set; }
     private string language = "en";
     private bool disposed;
+    private bool hasRenderedTabs;
     private ErrorBoundary? boundary;
+    private WorkspaceTabs Tabs => Controller.Tabs;
     private readonly (string Id, string Label, string ChineseLabel, string Icon, string Description, string ChineseDescription)[] navigation =
     [
         ("Connections", "Database connection", "数据库连接", "◎", "Connect to a database or manage your saved connections.", "连接数据库或管理已保存的连接。"),
@@ -90,6 +130,25 @@
     private string Title => L(navigation.First(x => x.Id == Controller.Context.Section).Label, navigation.First(x => x.Id == Controller.Context.Section).ChineseLabel);
     private string Description => L(navigation.First(x => x.Id == Controller.Context.Section).Description, navigation.First(x => x.Id == Controller.Context.Section).ChineseDescription);
     private string L(string english, string chinese) => language == "zh-CN" ? chinese : english;
+    private string TabTitle(WorkspaceTab tab) => tab.Editor is { } editor
+        ? L("Edit", "编辑") + " · " + editor.TableName
+        : tab.Analysis is { } analysis
+            ? L("Analysis", "分析") + " · " + analysis.Source.TableName
+            : L("Query results", "查询结果");
+
+    private async Task CloseTabAsync(WorkspaceTab tab)
+    {
+        if (tab.IsBusy || (tab.HasDraft && Controller.IsOperationRunning))
+        {
+            Controller.Context.State.SetStatus("Wait for the operation to finish before closing this page.", "请等待操作完成后再关闭此页面。");
+            return;
+        }
+        if (Controller.Context.Dialogs.Current != null) return;
+        bool discard = tab.HasDraft && await Controller.Context.Dialogs.ConfirmAsync(
+            "Unsaved changes", "Discard the draft and close the table editor?", "Discard",
+            "未保存的更改", "放弃草稿并关闭表编辑器吗？", "放弃");
+        Tabs.Close(tab, discard);
+    }
     private void ChangeLanguage(ChangeEventArgs args)
     {
         if (args.Value is not string value || value is not ("en" or "zh-CN") || language == value) return;
@@ -100,8 +159,17 @@
     {
         language = InitialLanguage == "zh-CN" ? "zh-CN" : "en";
         Controller.Changed += Refresh;
+        Tabs.Changed += Refresh;
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        bool hasTabs = Tabs.Items.Count > 0;
+        if (!hasTabs && !hasRenderedTabs) return;
+        hasRenderedTabs = hasTabs;
+        try { await JS.InvokeVoidAsync("tableEditorModal.sync"); }
+        catch (JSDisconnectedException) { }
     }
     private void Refresh() => _ = InvokeAsync(() => { if (!disposed) StateHasChanged(); });
     private void Recover() => boundary?.Recover();
-    public void Dispose() { disposed = true; Controller.Changed -= Refresh; }
+    public void Dispose() { disposed = true; Controller.Changed -= Refresh; Tabs.Changed -= Refresh; }
 }

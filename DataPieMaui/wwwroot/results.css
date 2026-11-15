@@ -1,35 +1,30 @@
-:root { font-family: "Segoe UI", sans-serif; color: #233043; background: #f5f7fa; font-size: 14px; }
-* { box-sizing: border-box; }
-body { margin: 0; }
-main { height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 24px; }
-header, .toolbar, footer, .pagination { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-header, footer { justify-content: space-between; }
-h1 { font-size: 24px; margin: 0 0 4px; }
-p { margin: 0; color: #68778c; }
-.badge { color: #176b64; background: #e1f1ec; padding: 6px 12px; border-radius: 20px; }
-.toolbar strong { margin-right: auto; }
-button { font: inherit; padding: 8px 14px; border: 1px solid #cbd5df; border-radius: 6px; background: white; color: #233043; cursor: pointer; }
-button:hover:not(:disabled) { background: #e1f1ec; border-color: #176b64; }
-button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, tr:focus-visible, .table-scroll:focus-visible { outline: 2px solid #176b64; outline-offset: -2px; }
-.notice { background: #fff3d8; color: #735615; padding: 10px 14px; border-radius: 6px; }
-.table-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid #d8e0e9; border-radius: 8px; background: white; }
-table { border-collapse: separate; border-spacing: 0; min-width: 100%; text-align: left; }
-th { position: sticky; top: 0; z-index: 1; background: #e3ebef; border-bottom: 1px solid #cbd5df; white-space: nowrap; }
-th button { width: 100%; text-align: left; border: 0; background: transparent; font-weight: 600; padding: 10px 12px; }
-td { padding: 8px 12px; border-bottom: 1px solid #edf0f4; border-right: 1px solid #edf0f4; white-space: nowrap; max-width: 600px; overflow: hidden; text-overflow: ellipsis; }
-tbody tr:nth-child(even) { background: #f8fafb; }
-tbody tr:hover { background: #eef5f3; }
-tbody tr.selected { background: #d4ebe4; }
-.row-number { color: #68778c; min-width: 52px; text-align: right; padding: 8px 12px; }
-.null { color: #8794a5; font-style: italic; }
-.empty { padding: 40px; text-align: center; color: #68778c; }
-footer { font-size: 13px; color: #68778c; }
-#blazor-error-ui { display: none; position: fixed; bottom: 0; background: #fff3d8; width: 100%; padding: 16px; z-index: 10; }
-.reload { margin-left: 12px; }
-.search-toolbar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-.search-toolbar label { display: grid; gap: 4px; }
-.search-toolbar input, .search-toolbar select { font: inherit; padding: 8px 10px; border: 1px solid #cbd5df; border-radius: 6px; background: white; color: #233043; max-width: 100%; }
-.search-toolbar input { width: 320px; }
-.search-toolbar span { align-self: center; overflow-wrap: anywhere; }
-.search-toolbar input:focus-visible, .search-toolbar select:focus-visible { outline: 2px solid #176b64; }
+:where(.workspace-session) main { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 24px; }
+:where(.workspace-session) header, :where(.workspace-session) .toolbar, :where(.workspace-session) footer, :where(.workspace-session) .pagination { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+:where(.workspace-session) header, :where(.workspace-session) footer { justify-content: space-between; }
+:where(.workspace-session) h1 { font-size: 24px; margin: 0 0 4px; }
+:where(.workspace-session) p { margin: 0; color: #68778c; }
+:where(.workspace-session) .badge { color: #176b64; background: #e1f1ec; padding: 6px 12px; border-radius: 20px; }
+:where(.workspace-session) .toolbar strong { margin-right: auto; }
+:where(.workspace-session) button { font: inherit; padding: 8px 14px; border: 1px solid #cbd5df; border-radius: 6px; background: white; color: #233043; cursor: pointer; }
+:where(.workspace-session) button:hover:not(:disabled) { background: #e1f1ec; border-color: #176b64; }
+:where(.workspace-session) button:disabled { opacity: .5; cursor: default; }
+:where(.workspace-session) button:focus-visible, :where(.workspace-session) tr:focus-visible, :where(.workspace-session) .table-scroll:focus-visible { outline: 2px solid #176b64; outline-offset: -2px; }
+:where(.workspace-session) .notice { background: #fff3d8; color: #735615; padding: 10px 14px; border-radius: 6px; }
+:where(.workspace-session) .table-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid #d8e0e9; border-radius: 8px; background: white; }
+:where(.workspace-session) table { border-collapse: separate; border-spacing: 0; min-width: 100%; text-align: left; }
+:where(.workspace-session) th { position: sticky; top: 0; z-index: 1; background: #e3ebef; border-bottom: 1px solid #cbd5df; white-space: nowrap; }
+:where(.workspace-session) th button { width: 100%; text-align: left; border: 0; background: transparent; font-weight: 600; padding: 10px 12px; }
+:where(.workspace-session) td { padding: 8px 12px; border-bottom: 1px solid #edf0f4; border-right: 1px solid #edf0f4; white-space: nowrap; max-width: 600px; overflow: hidden; text-overflow: ellipsis; }
+:where(.workspace-session) tbody tr:nth-child(even) { background: #f8fafb; }
+:where(.workspace-session) tbody tr:hover { background: #eef5f3; }
+:where(.workspace-session) tbody tr.selected { background: #d4ebe4; }
+:where(.workspace-session) .row-number { color: #68778c; min-width: 52px; text-align: right; padding: 8px 12px; }
+:where(.workspace-session) .null { color: #8794a5; font-style: italic; }
+:where(.workspace-session) .empty { padding: 40px; text-align: center; color: #68778c; }
+:where(.workspace-session) footer { font-size: 13px; color: #68778c; }
+:where(.workspace-session) .search-toolbar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+:where(.workspace-session) .search-toolbar label { display: grid; gap: 4px; }
+:where(.workspace-session) .search-toolbar input, :where(.workspace-session) .search-toolbar select { font: inherit; padding: 8px 10px; border: 1px solid #cbd5df; border-radius: 6px; background: white; color: #233043; max-width: 100%; }
+:where(.workspace-session) .search-toolbar input { width: 320px; }
+:where(.workspace-session) .search-toolbar span { align-self: center; overflow-wrap: anywhere; }
+:where(.workspace-session) .search-toolbar input:focus-visible, :where(.workspace-session) .search-toolbar select:focus-visible { outline: 2px solid #176b64; }

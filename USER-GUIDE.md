@@ -34,7 +34,7 @@ Open **Database schema**, enter an object name in the search box, and choose fro
 ## 3. Query, search, and export
 
 1. Open **SQL query**, select a table, and click **SELECT**, **UPDATE**, or **DELETE** to generate SQL, or enter your own SQL in the editor.
-2. Click **Preview query** to see the result. The preview window is read-only, but the SQL itself can modify the database. To run a non-query statement, use **Run SQL** and confirm.
+2. Click **Preview query** to see the result. The Query results tab is read-only, but the SQL itself can modify the database. To run a non-query statement, use **Run SQL** and confirm.
 3. The preview displays at most the first 1,000 matching rows, 100 per page. The full result is captured in a temporary snapshot in the background; once capture finishes, search covers the entire returned result. Capture can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows.
 4. For simple search, select a field and enter a value; added conditions use AND. **Advanced filters** supports equals, not-equals, contains, ranges, multiple values, NULL, and other operations, combined with AND. **Clear search** removes filters.
 5. On the main page, **Query to Excel** or **Query to CSV** reruns the SQL. Data may have changed since the preview.

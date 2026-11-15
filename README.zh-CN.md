@@ -67,9 +67,9 @@ Saved connections 可重新连接或删除配置。删除连接配置不会删�
 
 ### SQL query：SQL 查询
 
-选择表后可生成 SELECT、UPDATE、DELETE，或在 **SQL editor** 中输入自己的 SQL。**Preview query** 打开独立结果窗口；**Run SQL** 在确认后执行编辑器中的语句。查询和整表均可导出为 Excel 或 CSV。
+选择表后可生成 SELECT、UPDATE、DELETE，或在 **SQL editor** 中输入自己的 SQL。**Preview query** 打开主工作台中的“查询结果”标签页；**Run SQL** 在确认后执行编辑器中的语句。查询和整表均可导出为 Excel 或 CSV。
 
-结果窗口支持列排序、分页和搜索。后续查询更新同一个窗口；**Open Table editor** 可重新打开结果窗口而无需再次查询。
+查询结果标签页支持列排序、分页和搜索。后续查询更新同一个标签；**打开查询结果 / Open query results** 可重新打开结果标签而无需再次查询。
 
 - 预览最多显示 1,000 条匹配记录，每页显示 100 行；后台快照保存完成后可搜索完整查询结果，排序和分页针对已显示的预览。
 - 预览查询使用 1,000 秒命令超时；原始 SQL 中的 TOP 或 LIMIT 仍限制结果范围。
@@ -84,13 +84,13 @@ Saved connections 可重新连接或删除配置。删除连接配置不会删�
 
 **Batch import** 顺序导入文件夹中的 CSV 和 XLSX，可选择是否进行字段长度校验。如果某个文件失败，已导入的数据会保留，状态信息指出失败文件。
 
-**Query&Edit** 打开目标表的数据编辑窗口，**Export template** 导出只包含列结构的空白 Excel 模板。**Clear data** 经确认后清空数据，保留表结构。永久删除表位于 Table design 页面。
+**Query&Edit** 打开目标表的数据编辑标签页，**Export template** 导出只包含列结构的空白 Excel 模板。**Clear data** 经确认后清空数据，保留表结构。永久删除表位于 Table design 页面。
 
 ### Batch export：批量导出
 
 通过 **Tables / Views** TAB 选择对象，支持 Excel（Standard）或 Excel（MiniExcel）多工作表导出，以及每个对象一个文件的 CSV 导出。两个 TAB 的选择会保留；Select all 只作用于当前分类。CSV 同名文件覆盖前需要确认。
 
-每个表或视图的 **Query data** 与导出勾选独立，复用查询结果窗口，不改变 SQL editor。视图旁的 **View definition** 按需读取 SQL 定义。
+每个表或视图的 **Query data** 与导出勾选独立，复用查询结果标签页，不改变 SQL editor。视图旁的 **View definition** 按需读取 SQL 定义。
 
 ### Stored procedures：存储过程
 
@@ -137,7 +137,7 @@ SQLite 使用 AUTOINCREMENT 时会自动创建系统表 `sqlite_sequence`，用�
 
 **Drop table**：选择表，点击 Drop table，在确认弹窗中核对数据库和表名。无需输入表名确认。操作会永久删除表结构及全部数据，取消不会删除。
 
-SQL Server 由数据库检查依赖限制；SQLite 先检查其他表的外键引用，避免级联删除数据。成功后刷新各页面表列表、清理失效选择和当前查询预览；旧结果窗口中的历史快照也应按需关闭。
+SQL Server 由数据库检查依赖限制；SQLite 先检查其他表的外键引用，避免级联删除数据。成功后刷新各页面表列表、清理失效选择和当前查询预览。
 
 ## 查看及编辑对象定义
 
@@ -223,7 +223,7 @@ dotnet run --project DataPieMaui.Tests/DataPieMaui.Tests.csproj -c Release -- --
 
 ## 代码结构
 
-- `MainPage.cs` 承载主 BlazorWebView；`Controls/TableEditorHostPage.cs` 承载独立的表编辑和只读预览窗口。
+- `MainPage.cs` 承载主 BlazorWebView；`Components/Workspace.razor` 通过标签页承载查询结果、表编辑和数据分析。
 - `Components/Workspace.razor` 管理导航和状态栏，`Components/TableEditor.razor` 管理表编辑及查询预览。
 - 各业务页面的标记和页面专属逻辑放在同一个 `.razor` 文件的 `@code` 中；静态 About 页面无需代码块。
 - `WorkspaceController` 协调工作区和窗口生命周期，`WorkspacePageBase` 为页面提供共享状态和操作能力。

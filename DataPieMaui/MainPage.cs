@@ -1,4 +1,5 @@
 using DataPieMaui.Services;
+using DataPieMaui.Services.Shared;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Maui.Storage;
 
@@ -7,21 +8,21 @@ namespace DataPieMaui;
 // The native page only hosts the web UI and owns desktop window integration.
 public sealed class MainPage : ContentPage
 {
-    private readonly WindowsDesktopServices desktop;
     private readonly BlazorWebView? webView;
     private const string LanguagePreference = "ui-language";
     private string language;
     public WorkspaceController Workspace { get; }
-    public bool HasPendingTableEdits => desktop.HasPendingTableEdits;
+    public bool HasPendingTableEdits => Workspace.Tabs.HasPendingEdits;
 
     public MainPage()
     {
         string systemLanguage = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         language = Preferences.Default.Get(LanguagePreference, systemLanguage == "zh" ? "zh-CN" : "en");
-        desktop = new WindowsDesktopServices(() => Window, () => language);
+        var tabs = new WorkspaceTabs();
+        var desktop = new WindowsDesktopServices(() => Window, tabs);
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DataPie");
         Directory.CreateDirectory(directory);
-        Workspace = new WorkspaceController(desktop, Path.Combine(directory, "connections.db"));
+        Workspace = new WorkspaceController(desktop, Path.Combine(directory, "connections.db"), tabs);
         try { _ = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch
         {
@@ -60,7 +61,8 @@ public sealed class MainPage : ContentPage
     public void Close()
     {
         Workspace.Context.Dialogs.Complete(false);
-        desktop.CloseResults();
+        Workspace.Tabs.Release();
+        Workspace.Context.Results.Set(null);
     }
     public void Release() { Close(); webView?.Handler?.DisconnectHandler(); }
 }

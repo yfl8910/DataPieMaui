@@ -4,10 +4,16 @@ const vm = require('node:vm');
 const path = require('node:path');
 const documentEvents = new Map(), windowEvents = new Map();
 let activeDialog = null;
+let workspaceDialogOpen = false;
+const activePanel = { querySelector: selector => selector === '.editor-dialog' ? activeDialog : null };
 const document = {
     activeElement: null,
     addEventListener: (name, fn) => documentEvents.set(name, fn),
-    querySelector: selector => selector === '.editor-dialog' ? activeDialog : null
+    querySelector: selector => {
+        if (selector === '.workspace-session:not([hidden])') return activePanel;
+        if (selector === '#workspace-dialog[open]' && workspaceDialogOpen) return {};
+        return null;
+    }
 };
 const window = { innerWidth: 1200, innerHeight: 900, addEventListener: (name, fn) => windowEvents.set(name, fn) };
 function element(kind, parent) {
@@ -67,6 +73,11 @@ send('pointermove', activeDialog.header, { clientX: 400 }); assert.deepEqual(rec
 activeDialog.dataset.busy = 'false';
 send('keydown', activeDialog.header, { key: 'ArrowRight', shiftKey: false });
 assert.equal(rect().left, normal.left + 10);
+workspaceDialogOpen = true;
+const beforeWorkspaceDialog = rect();
+send('keydown', activeDialog.header, { key: 'ArrowRight', shiftKey: false });
+assert.deepEqual(rect(), beforeWorkspaceDialog);
+workspaceDialogOpen = false;
 const remembered = rect(); activeDialog = null; sync(); activeDialog = dialog(true); sync(); assert.deepEqual(rect(), remembered);
 window.innerWidth = 300; window.innerHeight = 240; windowEvents.get('resize')(); bounded();
 activeDialog = null; sync(); activeDialog = dialog(false); sync();

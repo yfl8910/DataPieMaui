@@ -30,6 +30,36 @@ internal static class WorkspaceChecks
         var exportPage = new ExportPage { Workspace = workspace };
         var tableDesignPage = new TableDesignPage { Workspace = workspace };
         var proceduresPage = new ProceduresPage { Workspace = workspace };
+        await test("Workspace tabs reuse query previews and protect open table editors", () =>
+        {
+            var tabs = new DataPieMaui.Services.Shared.WorkspaceTabs();
+            var results = new QueryResultSession();
+            try
+            {
+                tabs.ShowPreview(results);
+                var preview = tabs.Items.Single();
+                var editor = DataPieCore.TableEditorSession.Open(connection, "SQLITE", "", "Items");
+                tabs.ShowEditor(editor, "SQLite");
+                var edit = tabs.Active!;
+                editor.HasDraft = true;
+                tabs.ShowPreview(results);
+                Check(tabs.Items.Count == 2 && tabs.Active == preview, "A second query created another tab");
+                tabs.Close(edit, discardDraft: false);
+                Check(tabs.HasPendingEdits && tabs.Items.Contains(edit), "Closing discarded an unconfirmed draft");
+                editor.IsBusy = true;
+                tabs.Close(edit, discardDraft: true);
+                Check(tabs.Items.Contains(edit), "Closing released an editor during an operation");
+                editor.IsBusy = false;
+                tabs.Activate(edit);
+                Check(tabs.Active?.Editor == editor && editor.HasDraft, "Switching tabs lost the editor session");
+                tabs.Close(edit, discardDraft: true);
+                Check(!tabs.HasPendingEdits && tabs.Active == preview && tabs.Items.Count == 1, "Closing did not restore the remaining tab");
+                tabs.Close(preview, discardDraft: false);
+                Check(tabs.Active == null && tabs.Items.Count == 0, "Closing the last tab did not return to the workspace");
+            }
+            finally { tabs.Release(); }
+            return Task.CompletedTask;
+        });
         await test("Blank SQLite creation connects without saving configuration and never overwrites files", async () =>
         {
             var blankPath = Path.Combine(root, "new-blank.db");

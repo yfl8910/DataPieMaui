@@ -22,7 +22,7 @@ public sealed class WorkspaceContext
     public TableActionService TableActions { get; }
     public ProcedureActionService ProcedureActions { get; }
     public string Section { get; internal set; } = "Connections";
-    public string QuerySummary { get; internal set; } = "Run a preview to open the result table in a separate window.";
+    public string QuerySummary { get; internal set; } = "Run a preview to open the query results.";
     public IReadOnlyList<Dbinfo> Connections { get; internal set; } = [];
     public IReadOnlyList<string> Databases { get; internal set; } = [];
     public IReadOnlyList<string> Tables { get; internal set; } = [];
