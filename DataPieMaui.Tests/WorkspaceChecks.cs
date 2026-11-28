@@ -58,6 +58,20 @@ internal static class WorkspaceChecks
                 component.MoveWireMenu(203, 79);
                 html = root.ToHtmlString();
                 Check(html.Contains("left:200px;top:80px") && second.Joins.Count == 1, "Moving join settings lost its position or association");
+                design.Outputs.Add(new() { Table = first.Id, Field = "Id" });
+                component.SetJoinType(second.Id, "LEFT");
+                component.Render();
+                html = root.ToHtmlString();
+                Check(second.KeepLeftRows && html.Contains("value=\"LEFT\" selected")
+                    && DataPieMaui.Services.Shared.SqlDesignBuilder.Build(design, "SQLITE").Contains("LEFT JOIN"),
+                    "Selecting LEFT JOIN did not update the dropdown and generated SQL");
+                component.SetJoinType(second.Id, "INNER");
+                component.Render();
+                Check(!second.KeepLeftRows && root.ToHtmlString().Contains("value=\"INNER\" selected")
+                    && DataPieMaui.Services.Shared.SqlDesignBuilder.Build(design, "SQLITE").Contains("INNER JOIN"),
+                    "Selecting INNER JOIN did not restore the dropdown and SQL");
+                component.SetJoinType(second.Id, "invalid");
+                Check(!second.KeepLeftRows, "Invalid join type changed the design");
                 component.ConnectFields(first.Id, "Id", second.Id, "CustomerId");
                 Check(second.Joins.Count == 1, "Reconnecting fields duplicated the join");
                 component.DismissWireMenu();

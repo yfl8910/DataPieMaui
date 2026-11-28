@@ -78,7 +78,7 @@
                 <label>@L("Left table", "左表")<select value="@wire.Join.LeftTable" @onchange="e => SetJoinTable(wire.Join, e.Value)">@foreach (var left in Design.Tables.TakeWhile(t => t.Id != target.Id)) { <option value="@left.Id">@TableLabel(left.Id)</option> }</select></label>
                 <label>@L("Left field", "左侧字段")<select @bind="wire.Join.LeftField" @bind:after="() => wire.Join.Suggested = false"><option value="">@L("Select field", "选择字段")</option>@foreach (var col in Columns(wire.Join.LeftTable)) { <option>@col.Name</option> }</select></label>
                 <label>@L("Right field", "右侧字段")<select @bind="wire.Join.RightField" @bind:after="() => wire.Join.Suggested = false"><option value="">@L("Select field", "选择字段")</option>@foreach (var col in target.Columns) { <option>@col.Name</option> }</select></label>
-                <label>@L("Join type", "关联类型")<select @bind="target.KeepLeftRows"><option value="false">INNER JOIN</option><option value="true">LEFT JOIN</option></select></label>
+                <label>@L("Join type", "关联类型")<select value="@(target.KeepLeftRows ? "LEFT" : "INNER")" @onchange="e => SetJoinType(target.Id, e.Value)"><option value="INNER">INNER JOIN</option><option value="LEFT">LEFT JOIN</option></select></label>
                 <button type="button" class="danger" @onclick="() => RemoveWire(target, wire.Join)">@L("Remove join", "删除关联")</button>
             </div>
         }
@@ -96,7 +96,7 @@
             @foreach (var table in Design.Tables.Skip(1))
             {
                 <div class="sql-design-join">
-                    <div class="sql-design-actions"><strong>@TableLabel(table.Id)</strong><select aria-label="@L("Join type", "关联类型")" @bind="table.KeepLeftRows"><option value="false">INNER JOIN</option><option value="true">LEFT JOIN</option></select><button disabled="@Busy" @onclick="() => table.Joins.Add(new() { LeftTable = Design.Tables[0].Id })">+ @L("Join condition", "关联条件")</button></div>
+                    <div class="sql-design-actions"><strong>@TableLabel(table.Id)</strong><select aria-label="@L("Join type", "关联类型")" value="@(table.KeepLeftRows ? "LEFT" : "INNER")" @onchange="e => SetJoinType(table.Id, e.Value)"><option value="INNER">INNER JOIN</option><option value="LEFT">LEFT JOIN</option></select><button disabled="@Busy" @onclick="() => table.Joins.Add(new() { LeftTable = Design.Tables[0].Id })">+ @L("Join condition", "关联条件")</button></div>
                     @foreach (var pair in table.Joins)
                     {
                         <div class="sql-design-row" @key="pair">
@@ -331,6 +331,13 @@
             catch (JSDisconnectedException) { }
         }
         reference?.Dispose();
+    }
+    public void SetJoinType(Guid tableId, object? value)
+    {
+        if (Busy || disposed || value?.ToString() is not ("INNER" or "LEFT")) return;
+        var table = Design.Tables.Skip(1).FirstOrDefault(t => t.Id == tableId);
+        if (table == null) return;
+        table.KeepLeftRows = value.ToString() == "LEFT";
     }
     private void SetJoinTable(SqlDesignJoin join, object? value) { if (Guid.TryParse(value?.ToString(), out var id)) { join.LeftTable = id; join.LeftField = ""; join.Suggested = false; } }
     private void SetConditionTable(SqlDesignCondition condition, object? value) { if (Guid.TryParse(value?.ToString(), out var id)) { condition.Table = id; condition.Field = ""; } }
