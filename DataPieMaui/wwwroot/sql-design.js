@@ -128,7 +128,9 @@ export function attach(id, receiver) {
         node.style.top = `${Math.max(0, Math.round(y / grid) * grid)}px`;
         schedule();
     };
-    const save = node => call("MoveTable", node.dataset.node, node.offsetLeft, node.offsetTop);
+    const save = node => node.matches(".sql-design-wire-menu")
+        ? call("MoveWireMenu", node.offsetLeft, node.offsetTop)
+        : call("MoveTable", node.dataset.node, node.offsetLeft, node.offsetTop);
 
     // Joining fields: press a field's connection point and release it over a field in another table.
     // Pointer events (not HTML drag and drop) so this also works with touch and pen.
@@ -150,10 +152,10 @@ export function attach(id, receiver) {
             port.setPointerCapture(event.pointerId);
             return;
         }
-        const header = event.target.closest(".sql-design-node-header");
+        const header = event.target.closest(".sql-design-node-header, .sql-design-wire-header");
         const titleButton = event.target.closest("button[data-drag-table-title]");
-        if (!header || event.target.closest("button:not(.sql-design-grip):not([data-drag-table-title]), input, select, a")) return;
-        const node = header.closest(".sql-design-node");
+        if (!header || event.target.closest("button:not(.sql-design-grip):not(.sql-design-wire-grip):not([data-drag-table-title]), input, select, a")) return;
+        const node = header.closest(".sql-design-node, .sql-design-wire-menu");
         // A title button keeps its native click and focus behavior until the gesture becomes a drag.
         const capture = titleButton ?? header;
         moving = { node, capture, id: event.pointerId, x: event.clientX, y: event.clientY, left: node.offsetLeft, top: node.offsetTop, moved: false };
@@ -207,11 +209,11 @@ export function attach(id, receiver) {
     listen("pointercancel", end);
     listen("click", event => { if (suppressClick) { event.stopPropagation(); event.preventDefault(); } }, window, { capture: true });
     listen("keydown", event => {
-        const grip = event.target.closest(".sql-design-grip");
+        const grip = event.target.closest(".sql-design-grip, .sql-design-wire-grip");
         const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
         if (!grip || !delta || disabled()) return;
         event.preventDefault();
-        const node = grip.closest(".sql-design-node");
+        const node = grip.closest(".sql-design-node, .sql-design-wire-menu");
         const step = event.shiftKey ? keyStep * 4 : keyStep;
         place(node, node.offsetLeft + delta[0] * step, node.offsetTop + delta[1] * step);
         save(node);

@@ -17,20 +17,8 @@
             <div class="sql-object-list">
                 @foreach (var item in QueryObjects.Where(o => o.Kind == Workbench.ObjectKind && o.Label.Contains(Workbench.Search, StringComparison.OrdinalIgnoreCase)))
                 {
-                    <div class="sql-object-row" @key="item.Key">
-                        <button disabled="@State.Busy" aria-expanded="@expanded.Contains(item.Key)" aria-label="@(L("Show fields", "显示字段") + " " + item.Label)" @onclick="() => ToggleFieldsAsync(item)">@(expanded.Contains(item.Key) ? "⌄" : "›")</button>
-                        <button disabled="@State.Busy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)" @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item, "SELECT")'>@item.Label</button>
-                        <button disabled="@State.Busy" title="@(Workbench.DesignerOpen ? L("Add to designer", "添加到设计器") : L("Insert name", "插入名称"))" @onclick="() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : InsertAsync(item.SqlName)">+</button>
-                    </div>
-                    @if (expanded.Contains(item.Key) && fields.TryGetValue(item.Key, out var columns))
-                    {
-                        <div class="sql-object-fields">
-                            @foreach (var column in columns)
-                            {
-                                <button disabled="@State.Busy" @onclick="() => InsertAsync(SqlQueryBuilder.QuoteIdentifier(column, Type))">@column</button>
-                            }
-                        </div>
-                    }
+                    <button @key="item.Key" disabled="@State.Busy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)"
+                            @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item, "SELECT")'>@item.Name</button>
                 }
             </div>
         }
@@ -66,7 +54,7 @@
         }
         else
         {
-        <SqlCodeEditor @ref="editor" Value="@Form.Sql" SaveValue="SaveSql" Busy="State.Busy" OnRun="PreviewAsync" />
+        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveSql" Busy="State.Busy" OnRun="PreviewAsync" />
         }
         <div class="sql-result-tabs">
             @foreach (var tab in new[] { "results", "messages", "history" })
@@ -108,15 +96,12 @@
 @code {
     [Parameter] public bool IsActive { get; set; } = true;
     private SqlWorkbenchState Workbench => Context.SqlWorkbench;
-    private SqlCodeEditor? editor;
-    private readonly HashSet<string> expanded = [];
-    private readonly Dictionary<string, string[]> fields = [];
     private DBUtil.DbSchema? shownSchema;
-    private sealed record QueryObject(string Key, string Label, string Kind, string SqlName, DBUtil.TableStruct? Table);
+    private sealed record QueryObject(string Key, string Name, string Label, string Kind, string SqlName, DBUtil.TableStruct? Table);
     private IEnumerable<QueryObject> QueryObjects =>
-        Database.Schema!.Tables.Select(t => new QueryObject("table:" + TableSelection.Key(t, Type), TableSelection.Label(t, Type), "Table",
+        Database.Schema!.Tables.Select(t => new QueryObject("table:" + TableSelection.Key(t, Type), t.Name, TableSelection.Label(t, Type), "Table",
             Type == "SQLSERVER" ? TableSelection.Key(t, Type) : SqlQueryBuilder.QuoteIdentifier(t.Name, Type), t))
-        .Concat(Database.Schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new QueryObject("view:" + o.Schema + "." + o.Name, o.DisplayName, "View",
+        .Concat(Database.Schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new QueryObject("view:" + o.Schema + "." + o.Name, o.Name, o.DisplayName, "View",
             Type == "SQLSERVER" ? SqlQueryBuilder.QuoteIdentifier(o.Schema, Type) + "." + SqlQueryBuilder.QuoteIdentifier(o.Name, Type) : SqlQueryBuilder.QuoteIdentifier(o.Name, Type), null)));
     private QueryObject? SelectedObject => QueryObjects.FirstOrDefault(o => o.Key == Workbench.SelectedObject);
     protected override void OnInitialized() => Results.Changed += RefreshResults;
@@ -124,7 +109,6 @@
     {
         if (ReferenceEquals(shownSchema, Database.Schema)) return;
         shownSchema = Database.Schema;
-        expanded.Clear(); fields.Clear();
         if (SelectedObject == null) Workbench.SelectedObject = "";
         if (!ReferenceEquals(Workbench.DesignSchema, shownSchema))
         {
@@ -140,7 +124,6 @@
         Workbench.SelectedObject = item.Key;
         if (item.Table != null) Form.QueryTable = TableSelection.Key(item.Table, Type);
     }
-    private Task InsertAsync(string text) => editor?.InsertAsync(text) ?? Task.CompletedTask;
     public void SaveSql(string value)
     {
         if (State.Busy) return;
@@ -166,25 +149,6 @@
         QuerySummary = "Run a preview to open the query results.";
         State.SetStatus("SQL cleared.", "SQL 已清空。");
     }
-    private Task ToggleFieldsAsync(QueryObject item) => RunAsync("Load fields", async _ =>
-    {
-        if (expanded.Remove(item.Key)) return;
-        if (!fields.ContainsKey(item.Key))
-        {
-            if (item.Table != null)
-            {
-                await Database.EnsureColumnsAsync(item.Table);
-                fields[item.Key] = item.Table.Columns.Select(c => c.Name).ToArray();
-            }
-            else fields[item.Key] = await Task.Run(() =>
-            {
-                using var access = Database.OpenAccess();
-                using var reader = access.GetDataReader(Type == "SQLSERVER" ? "SELECT TOP 0 * FROM " + item.SqlName : "SELECT * FROM " + item.SqlName + " LIMIT 0");
-                return Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
-            });
-        }
-        expanded.Add(item.Key);
-    });
     private Task GenerateSelectedAsync(string kind) => SelectedObject is { } item ? GenerateObjectAsync(item, kind) : Task.CompletedTask;
     private Task GenerateObjectAsync(QueryObject item, string kind) => RunAsync("Generate SQL", async _ =>
     {

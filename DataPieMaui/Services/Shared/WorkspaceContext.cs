@@ -15,6 +15,7 @@ public sealed class WorkspaceContext
     public WorkspaceState State { get; } = new();
     public WorkspaceForm Form { get; } = new();
     public SqlWorkbenchState SqlWorkbench { get; } = new();
+    public ObjectBrowserState ObjectBrowser { get; } = new();
     public WorkspaceDialogs Dialogs { get; } = new();
     public QueryResultSession Results { get; } = new();
     public WorkspaceOperationRunner Operations { get; }

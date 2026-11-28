@@ -7,7 +7,7 @@
     try { sql = SqlDesignBuilder.Build(Design, Provider); }
     catch (InvalidOperationException ex) { validation = ex.Message; }
 }
-<fieldset class="sql-designer" disabled="@Busy">
+<fieldset class="sql-designer" disabled="@Busy" @onkeydown='e => { if (e.Key == "Escape") ClosePanel(); }'>
     <div class="sql-design-actions">
         <select aria-label="@L("Add table or view", "添加表或视图")" @bind="selectedObject">
             <option value="">@L("Select a table or view", "选择表或视图")</option>
@@ -15,6 +15,9 @@
         </select>
         <button disabled="@(Busy || selectedObject.Length == 0)" @onclick="() => OnAdd.InvokeAsync(selectedObject)">@L("Add table", "添加表")</button>
         <button disabled="@(Busy || Design.Tables.Count < 2)" @onclick="ArrangeAsync">@L("Arrange", "自动排列")</button>
+        <button @ref="outputsButton" disabled="@(Busy || Design.Outputs.Count == 0)" aria-expanded="@(panel == "outputs")" @onclick='() => OpenPanel("outputs")'>@L("Output fields", "输出字段") (@Design.Outputs.Count)</button>
+        <button @ref="joinsButton" disabled="@(Busy || Design.Tables.Count < 2)" aria-expanded="@(panel == "joins")" @onclick='() => OpenPanel("joins")'>@L("Joins", "表关联")</button>
+        <button @ref="filtersButton" disabled="@(Busy || Design.Tables.Count == 0)" aria-expanded="@(panel == "filters")" @onclick='() => OpenPanel("filters")'>@L("Filters", "筛选条件")</button>
         @if (Design.Tables.Any(t => t.Joins.Any(j => j.Suggested)))
         {
             <span class="muted" title="@L("Blue lines are suggested joins. Select a line to review or change its fields.", "蓝色连线为自动匹配的关联，点击连线可检查或修改字段。")">@L("Auto-joined", "已自动关联")</span>
@@ -23,6 +26,7 @@
         <button disabled="@(Busy || sql == null)" @onclick="() => OnPreview.InvokeAsync(sql!)">@L("Preview data", "预览数据")</button>
         <button class="primary" disabled="@(Busy || sql == null)" @onclick="() => OnApply.InvokeAsync(sql!)">@L("Use this SQL", "使用此 SQL")</button>
     </div>
+    <div class="sql-design-body">
     @if (Design.Tables.Count == 0) { <p class="muted">@L("Add tables, select fields, then connect the fields to join tables.", "添加表、勾选字段，连接字段以建立表关联。")</p> }
     @if (connecting != null) { <p class="muted" role="status">@L("Choose a field in another table to complete the join.", "请选择另一张表的字段，完成关联。")</p> }
     <div class="sql-design-scroll">
@@ -40,8 +44,13 @@
                     <button disabled="@Busy" @onclick="() => SelectAll(table)">@L("Select all", "全选")</button>
                     <button disabled="@Busy" @onclick="() => Design.Outputs.RemoveAll(o => o.Table == table.Id)">@L("Deselect all", "全不选")</button>
                 </div>
+                <div class="sql-design-field-search">
+                    <input type="search" aria-label="@(L("Search fields", "搜索字段") + " " + TableLabel(table.Id))" placeholder="@L("Search fields", "搜索字段")"
+                           value="@fieldSearch.GetValueOrDefault(table.Id, "")" @oninput="e => SetFieldSearch(table.Id, e.Value?.ToString() ?? string.Empty)" />
+                    <button type="button" aria-pressed="@compactTables.Contains(table.Id)" title="@L("Show selected and joined fields", "仅显示已选及关联字段")" @onclick="() => ToggleCompact(table.Id)">@L("Selected", "已选")</button>
+                </div>
                 <div class="sql-design-columns">
-                    @foreach (var column in table.Columns)
+                    @foreach (var column in VisibleColumns(table))
                     {
                         <div class="sql-design-column" @key="column.Name">
                             <label><input type="checkbox" disabled="@Busy" checked="@Design.Outputs.Any(o => o.Table == table.Id && o.Field == column.Name)" @onchange="e => ToggleOutput(table, column, e.Value is true)" />@column.Name</label>
@@ -62,7 +71,10 @@
         {
             <div class="sql-design-wire-menu" role="dialog" aria-label="@L("Join settings", "关联设置")" tabindex="-1" @ref="wirePanel"
                  style="@FormattableString.Invariant($"left:{wire.X}px;top:{wire.Y}px")" @onkeydown='e => { if (e.Key == "Escape") DismissWireMenu(); }'>
-                <div class="sql-design-card-heading"><strong>@L("Join fields", "关联字段")</strong><button type="button" aria-label="@L("Close", "关闭")" @onclick="DismissWireMenu">×</button></div>
+                <div class="sql-design-card-heading sql-design-wire-header">
+                    <button type="button" class="sql-design-wire-grip" title="@L("Drag to move; arrow keys also move this card", "拖动移动，或使用方向键移动卡片")" aria-label="@L("Move join settings", "移动关联设置")">⠿</button>
+                    <strong>@L("Join fields", "关联字段")</strong><button type="button" aria-label="@L("Close", "关闭")" @onclick="DismissWireMenu">×</button>
+                </div>
                 <label>@L("Left table", "左表")<select value="@wire.Join.LeftTable" @onchange="e => SetJoinTable(wire.Join, e.Value)">@foreach (var left in Design.Tables.TakeWhile(t => t.Id != target.Id)) { <option value="@left.Id">@TableLabel(left.Id)</option> }</select></label>
                 <label>@L("Left field", "左侧字段")<select @bind="wire.Join.LeftField" @bind:after="() => wire.Join.Suggested = false"><option value="">@L("Select field", "选择字段")</option>@foreach (var col in Columns(wire.Join.LeftTable)) { <option>@col.Name</option> }</select></label>
                 <label>@L("Right field", "右侧字段")<select @bind="wire.Join.RightField" @bind:after="() => wire.Join.Suggested = false"><option value="">@L("Select field", "选择字段")</option>@foreach (var col in target.Columns) { <option>@col.Name</option> }</select></label>
@@ -73,7 +85,11 @@
     </div>
     </div>
     </div>
-    @if (Design.Tables.Count > 1)
+    @if (panel.Length > 0)
+    {
+    <aside class="sql-design-drawer" role="region" aria-label="@L("Designer settings", "设计器设置")" tabindex="-1" @ref="settingsPanel">
+        <button type="button" class="sql-design-drawer-close" @onclick="ClosePanel" aria-label="@L("Close settings", "关闭设置")">×</button>
+    @if (panel == "joins" && Design.Tables.Count > 1)
     {
         <details class="sql-design-section" open>
             <summary>@L("Joins", "表关联")</summary>
@@ -97,7 +113,7 @@
             }
         </details>
     }
-    @if (Design.Outputs.Count > 0)
+    @if (panel == "outputs" && Design.Outputs.Count > 0)
     {
         <details class="sql-design-section" open>
             <summary>@L("Output fields", "输出字段")</summary>
@@ -113,7 +129,9 @@
             }
         </details>
     }
-    <details class="sql-design-section" open="@(Design.Conditions.Count > 0)">
+    @if (panel == "filters")
+    {
+    <details class="sql-design-section" open>
         <summary>@L("Filters", "筛选条件")</summary>
         <button disabled="@(Busy || Design.Tables.Count == 0)" @onclick="AddCondition">+ @L("Condition", "条件")</button>
         @foreach (var condition in Design.Conditions)
@@ -127,8 +145,12 @@
             </div>
         }
     </details>
+    }
+    </aside>
+    }
     @if (validation != null && Design.Tables.Count > 0) { <p class="notice" role="status">@validation</p> }
     <details class="sql-design-section"><summary>@L("Generated SQL", "生成的 SQL")</summary><pre>@sql</pre></details>
+    </div>
 </fieldset>
 @code {
     [Parameter, EditorRequired] public SqlQueryDesign Design { get; set; } = default!;
@@ -139,6 +161,40 @@
     [Parameter] public EventCallback<string> OnApply { get; set; }
     [Parameter] public EventCallback<string> OnPreview { get; set; }
     private string selectedObject = "";
+    private string panel = "";
+    private bool focusSettings;
+    private ElementReference settingsPanel;
+    private ElementReference outputsButton, joinsButton, filtersButton;
+    private string returnToPanel = "";
+    private readonly Dictionary<Guid, string> fieldSearch = [];
+    private readonly HashSet<Guid> compactTables = [];
+    public void OpenPanel(string value)
+    {
+        if (Busy) return;
+        if (panel == value) { ClosePanel(); return; }
+        panel = value;
+        focusSettings = panel.Length > 0;
+        returnToPanel = "";
+        selectedWire = null;
+    }
+    public void ClosePanel()
+    {
+        if (panel.Length == 0) return;
+        returnToPanel = panel;
+        panel = "";
+        focusSettings = false;
+    }
+    public void SetFieldSearch(Guid table, string value) { if (!Busy) fieldSearch[table] = value; }
+    public void ToggleCompact(Guid table) { if (!Busy && !compactTables.Remove(table)) compactTables.Add(table); }
+    public IEnumerable<SqlDesignColumn> VisibleColumns(SqlDesignTable table)
+    {
+        var joined = Design.Tables.SelectMany(t => t.Joins.Where(j => j.LeftTable == table.Id).Select(j => j.LeftField))
+            .Concat(table.Joins.Select(j => j.RightField)).ToHashSet(StringComparer.Ordinal);
+        var selected = Design.Outputs.Where(o => o.Table == table.Id).Select(o => o.Field).ToHashSet(StringComparer.Ordinal);
+        string search = fieldSearch.GetValueOrDefault(table.Id, "");
+        return table.Columns.Where(c => joined.Contains(c.Name) || (!compactTables.Contains(table.Id) || selected.Contains(c.Name))
+            && c.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
+    }
     private readonly string canvasId = "sql-design-" + Guid.NewGuid().ToString("N");
     private IJSObjectReference? module;
     private DotNetObjectReference<SqlDesigner>? reference;
@@ -177,6 +233,8 @@
         if (Design.Tables.Count > 0) Design.Tables[0].Joins.Clear();
         connecting = null;
         selectedWire = null;
+        fieldSearch.Remove(table.Id);
+        compactTables.Remove(table.Id);
     }
     private void Connect(Guid table, string field)
     {
@@ -223,7 +281,15 @@
         var pair = Design.Tables.FirstOrDefault(t => t.Id == target)?.Joins.FirstOrDefault(j => j.LeftTable == left && j.LeftField == leftField && j.RightField == rightField);
         if (pair == null) return;
         selectedWire = (target, pair, Math.Max(0, x), Math.Max(0, y));
+        panel = ""; focusSettings = false; returnToPanel = "";
         focusWire = true;
+        StateHasChanged();
+    }
+    [JSInvokable]
+    public void MoveWireMenu(double x, double y)
+    {
+        if (Busy || disposed || selectedWire is not { } wire || !double.IsFinite(x) || !double.IsFinite(y)) return;
+        selectedWire = (wire.Target, wire.Join, Math.Max(0, Math.Round(x / 8) * 8), Math.Max(0, Math.Round(y / 8) * 8));
         StateHasChanged();
     }
     [JSInvokable]
@@ -238,7 +304,14 @@
             if (disposed) { await module.DisposeAsync(); module = null; return; }
             reference ??= DotNetObjectReference.Create(this);
             await module.InvokeVoidAsync("attach", canvasId, reference);
-            if (focusWire) { focusWire = false; await wirePanel.FocusAsync(); }
+            if (focusSettings && panel.Length > 0) { focusSettings = false; await settingsPanel.FocusAsync(); }
+            if (returnToPanel.Length > 0)
+            {
+                var button = returnToPanel switch { "outputs" => outputsButton, "joins" => joinsButton, _ => filtersButton };
+                returnToPanel = "";
+                await button.FocusAsync();
+            }
+            if (focusWire) { focusWire = false; if (selectedWire != null) await wirePanel.FocusAsync(); }
         }
         catch (JSDisconnectedException) { }
     }

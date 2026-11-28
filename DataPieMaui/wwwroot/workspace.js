@@ -12,13 +12,6 @@ window.dataPie = {
     }
 };
 
-dataPie.insertSql = (area, text) => {
-    if (!area || area.disabled) return;
-    area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
-    area.dispatchEvent(new Event("input", { bubbles: true }));
-    area.focus();
-};
-
 // Keep the SQL menu out of the way after a choice, an outside click, or Escape.
 document.addEventListener("click", event => {
     for (const menu of document.querySelectorAll(".sql-more[open], .object-browser-more[open]")) {

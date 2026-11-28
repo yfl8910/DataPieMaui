@@ -33,7 +33,7 @@ internal static class WorkspaceChecks
         await test("SQL designer canvas callbacks retain positions and expose editable join fields", async () =>
         {
             var design = new DataPieMaui.Services.Shared.SqlQueryDesign();
-            var first = new DataPieMaui.Services.Shared.SqlDesignTable { Name = "Customers", Columns = [new("Id", typeof(long))] };
+            var first = new DataPieMaui.Services.Shared.SqlDesignTable { Name = "Customers", Columns = [new("Id", typeof(long)), new("Name", typeof(string)), new("Notes", typeof(string))] };
             var second = new DataPieMaui.Services.Shared.SqlDesignTable { Name = "Orders", Columns = [new("CustomerId", typeof(long))] };
             design.Tables.AddRange([first, second]);
             var services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(new NoopJs());
@@ -55,10 +55,23 @@ internal static class WorkspaceChecks
                 Check(html.Contains("sql-design-wires") && html.Contains("data-join-left") && html.Contains("Join settings")
                     && html.Contains("Left field") && html.Contains("Right field") && html.Contains("Remove join"),
                     "Canvas did not expose a visible wire host and editable join dialog");
+                component.MoveWireMenu(203, 79);
+                html = root.ToHtmlString();
+                Check(html.Contains("left:200px;top:80px") && second.Joins.Count == 1, "Moving join settings lost its position or association");
                 component.ConnectFields(first.Id, "Id", second.Id, "CustomerId");
                 Check(second.Joins.Count == 1, "Reconnecting fields duplicated the join");
                 component.DismissWireMenu();
                 Check(!root.ToHtmlString().Contains("Join settings"), "Join settings did not close");
+                component.SetFieldSearch(first.Id, "Name");
+                Check(component.VisibleColumns(first).Select(c => c.Name).SequenceEqual(["Id", "Name"]), "Field search hid a joined field or retained unrelated fields");
+                component.ToggleCompact(first.Id);
+                Check(component.VisibleColumns(first).Select(c => c.Name).SequenceEqual(["Id"]), "Compact view retained unselected fields");
+                design.Outputs.Add(new() { Table = first.Id, Field = "Name" });
+                Check(component.VisibleColumns(first).Select(c => c.Name).SequenceEqual(["Id", "Name"]), "Compact view hid a selected field");
+                component.OpenPanel("outputs"); component.Render();
+                Check(root.ToHtmlString().Contains("sql-design-drawer") && root.ToHtmlString().Contains("Output alias"), "Output settings did not open on demand");
+                component.OpenPanel("outputs"); component.Render();
+                Check(!root.ToHtmlString().Contains("sql-design-drawer"), "Output settings remained visible after closing");
             });
         });
         await test("SQL designer suggests unique compatible key fields and leaves ambiguous matches unjoined", () =>
@@ -82,6 +95,19 @@ internal static class WorkspaceChecks
             var incompatible = new DataPieMaui.Services.Shared.SqlDesignTable { Name = "BadStock", Columns = [new("SKU", typeof(long))] };
             var bad = new DataPieMaui.Services.Shared.SqlQueryDesign(); bad.Tables.AddRange([products, incompatible]);
             Check(DataPieMaui.Services.Shared.SqlDesignRelationships.Suggest(bad, incompatible) == null, "Incompatible key types were linked");
+            return Task.CompletedTask;
+        });
+        await test("Object browser keeps its context for the current schema and resets stale selections", () =>
+        {
+            var state = new DataPieMaui.Services.Shared.ObjectBrowserState();
+            var schema = new DBUtil.DbSchema();
+            state.Bind(schema);
+            var selected = new DBUtil.DefinitionObject("Table", "main", "Items");
+            state.Search = "Items"; state.SidebarHidden = true; state.Selected = selected;
+            state.Bind(schema);
+            Check(state.Search == "Items" && state.SidebarHidden && ReferenceEquals(state.Selected, selected), "Returning to the same schema lost browser context");
+            state.Bind(new DBUtil.DbSchema());
+            Check(state.Selected == null, "Changing schema retained a stale selected object");
             return Task.CompletedTask;
         });
         await test("Visual SQL design builds executable joins, typed filters and ordered outputs", () =>
@@ -587,6 +613,15 @@ internal static class WorkspaceChecks
                 Check(html.Contains("Show structure") && !html.Contains("Primary key") && !html.Contains("table-structure\" class="), "Table structure was displayed before request");
                 Check(html.Contains("object-browser-sidebar") && html.Contains("object-browser-preview") && html.Contains("Hide objects"),
                     "Object browser did not render a collapsible list and inline data preview");
+                workspace.Context.ObjectBrowser.Search = "Items";
+                workspace.Context.ObjectBrowser.SidebarHidden = true;
+                var restored = await renderer.RenderComponentAsync<SchemaHarness>(ParameterView.FromDictionary(new Dictionary<string, object?>
+                {
+                    ["HostWorkspace"] = workspace
+                }));
+                Check(restored.ToHtmlString().Contains("sidebar-hidden") && restored.ToHtmlString().Contains("value=\"Items\"")
+                    && restored.ToHtmlString().Contains("object-browser-preview"), "Recreating the browser did not restore its search, selection and sidebar");
+                workspace.Context.ObjectBrowser.Search = ""; workspace.Context.ObjectBrowser.SidebarHidden = false;
                 await browser.ToggleStructureAsync(); browser.Render();
                 html = component.ToHtmlString();
                 Check(html.Contains("Primary key") && html.Contains("Computed") && html.Contains("not loaded in this view"), "Column metadata or unloaded detail notice missing");
@@ -653,6 +688,8 @@ internal static class WorkspaceChecks
                 {
                     Check(!html.Contains(">Query&amp;Edit</button>") && !html.Contains("Run and export"), "SQL workbench retained removed menu actions");
                     Check(html.Contains("Clear editor") && html.Contains("Execute SQL"), "SQL workbench menu lost its core actions");
+                    Check(!html.Contains("Show fields") && !html.Contains("Insert name") && !html.Contains("sql-object-fields"),
+                        "SQL object list retained field expansion or insertion controls");
                 }
                 if (section == "Export") Check(html.Contains("Query data"), "Object query button missing in " + section);
                 if (section == "Procedures") Check(!html.Contains("object-preview"), "Procedures incorrectly offer table preview");
@@ -979,6 +1016,7 @@ internal static class WorkspaceChecks
     {
         [Parameter] public Action<DesignerHarness>? Capture { get; set; }
         protected override void OnInitialized() => Capture?.Invoke(this);
+        public void Render() => StateHasChanged();
     }
     private sealed class FakeDesktop : IDesktopServices
     {

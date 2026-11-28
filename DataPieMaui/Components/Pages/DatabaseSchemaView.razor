@@ -95,11 +95,20 @@
     </section>
 </div>
 @code {
-    private string search = "";
-    private bool sidebarHidden;
+    private string search { get => Context.ObjectBrowser.Search; set => Context.ObjectBrowser.Search = value; }
+    private bool sidebarHidden { get => Context.ObjectBrowser.SidebarHidden; set => Context.ObjectBrowser.SidebarHidden = value; }
     private QueryResultSnapshot? objectPreview;
     private string? previewError;
-    private DefinitionObject? selected;
+    private DefinitionObject? selected { get => Context.ObjectBrowser.Selected; set => Context.ObjectBrowser.Selected = value; }
+    private DbSchema? boundSchema;
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(boundSchema, Database.Schema)) return;
+        boundSchema = Database.Schema;
+        Context.ObjectBrowser.Bind(boundSchema);
+        objectPreview = null; columns = []; showStructure = false; previewError = null;
+        if (selected is { } item) await SelectAsync(item);
+    }
     private IReadOnlyList<Column> columns = [];
     private bool showStructure;
     private static readonly (string English, string Chinese)[] StructureHeaders =
@@ -181,6 +190,7 @@
     });
     public Task SelectAsync(DefinitionObject item) => RunAsync("Select object", async watch =>
     {
+        Context.ObjectBrowser.Bind(Database.Schema);
         selected = item; columns = []; showStructure = false;
         objectPreview = null; previewError = null;
         if (item.Kind is not ("Table" or "View")) return;
@@ -245,6 +255,6 @@
     });
     public Task RefreshAsync() => RunAsync("Refresh objects", async watch =>
     {
-        watch.Start(); await Context.RefreshSchemaAsync(); selected = null; columns = []; showStructure = false; objectPreview = null; previewError = null;
+        watch.Start(); await Context.RefreshSchemaAsync(); Context.ObjectBrowser.Bind(Database.Schema); selected = null; columns = []; showStructure = false; objectPreview = null; previewError = null;
     });
 }
