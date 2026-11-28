@@ -11,6 +11,9 @@ public sealed class SqlWorkbenchState
     public string Message { get; set; } = "";
     public string? Error { get; set; }
     public long ElapsedMilliseconds { get; set; }
+    public bool DesignerOpen { get; set; }
+    public SqlQueryDesign Design { get; set; } = new();
+    internal DBUtil.DbSchema? DesignSchema { get; set; }
     public List<SqlHistoryEntry> History { get; } = [];
     public void Remember(string connection, string sql, long elapsed, long rows)
     {

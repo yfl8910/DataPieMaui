@@ -53,3 +53,53 @@
 .sql-workbench-toolbar .sql-menu-group button:hover:not(:disabled) { background:#edf5f2; color:#176b64; }
 .sql-workbench-toolbar .sql-menu-group button:focus-visible { outline:2px solid #459d89; outline-offset:-2px; background:#edf5f2; }
 .sql-workbench-toolbar .sql-menu-group button:disabled { opacity:1; color:#a2afb9; cursor:default; }
+.sql-designer { border:0; padding:0; margin:0; min-width:0; overflow:auto; flex:1 1 auto; min-height:200px; }
+.sql-design-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.sql-design-actions > select { width:auto; max-width:320px; min-width:130px; }
+.sql-design-actions button, .sql-design-row button, .sql-design-select-actions button { min-height:28px; padding:4px 9px; font-size:12px; }
+.sql-design-cards { display:flex; align-items:flex-start; gap:12px; overflow-x:auto; padding-bottom:12px; min-height:40px; }
+.sql-design-card { flex:0 0 220px; border:1px solid #d7e1e7; border-radius:9px; background:white; overflow:hidden; }
+.sql-design-card-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-bottom:1px solid #e6ecef; background:#f3f8f6; }
+.sql-design-card-heading strong { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+.sql-design-card-heading button { border:0; background:transparent; padding:0 5px; min-height:24px; }
+.sql-design-select-actions { display:flex; gap:5px; padding:6px 8px; }
+.sql-design-columns { max-height:230px; overflow:auto; padding:0 6px 6px; }
+.sql-design-column { display:flex; align-items:center; gap:4px; border-radius:4px; }
+.sql-design-column:hover { background:#edf5f2; }
+.sql-design-column label { flex:1; min-width:0; display:flex; flex-direction:row; align-items:center; gap:6px; padding:5px; overflow-wrap:anywhere; font-size:12px; }
+.sql-design-column button { min-height:24px; padding:0 5px; border:0; background:transparent; color:#176b64; cursor:crosshair; }
+.sql-design-column button.selected { background:#176b64; color:white; }
+.sql-design-section { margin:10px 0; border:1px solid #dce5e9; border-radius:8px; padding:8px 10px; background:white; }
+.sql-design-section > summary { cursor:pointer; font-size:13px; font-weight:600; padding:2px 0; color:#526576; }
+.sql-design-section[open] > summary { margin-bottom:10px; }
+.sql-design-row { display:flex; align-items:center; gap:7px; margin:6px 0; min-width:0; }
+.sql-design-row > select, .sql-design-row > input { flex:1; min-width:70px; width:0; padding:6px 8px; font-size:12px; }
+.sql-design-row > button { flex:none; }
+.sql-design-field-name { flex:1; min-width:0; font-size:12px; overflow-wrap:anywhere; }
+.sql-design-join + .sql-design-join { margin-top:12px; padding-top:10px; border-top:1px solid #edf1f4; }
+.sql-design-section pre { white-space:pre; overflow:auto; max-height:220px; font:12px/1.6 Consolas,monospace; }
+
+.sql-design-scroll { position:relative; flex:none; height:360px; min-height:260px; overflow:auto; resize:vertical; border:1px solid #dce5e9; border-radius:9px; margin-bottom:12px; background:#f9fbfa; }
+.sql-design-stage { position:relative; min-width:100%; min-height:100%; }
+.sql-design-canvas { position:absolute; top:0; left:0; min-width:100%; min-height:320px; transform-origin:0 0; background-image:radial-gradient(#dce5e9 1px,transparent 1px); background-size:16px 16px; }
+.sql-design-canvas .sql-design-node { position:absolute; width:256px; z-index:2; box-shadow:0 2px 6px #2330430d; }
+.sql-design-node.is-dragging { z-index:4; border-color:#459d89; box-shadow:0 8px 24px #23304322; }
+.sql-design-node-header { cursor:grab; touch-action:none; user-select:none; }
+.sql-design-node.is-dragging .sql-design-node-header { cursor:grabbing; }
+.sql-design-node-header strong { flex:1; }
+.sql-design-grip { cursor:grab; touch-action:none; }
+.sql-design-column .sql-design-port { min-width:24px; min-height:24px; touch-action:none; }
+.sql-design-port.is-target, .sql-design-port.selected { background:#176b64; color:white; border-radius:4px; }
+.sql-design-wires { position:absolute; inset:0; width:100%; height:100%; z-index:3; pointer-events:none; overflow:visible; }
+.sql-design-wires path { fill:none; stroke:#176b64; stroke-width:2; stroke-linejoin:round; }
+.sql-design-wires path.sql-design-wire-hit { stroke:transparent; stroke-width:14; pointer-events:stroke; cursor:pointer; }
+.sql-design-wires path.sql-design-wire-hit:hover + path { stroke-width:3; }
+.sql-design-wires path.is-draft { stroke-dasharray:6 4; }
+.sql-design-wires path.is-left { stroke-dasharray:8 4; }
+.sql-design-wires circle { fill:#176b64; }
+.sql-design-wire-menu { position:absolute; z-index:5; width:270px; padding:10px; border:1px solid #cbdcd5; border-radius:10px; background:white; box-shadow:0 8px 28px #23304322; }
+.sql-design-wire-menu .sql-design-card-heading { margin:-10px -10px 10px; }
+.sql-design-wire-menu label { margin:7px 0; gap:4px; font-size:12px; }
+.sql-design-wire-menu select { padding:5px 8px; font-size:12px; }
+.sql-design-wire-menu > button { min-height:28px; padding:4px 9px; font-size:12px; }
+.sql-design-wires path.is-suggested { stroke:#578ca9; } .sql-design-wires circle.is-suggested { fill:#578ca9; }

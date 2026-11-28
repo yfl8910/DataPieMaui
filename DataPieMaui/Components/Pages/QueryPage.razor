@@ -19,8 +19,8 @@
                 {
                     <div class="sql-object-row" @key="item.Key">
                         <button disabled="@State.Busy" aria-expanded="@expanded.Contains(item.Key)" aria-label="@(L("Show fields", "显示字段") + " " + item.Label)" @onclick="() => ToggleFieldsAsync(item)">@(expanded.Contains(item.Key) ? "⌄" : "›")</button>
-                        <button disabled="@State.Busy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)" @onclick="() => SelectObject(item)" @ondblclick='() => GenerateObjectAsync(item, "SELECT")'>@item.Label</button>
-                        <button disabled="@State.Busy" title="@L("Insert name", "插入名称")" @onclick="() => InsertAsync(item.SqlName)">+</button>
+                        <button disabled="@State.Busy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)" @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item, "SELECT")'>@item.Label</button>
+                        <button disabled="@State.Busy" title="@(Workbench.DesignerOpen ? L("Add to designer", "添加到设计器") : L("Insert name", "插入名称"))" @onclick="() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : InsertAsync(item.SqlName)">+</button>
                     </div>
                     @if (expanded.Contains(item.Key) && fields.TryGetValue(item.Key, out var columns))
                     {
@@ -37,6 +37,10 @@
     </aside>
     <section class="sql-workbench-main">
         <div class="sql-workbench-toolbar" role="toolbar" aria-label="@L("SQL tools", "SQL 工具")">
+            <button disabled="@State.Busy" aria-pressed="@Workbench.DesignerOpen" @onclick="ToggleDesigner">@L(Workbench.DesignerOpen ? "Back to editor" : "SQL designer", Workbench.DesignerOpen ? "返回编辑器" : "SQL 设计器")</button>
+            @if (Workbench.DesignerOpen && Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
+            @if (!Workbench.DesignerOpen)
+            {
             <button class="primary" disabled="@(State.Busy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="PreviewAsync" title="Ctrl+Enter">▷ @L("Run query", "运行查询")</button>
             @if (Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
             <button disabled="@(State.Busy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
@@ -52,8 +56,18 @@
                     <button disabled="@(State.Busy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="() => Form.Sql = string.Empty">@L("Clear editor", "清空编辑器")</button>
                 </div>
             </div></details>
+            }
         </div>
+        @if (Workbench.DesignerOpen)
+        {
+            <SqlDesigner Design="Workbench.Design" Provider="@Type" Objects="@QueryObjects.Select(o => new SqlDesignObject(o.Key, o.Label)).ToArray()"
+                         Busy="State.Busy" OnAdd="AddDesignTableAsync" OnApply="ApplyDesignAsync" OnPreview="PreviewDesignAsync" />
+            @if (Workbench.Error != null) { <p class="callout danger">@Workbench.Error</p> }
+        }
+        else
+        {
         <SqlCodeEditor @ref="editor" Value="@Form.Sql" SaveValue="SaveSql" Busy="State.Busy" OnRun="PreviewAsync" />
+        }
         <div class="sql-result-tabs">
             @foreach (var tab in new[] { "results", "messages", "history" })
             {
@@ -112,6 +126,12 @@
         shownSchema = Database.Schema;
         expanded.Clear(); fields.Clear();
         if (SelectedObject == null) Workbench.SelectedObject = "";
+        if (!ReferenceEquals(Workbench.DesignSchema, shownSchema))
+        {
+            Workbench.Design = new();
+            Workbench.DesignSchema = shownSchema;
+            Workbench.DesignerOpen = false;
+        }
     }
     private void RefreshResults() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() => Results.Changed -= RefreshResults;
@@ -159,6 +179,48 @@
         catch (Exception ex) { Workbench.Error = ex.Message; Workbench.Tab = "messages"; }
     }
     private Task CopySqlAsync() => RunAsync("Copy SQL", _ => Desktop.CopyTextAsync(Form.Sql));
+    private void ToggleDesigner()
+    {
+        Workbench.DesignerOpen = !Workbench.DesignerOpen;
+        Workbench.Error = null;
+    }
+    private Task AddDesignTableAsync(string key) => RunAsync("Add designer table", async _ =>
+    {
+        var item = QueryObjects.Single(o => o.Key == key);
+        var columns = await Task.Run(() =>
+        {
+            using var access = Database.OpenAccess();
+            using var reader = access.GetDataReader(Type == "SQLSERVER" ? "SELECT TOP 0 * FROM " + item.SqlName : "SELECT * FROM " + item.SqlName + " LIMIT 0");
+            return Enumerable.Range(0, reader.FieldCount).Select(i => new SqlDesignColumn(reader.GetName(i), reader.GetFieldType(i))).ToArray();
+        });
+        var view = item.Table == null ? Database.Schema!.DefinitionObjects.Single(o => "view:" + o.Schema + "." + o.Name == key && o.Kind == "View") : null;
+        var table = new SqlDesignTable { Name = item.Table?.Name ?? view!.Name, Schema = item.Table?.TableSchemaName ?? view?.Schema ?? "", Label = item.Label, Columns = columns };
+        Workbench.Design.Tables.Add(table);
+        if (Workbench.Design.Tables.Count > 1)
+            table.Joins.Add(SqlDesignRelationships.Suggest(Workbench.Design, table) ?? new() { LeftTable = Workbench.Design.Tables[0].Id });
+        Workbench.Error = null;
+    });
+    private Task ApplyDesignAsync(string sql) => RunAsync("Use designed SQL", async _ =>
+    {
+        if (!string.IsNullOrWhiteSpace(Form.Sql) && Form.Sql != sql && !await Dialogs.ConfirmAsync(
+            "Replace SQL", "Replace the SQL in the editor with this design?", "Replace",
+            "替换 SQL", "将编辑器中的 SQL 替换为本次设计生成的 SQL 吗？", "替换")) return;
+        Form.Sql = sql;
+        Workbench.DesignerOpen = false;
+        Workbench.Error = null;
+    });
+    private Task PreviewDesignAsync(string sql) => RunAsync("Preview designed SQL", async watch =>
+    {
+        Workbench.Error = null; Workbench.Tab = "results";
+        try
+        {
+            await Context.Preview.LoadAsync(sql, "SQL designer", watch, openResults: false);
+            Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
+            Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
+        }
+        catch (OperationCanceledException) { State.SetStatus("Query canceled.", "查询已取消。"); }
+        catch (Exception ex) { Workbench.Error = ex.Message; State.SetStatus("Query failed.", "查询失败。"); }
+    });
     private DBUtil.TableStruct SelectedQueryTable() => TableSelection.Resolve(Database.Schema!.Tables, Required(Form.QueryTable, L("Select a table.", "请选择表。")), Type);
     public Task EditQueryTableAsync() => RunAsync("Open table editor", watch => OpenTableEditorAsync(SelectedQueryTable(), watch));
     private async Task Generate(string kind)
