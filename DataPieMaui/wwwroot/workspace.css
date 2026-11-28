@@ -137,3 +137,9 @@ dt { color: #8493a0; } dd { margin: 0; }
 .workspace-session .analysis-settings-scroll { max-height: min(38vh, 40%); }
 .workspace-session main { gap: 10px; padding: 12px 16px; }
 .workspace-session main > .table-scroll { min-height: 100px; }
+
+.workspace-body.navigation-hidden { grid-template-columns:minmax(0,1fr); }
+.sidebar[hidden] { display:none; }
+.workspace-title { display:flex; align-items:center; gap:12px; min-width:0; }
+.navigation-toggle { flex:none; width:32px; height:32px; min-height:32px; padding:0; border:1px solid var(--border); border-radius:7px; background:white; color:#536677; font-size:17px; }
+.navigation-toggle:hover { background:#edf5f2; color:#176b64; }

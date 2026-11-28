@@ -144,7 +144,7 @@ internal static class UnifiedAdvancedSearchChecks
                 Check(desktop.Text == snapshot.CopyText(new[] { 0 }), "Search reran the original query instead of using its snapshot");
                 await preview.ApplyAdvancedAsync(config with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("many", "0", "Greater", "500") }) } });
                 await preview.CopyAsync(true);
-                Check(desktop.Text!.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 1001 && desktop.Text.Contains("1500\trow 1500") && !desktop.Text.Contains("1501\trow 1501"), "Matching preview was not capped at 1000 after scanning the full result");
+                Check(desktop.Text!.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 101 && desktop.Text.Contains("600\trow 600") && !desktop.Text.Contains("601\trow 601"), "Matching preview was not capped at 100 after scanning the full result");
                 preview.ClearSearch(); await preview.CopyAsync(true); Check(desktop.Text!.Contains("1000\trow 1000") && !desktop.Text.Contains("1001\trow 1001"), "Clear did not restore the initial preview");
             }
             finally { preview.Dispose(); previewSession.Set(null); }

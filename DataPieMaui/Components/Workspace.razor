@@ -4,8 +4,8 @@
 
 <CascadingValue Name="UiLanguage" Value="language">
 <div class="workspace-shell" lang="@language">
-    <div class="workspace-body" inert="@(Controller.Context.Dialogs.Current is not null)">
-        <aside class="sidebar">
+    <div class="workspace-body @(navigationCollapsed ? "navigation-hidden" : "")" inert="@(Controller.Context.Dialogs.Current is not null)">
+        <aside class="sidebar" id="workspace-navigation" hidden="@navigationCollapsed">
             <div class="brand"><span class="brand-icon">D</span><div>DataPie V3.0.0<span>@L("DATABASE WORKSPACE", "数据库工作台")</span></div></div>
             <nav aria-label="@L("Workspace sections", "工作台导航")">
                 @foreach (var item in navigation)
@@ -27,7 +27,13 @@
         </aside>
         <div class="workspace-main">
             <header class="topbar">
-                <span>@L("Workspace", "工作台") / <strong>@(Tabs.Active is { } active ? TabTitle(active) : Title)</strong></span>
+                <div class="workspace-title">
+                    <button type="button" class="navigation-toggle" @onclick="() => navigationCollapsed = !navigationCollapsed"
+                            aria-controls="workspace-navigation" aria-expanded="@(!navigationCollapsed)"
+                            aria-label="@(navigationCollapsed ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))"
+                            title="@(navigationCollapsed ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))">☰</button>
+                    <span>@L("Workspace", "工作台") / <strong>@(Tabs.Active is { } active ? TabTitle(active) : Title)</strong></span>
+                </div>
                 <span class="connection-pill"><i class="@(Controller.Context.State.IsConnected ? "connected" : "")"></i>@(Controller.Context.State.IsConnected ? Controller.Context.State.Connection : L("Not connected", "未连接"))</span>
                 <select class="language-picker" aria-label="@L("Language", "界面语言")" value="@language" @onchange="ChangeLanguage" disabled="@Controller.Context.State.Busy">
                     <option value="en" lang="en">English</option>
@@ -48,16 +54,16 @@
                     }
                 </div>
             }
-            <main class="page-content" hidden="@(Tabs.Active != null)">
+            <main class="page-content @(Controller.Context.Section == "Query" ? "sql-workspace-content" : "")" hidden="@(Tabs.Active != null)">
                 <div class="page-heading"><p>@Description</p></div>
                 <CascadingValue Value="Controller" IsFixed="true">
                     <ErrorBoundary @ref="boundary">
                         <ChildContent>
-                            <fieldset class="page-fields" disabled="@Controller.Context.State.Busy">
+                            <fieldset class="page-fields" disabled="@(Controller.Context.State.Busy && Controller.Context.Section != "Query")">
                                 @switch (Controller.Context.Section)
                                 {
                                     case "Connections": <ConnectionsPage /> break;
-                                    case "Query": <QueryPage /> break;
+                                    case "Query": <QueryPage IsActive="@(Tabs.Active == null)" /> break;
                                     case "TableDesign": <TableDesignPage /> break;
                                     case "DatabaseSchema": <DatabaseSchemaView /> break;
                                     case "Import": <ImportPage /> break;
@@ -112,6 +118,7 @@
     [Parameter] public Action<string>? SaveLanguage { get; set; }
     private string language = "en";
     private bool disposed;
+    private bool navigationCollapsed;
     private bool hasRenderedTabs;
     private ErrorBoundary? boundary;
     private WorkspaceTabs Tabs => Controller.Tabs;

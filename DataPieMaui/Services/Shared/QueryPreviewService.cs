@@ -29,7 +29,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         await LoadAsync(SqlQueryBuilder.BuildSelectAll(name, Type), item.Kind + " · " + name, watch);
     });
     // Called inside the shared operation gate; do not acquire the gate a second time.
-    internal async Task LoadAsync(string sql, string source, Stopwatch watch)
+    internal async Task LoadAsync(string sql, string source, Stopwatch watch, bool openResults = true)
     {
         watch.Start();
         using var cancellation = new CancellationTokenSource();
@@ -37,7 +37,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         try
         {
             Notify();
-            await CaptureAsync(sql, source, watch, cancellation);
+            await CaptureAsync(sql, source, watch, cancellation, openResults);
         }
         finally
         {
@@ -46,7 +46,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         }
     }
 
-    private async Task CaptureAsync(string sql, string source, Stopwatch watch, CancellationTokenSource cancellation)
+    private async Task CaptureAsync(string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults)
     {
         string connection = State.Connection;
         var firstPage = new TaskCompletionSource<QueryPreviewResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -54,7 +54,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         {
             try
             {
-                return Database.CaptureQuery(sql, 1000, data => firstPage.TrySetResult(data), cancellation.Token);
+                return Database.CaptureQuery(sql, 100, data => firstPage.TrySetResult(data), cancellation.Token);
             }
             finally { firstPage.TrySetResult(null); }
         });
@@ -64,12 +64,12 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         if (preview != null)
         {
             pending = new QueryResultSnapshot(preview, connection, source, cancelCapture: Cancel);
-            QuerySummary = $"{source} · Showing the first 1,000 rows · Saving full result…";
-            State.SetStatus(QuerySummary, $"{source} · 正在保存完整结果，已显示前 1,000 行…");
+            QuerySummary = $"{source} · Showing the first 100 rows · Saving full result…";
+            State.SetStatus(QuerySummary, $"{source} · 正在保存完整结果，已显示前 100 行…");
             try
             {
                 Results.Set(pending);
-                await Desktop.ShowTablePreviewAsync(Results);
+                if (openResults) await Desktop.ShowTablePreviewAsync(Results);
             }
             catch
             {
@@ -92,16 +92,16 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             if (preview != null && ReferenceEquals(Results.Current, pending))
             {
                 Results.Set(new QueryResultSnapshot(preview, connection, source));
-                QuerySummary = $"{source} · Showing the first 1,000 rows · Full result unavailable";
+                QuerySummary = $"{source} · Showing the first 100 rows · Full result unavailable";
             }
             throw;
         }
         watch.Stop();
         Results.Set(result);
-        QuerySummary = $"{source} · {result.TotalRows:N0} rows / {result.ColumnCount} columns" + (result.Truncated ? " · Showing the first 1,000 rows; search covers the full result." : "");
-        if (pending == null) await Desktop.ShowTablePreviewAsync(Results);
+        QuerySummary = $"{source} · {result.TotalRows:N0} rows / {result.ColumnCount} columns" + (result.Truncated ? " · Showing the first 100 rows; search covers the full result." : "");
+        if (pending == null && openResults) await Desktop.ShowTablePreviewAsync(Results);
         string chineseSummary = $"{source} · {result.TotalRows:N0} 行 / {result.ColumnCount} 列";
-        if (result.Truncated) chineseSummary += " · 显示前 1,000 行，可搜索完整结果。";
+        if (result.Truncated) chineseSummary += " · 显示前 100 行，可搜索完整结果。";
         State.SetStatus($"Query completed in {watch.Elapsed.TotalSeconds:F1} s: " + QuerySummary,
             $"查询完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{chineseSummary}");
     }

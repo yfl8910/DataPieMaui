@@ -30,6 +30,17 @@ internal static class WorkspaceChecks
         var exportPage = new ExportPage { Workspace = workspace };
         var tableDesignPage = new TableDesignPage { Workspace = workspace };
         var proceduresPage = new ProceduresPage { Workspace = workspace };
+        await test("SQL workbench escapes highlighted text and bounds query history", () =>
+        {
+            string html = DataPieMaui.Components.Shared.SqlHighlighter.Html("SELECT '<script>alert(1)</script>' -- comment");
+            Check(!html.Contains("<script>") && html.Contains("&lt;script&gt;") && html.Contains("sql-keyword"), "SQL highlighting did not escape markup");
+            var history = new DataPieMaui.Services.Shared.SqlWorkbenchState();
+            for (int i = 0; i < 25; i++) history.Remember("Test", "SELECT " + i, i, i);
+            Check(history.History.Count == 20 && history.History[0].Sql == "SELECT 24", "Query history grew beyond its limit");
+            history.Remember("Test", "SELECT 20", 1, 1);
+            Check(history.History.Count == 20 && history.History[0].Sql == "SELECT 20", "Repeated SQL duplicated history");
+            return Task.CompletedTask;
+        });
         await test("Workspace tabs reuse query previews and protect open table editors", () =>
         {
             var tabs = new DataPieMaui.Services.Shared.WorkspaceTabs();
@@ -98,12 +109,13 @@ internal static class WorkspaceChecks
             Check(workspace.Context.Connections.Count == 1 && workspace.Context.Tables.Contains("Items"), "Connection/schema missing");
             workspace.Context.Form.Sql = "SELECT * FROM Items ORDER BY Id";
             await queryPage.PreviewAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            Check(workspace.Context.Results.Current?.RowCount == 2 && desktop.ResultWindows == 1, "Preview not passed to desktop host");
+            Check(workspace.Context.Results.Current?.RowCount == 2 && desktop.ResultWindows == 0, "SQL workbench did not keep its preview inline");
+            Check(workspace.Context.SqlWorkbench.History.Count == 1 && workspace.Context.SqlWorkbench.History[0].Rows == 2, "Successful SQL was not recorded in history");
             workspace.Navigate("Import"); workspace.Context.Form.ImportPath = "remember.csv"; workspace.Navigate("Query");
             Check(workspace.Context.Form.Sql.Contains("ORDER BY Id") && workspace.Context.Form.ImportPath == "remember.csv", "Navigation lost inputs");
             queryPage = new QueryPage { Workspace = workspace };
             await queryPage.OpenResultsAsync();
-            Check(desktop.ResultWindows == 2, "Reopen results not dispatched");
+            Check(desktop.ResultWindows == 1, "Reopen results not dispatched");
         });
         await test("Excel worksheet SQL supports sheet names, types and reviewed table creation", async () =>
         {
@@ -243,7 +255,7 @@ internal static class WorkspaceChecks
             Check(view.Selected && workspace.Context.Form.Sql == sql && workspace.Context.Form.ImportTable == "Items" && workspace.Context.Section == "Export", "Preview changed user choices");
             view.Selected = false;
             await exportPage.PreviewObjectAsync("ManyRows").WaitAsync(TimeSpan.FromSeconds(10));
-            Check(workspace.Context.Results.Current is { Truncated: true } limited && limited.RowCount == 1000, "Object preview ignored row limit");
+            Check(workspace.Context.Results.Current is { Truncated: true } limited && limited.RowCount == 100, "Object preview ignored row limit");
             var pending = exportPage.PreviewObjectAsync("not in schema");
             Check(workspace.Context.Dialogs.Current?.Title == "Query data failed", "Unknown object was not rejected");
             workspace.Context.Dialogs.Complete(true); await pending;
@@ -510,7 +522,11 @@ internal static class WorkspaceChecks
                 if (section == "Import") Check(!html.Contains("Drop table"), "Deletion remains on import page" );
                 if (section == "TableDesign") Check(html.Contains("Generate SQL") == (expected == "Excel worksheet"), "Table design tabs show the wrong form" );
                 if (section == "Import") Check(html.Contains(">Query&amp;Edit</button>") && !html.Contains("Query data"), "Import edit button missing or old preview button retained");
-                if (section == "Query") Check(html.Contains(">Query&amp;Edit</button>"), "SQL query edit button missing");
+                if (section == "Query")
+                {
+                    Check(!html.Contains(">Query&amp;Edit</button>") && !html.Contains("Run and export"), "SQL workbench retained removed menu actions");
+                    Check(html.Contains("Clear editor") && html.Contains("Execute SQL"), "SQL workbench menu lost its core actions");
+                }
                 if (section == "Export") Check(html.Contains("Query data"), "Object query button missing in " + section);
                 if (section == "Procedures") Check(!html.Contains("object-preview"), "Procedures incorrectly offer table preview");
                 if (section == "Export") Check(html.Contains("View definition") && !html.Contains("SQL definition"), "Definition action missing or SQL eagerly shown");
@@ -641,7 +657,7 @@ internal static class WorkspaceChecks
             await page.SelectAsync(view);
             int before = desktop.ResultWindows;
             await page.QuerySelectedViewAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            Check(desktop.ResultWindows == before + 1 && workspace.Context.Results.Current is { RowCount: 1000, Truncated: true }, "Schema view did not use the limited shared preview");
+            Check(desktop.ResultWindows == before + 1 && workspace.Context.Results.Current is { RowCount: 100, Truncated: true }, "Schema view did not use the limited shared preview");
             Check(workspace.Context.Results.Current!.Source.Contains(view.DisplayName), "Preview source lost view identity");
         });
         await test("Schema table details open the editor without a standalone Table Edit menu", async () =>

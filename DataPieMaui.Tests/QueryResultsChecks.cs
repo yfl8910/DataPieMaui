@@ -92,8 +92,15 @@ internal static class QueryResultsChecks
                 using var reader = data.CreateDataReader();
                 session.Set(new QueryResultSnapshot(QueryPreviewResult.Read(reader, 1000), "Test", "Table preview"));
                 var html = root.ToHtmlString();
-                Check(!html.Contains("<h1>Table editor</h1>") && html.Contains("Read-only") && html.Contains("Table preview") && !html.Contains("Export Excel") && !html.Contains("Copy all preview rows") && !html.Contains("Copy selected row") && !html.Contains("<script>unsafe</script>"), "Unified preview missing, unexpected controls remain or cell rendered as markup");
+                Check(html.Contains("preview-summary") && !html.Contains("Read-only") && !html.Contains("Table preview") && !html.Contains("Export Excel") && !html.Contains("Copy all preview rows") && !html.Contains("Copy selected row") && !html.Contains("<script>unsafe</script>"), "Compact preview missing, unexpected controls remain or cell rendered as markup");
                 Check(!html.Contains("Add record") && !html.Contains("Delete selected") && !html.Contains("data-dialog-resize"), "Read-only preview exposed write controls");
+                Check(html.Contains(">Search</button>") && !html.Contains("condition-search"), "Preview did not replace inline search with a button");
+                for (int i = 1; i <= 100; i++) data.Rows.Add("row-marker-" + i);
+                using var larger = data.CreateDataReader();
+                session.Set(new QueryResultSnapshot(QueryPreviewResult.Read(larger, 1000), "Test"));
+                html = root.ToHtmlString();
+                Check(html.Contains("row-marker-99") && !html.Contains("row-marker-100"), "Preview displayed more than its first 100 rows");
+                Check(!html.Contains(">Next</button>"), "Limited preview retained extra-page navigation");
                 session.Set(null);
                 Check(root.ToHtmlString().Contains("Run a query"), "Cleared result remained visible");
             });

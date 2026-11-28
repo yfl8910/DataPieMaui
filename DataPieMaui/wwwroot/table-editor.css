@@ -43,8 +43,7 @@
 .workspace-session .tabs { display: flex; gap: 8px; margin: 12px 0; }
 .workspace-session .tabs .active { background: #e1f1ec; border-color: #176b64; }
 .workspace-session .preview-page { gap: 8px; padding: 12px 16px; }
-.preview-header { justify-content: flex-start; gap: 8px 12px; min-width: 0; font-size: 13px; }
-.preview-header > span:not(.badge) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 38%; }
-.preview-header .badge { padding: 3px 8px; }
-.workspace-session .preview-page .condition-search fieldset { padding: 4px 8px 6px; }
 .workspace-session .preview-page .notice { padding: 5px 8px; }
+.workspace-session .preview-summary { display:flex; align-items:center; gap:10px; flex:none; flex-wrap:nowrap; min-width:0; overflow-x:auto; white-space:nowrap; font-size:12px; color:#748390; }
+.workspace-session .preview-summary button { flex:none; min-height:28px; padding:3px 10px; font-size:12px; }
+.workspace-session .preview-summary .preview-error { min-width:100px; overflow:hidden; text-overflow:ellipsis; color:#aa3838; }

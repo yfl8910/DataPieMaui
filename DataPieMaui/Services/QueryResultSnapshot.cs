@@ -49,7 +49,7 @@ public sealed class QueryResultSnapshot : IDisposable
         CancellationToken cancellation = default)
     {
         if (archive == null) throw new InvalidOperationException("The full query result is not available. Run the query again to enable full-result search.");
-        return new QueryResultSnapshot(archive.Search(matcher, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, formats, archive);
+        return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, formats, archive);
     }
     public bool HasArchive => archive != null;
     public void Export(string path, bool csv)

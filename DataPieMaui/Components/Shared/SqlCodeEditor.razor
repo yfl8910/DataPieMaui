@@ -1,0 +1,27 @@
+@inherits LocalizedComponent
+@inject IJSRuntime JS
+@{
+    int lines = Math.Max(12, Value.Count(c => c == '\n') + 1);
+}
+<div class="sql-code-box">
+    <div class="sql-line-numbers" aria-hidden="true">@for (int i = 1; i <= lines; i++) { <span>@i</span> }</div>
+    <div class="sql-code-layer">
+        <pre aria-hidden="true">@(Value.Length <= 100000 ? SqlHighlighter.Render(Value) : new MarkupString(System.Net.WebUtility.HtmlEncode(Value)))</pre>
+        <textarea @ref="area" class="sql-code-input" aria-label="@L("SQL editor", "SQL 编辑器")" wrap="off" spellcheck="false" disabled="@Busy"
+                  value="@Value" @oninput="Changed" @onkeydown="Key" placeholder="@L("Write SQL, or double-click a table.", "输入 SQL，或双击左侧表名。")"></textarea>
+    </div>
+</div>
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public Action<string>? SaveValue { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnRun { get; set; }
+    private ElementReference area;
+    private void Changed(ChangeEventArgs args) { Value = args.Value?.ToString() ?? ""; SaveValue?.Invoke(Value); }
+    private Task Key(KeyboardEventArgs args) => !Busy && args.Key == "Enter" && (args.CtrlKey || args.MetaKey) ? OnRun.InvokeAsync() : Task.CompletedTask;
+    public async Task InsertAsync(string text)
+    {
+        try { await JS.InvokeVoidAsync("dataPie.insertSql", area, text); }
+        catch (JSDisconnectedException) { }
+    }
+}

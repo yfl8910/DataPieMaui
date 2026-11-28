@@ -12,38 +12,35 @@
 @if (Preview != null)
 {
 <main class="preview-page" inert="@searchDialogOpen">
-    <header class="preview-header"><span title="@previewSnapshot?.Connection">@previewSnapshot?.Connection</span><span title="@previewSnapshot?.Source">@previewSnapshot?.Source</span><span class="badge">@L("Read-only", "只读")</span>@if (previewSnapshot != null) { <span>@previewSnapshot.RowCount.ToString("N0") @L("rows", "行") · @previewSnapshot.ColumnCount @L("columns", "列")</span> }</header>
     @if (previewSnapshot is null)
     {
         <div class="empty">@L("Run a query in the main window to view results.", "请在主窗口执行查询以查看结果。")</div>
     }
     else
     {
-        <SimpleSearch Fields="PreviewSearchFields" Value="previewDraftConditions" ValueChanged="SetPreviewConditions" OnSearch="ApplyPreviewConditionsAsync" OnClear="ClearAdvancedSearchAsync" Disabled="@(previewBusy || previewSnapshot.IsCapturing)" Notice="">
-            <Actions><button type="button" @onclick="OpenAdvancedSearch" disabled="@previewSnapshot.IsCapturing">@L("Advanced filters", "高级筛选")</button></Actions>
-        </SimpleSearch>
-        @if (previewAdvanced != null) { <p>@L("Advanced filters are applied.", "已应用高级筛选。")</p> }
-        @if (!string.IsNullOrEmpty(dialogError)) { <p class="notice" role="alert">@dialogError</p> }
-        @if (previewSnapshot.IsCapturing)
-        {
-            <p class="notice">@L("Saving the full result. Search will be available when it finishes.", "正在保存完整结果，完成后即可搜索。") <button type="button" @onclick="previewSnapshot.CancelCapture">@L("Cancel", "取消")</button></p>
-        }
-        else if (!previewSnapshot.HasFullResult) { <p class="notice">@L("Full-result search is unavailable. Run the query again.", "无法搜索完整结果，请重新执行查询。")</p> }
-        @if (previewSnapshot.Truncated)
-        {
-            <div class="notice">@L("Showing the first 1,000 matching rows.", "显示前 1,000 条匹配记录。") @if (previewSnapshot.HasFullResult) { <text>@L("Search covers the complete query result.", "搜索范围包括全部查询结果。")</text> }</div>
-        }
-        <TableDataGrid TRow="int" Rows="@previewOrder.Skip(previewPage * PreviewPageSize).Take(PreviewPageSize)" ColumnCount="previewSnapshot.ColumnCount"
+        <div class="preview-summary">
+            <button type="button" @onclick="OpenAdvancedSearch" title="@L("Search the complete query result", "搜索全部查询结果")" disabled="@(previewBusy || previewSnapshot.IsCapturing || !previewSnapshot.HasFullResult)">@L("Search", "搜索")</button>
+            <span>@(previewSnapshot.Truncated ? L("First 100 rows", "前 100 行") : L($"{Math.Min(previewOrder.Length, PreviewPageSize):N0} rows", $"{Math.Min(previewOrder.Length, PreviewPageSize):N0} 行"))</span>
+            @if (PreviewHasFilter)
+            {
+                <span>@L("Search applied", "已应用搜索")</span>
+                <button type="button" @onclick="ClearAdvancedSearchAsync" disabled="@previewBusy">@L("Clear", "清除")</button>
+            }
+            @if (previewSnapshot.IsCapturing)
+            {
+                <span role="status">@L("Saving…", "保存中…")</span>
+                <button type="button" @onclick="previewSnapshot.CancelCapture">@L("Cancel", "取消")</button>
+            }
+            else if (!previewSnapshot.HasFullResult) { <span role="status">@L("Run again to search", "重新查询后可搜索")</span> }
+            @if (!string.IsNullOrEmpty(dialogError)) { <span class="preview-error" role="alert" title="@dialogError">@dialogError</span> }
+        </div>
+        <TableDataGrid TRow="int" Rows="@previewOrder.Take(PreviewPageSize)" ColumnCount="previewSnapshot.ColumnCount"
                        CellText="previewSnapshot.FormatGridCell" CellIsNull="previewSnapshot.IsNull" IsSelected="@(_ => false)"
                        SortState="PreviewSortState" EmptyText="@(PreviewHasFilter ? L("No matching records in the loaded preview.", "已加载的预览中没有匹配记录。") : L("The query returned no rows.", "查询未返回数据。"))">
             <LeadingHeader>#</LeadingHeader>
             <ColumnHeader Context="column"><button @onclick="() => Sort(column)" disabled="@(previewSnapshot.GetColumnType(column) == typeof(byte[]))">@previewSnapshot.GetColumnName(column) @(previewSortColumn == column ? (previewDescending ? "▼" : "▲") : "")</button></ColumnHeader>
             <LeadingCell Context="index">@(index + 1)</LeadingCell>
         </TableDataGrid>
-        <footer>
-            <span role="status">@previewMessage</span>
-            <div class="pagination"><button @onclick="Previous" disabled="@(previewPage == 0)">@L("Previous", "上一页")</button><span>@L($"Page {previewPage + 1}/{PreviewPageCount} · {previewOrder.Length:N0} rows", $"第 {previewPage + 1}/{PreviewPageCount} 页 · {previewOrder.Length:N0} 行")</span><button @onclick="Next" disabled="@(previewPage + 1 >= PreviewPageCount)">@L("Next", "下一页")</button></div>
-        </footer>
     }
 </main>
 
@@ -230,7 +227,7 @@ else if (DialogOpen)
                         var indices = previewSortColumn >= 0 ? original.Sort(previewSortColumn, previewDescending) : Enumerable.Range(0, original.RowCount).ToArray();
                         previewOrder = indices.Where(i => matcher(name => original.GetValue(i, int.Parse(name, CultureInfo.InvariantCulture)))).ToArray();
                     }
-                    previewAdvanced = AnalysisFilters.Snapshot(config); previewPage = 0; previewSelected = null;
+                    previewAdvanced = AnalysisFilters.Snapshot(config); previewSelected = null;
                     previewConditions = previewDraftConditions = []; previewMessage = L("Search applied to the complete query result.", "已搜索完整查询结果。");
                 }
                 finally { previewBusy = false; }
@@ -489,15 +486,11 @@ else if (DialogOpen)
     private CancellationTokenSource? archiveSearch;
     private int[] previewOrder = [];
     private const int PreviewPageSize = 100;
-    private int previewPage, previewSortColumn = -1;
+    private int previewSortColumn = -1;
     private IReadOnlyList<SearchCondition> previewDraftConditions = [], previewConditions = [];
-    private IReadOnlyList<SearchField> PreviewSearchFields => previewSnapshot == null ? [] : Enumerable.Range(0, previewSnapshot.ColumnCount)
-        .Where(c => previewSnapshot.GetColumnType(c) != typeof(byte[])).Select(c => new SearchField(c.ToString(CultureInfo.InvariantCulture), previewSnapshot.GetColumnName(c), "Contains displayed text")).ToArray();
-    private void SetPreviewConditions(IReadOnlyList<SearchCondition> value) => previewDraftConditions = value;
     private int? previewSelected;
     private bool previewDescending, previewDisposed;
     private string previewMessage = "Click a column to sort.";
-    private int PreviewPageCount => Math.Max(1, (previewOrder.Length + PreviewPageSize - 1) / PreviewPageSize);
 
     protected override void OnInitialized() { if (Preview != null) { Preview.Changed += RefreshPreview; LoadPreview(); } else editorConditions = Session.Conditions.ToArray(); }
     private void RefreshPreview() => _ = InvokeAsync(() => { if (!previewDisposed) { LoadPreview(); StateHasChanged(); } });
@@ -510,7 +503,7 @@ else if (DialogOpen)
         }
         previewSnapshot = Preview?.Current;
         previewOrder = Enumerable.Range(0, previewSnapshot?.RowCount ?? 0).ToArray();
-        previewPage = 0; previewSortColumn = -1; previewSelected = null; previewDescending = false;
+        previewSortColumn = -1; previewSelected = null; previewDescending = false;
         previewDraftConditions = previewConditions = Array.Empty<SearchCondition>();
         previewAdvanced = null; previewMatcher = null;
         filterEditorVersion++; dialogError = "";
@@ -569,7 +562,7 @@ else if (DialogOpen)
             int column = int.Parse(c.Column, CultureInfo.InvariantCulture);
             return !previewSnapshot.IsNull(i, column) && previewSnapshot.FormatCell(i, column).Contains(c.Text, StringComparison.OrdinalIgnoreCase);
         })).ToArray();
-        previewPage = 0; previewSelected = null;
+        previewSelected = null;
     }
     public void Sort(int column)
     {
@@ -581,8 +574,6 @@ else if (DialogOpen)
     private string PreviewSortState(int column) => previewSortColumn == column ? (previewDescending ? "descending" : "ascending") : "none";
     private void Select(int index) => previewSelected = index;
     private void SelectWithKey(KeyboardEventArgs e, int index) { if (e.Key is "Enter" or " ") Select(index); }
-    private void Previous() { if (previewPage > 0) previewPage--; }
-    private void Next() { if (previewPage + 1 < PreviewPageCount) previewPage++; }
     public async Task CopyAsync(bool all)
     {
         if (previewSnapshot is null || (!all && previewSelected is null)) return;
