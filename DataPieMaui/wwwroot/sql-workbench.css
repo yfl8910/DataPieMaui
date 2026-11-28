@@ -20,6 +20,15 @@
 .sql-result-tabs > span { margin-left:auto; font-size:12px; color:#748390; }
 .sql-inline-results { min-height:240px; }
 .sql-inline-results .preview-page { min-height:300px; }
+.workspace-session.sql-inline-results .preview-page { padding:6px 0; gap:6px; }
+.sql-inline-results .table-scroll table { font-size:11px; line-height:1.35; }
+.sql-inline-results .table-scroll th { padding:3px 7px; }
+.sql-inline-results .table-scroll th:has(button) { padding:0; }
+.sql-inline-results .table-scroll th button { min-height:0; padding:4px 7px; font:inherit; font-weight:600; line-height:inherit; border-radius:0; }
+.sql-inline-results .table-scroll td { padding:3px 7px; }
+.sql-inline-results .table-scroll .row-number { min-width:32px; padding:3px 6px; }
+.workspace-session.sql-inline-results .preview-summary { gap:8px; font-size:11px; }
+.workspace-session.sql-inline-results .preview-summary button { min-height:24px; padding:2px 8px; font-size:11px; }
 .sql-messages, .sql-history { overflow:auto; flex:1; min-height:120px; padding:12px; }
 .sql-history { display:flex; flex-direction:column; gap:8px; }
 .sql-history > button { text-align:left; }
