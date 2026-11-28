@@ -501,6 +501,8 @@ else if (DialogOpen)
             previewSnapshot = current;
             return;
         }
+        archiveSearch?.Cancel();
+        searchDialogOpen = false;
         previewSnapshot = Preview?.Current;
         previewOrder = Enumerable.Range(0, previewSnapshot?.RowCount ?? 0).ToArray();
         previewSortColumn = -1; previewSelected = null; previewDescending = false;

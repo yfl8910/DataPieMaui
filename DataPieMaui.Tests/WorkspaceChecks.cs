@@ -209,6 +209,39 @@ internal static class WorkspaceChecks
             await queryPage.OpenResultsAsync();
             Check(desktop.ResultWindows == 1, "Reopen results not dispatched");
         });
+        await test("Clearing SQL through the menu or typing clears preview data and stale query status", async () =>
+        {
+            string originalSql = workspace.Context.Form.Sql;
+            var snapshot = workspace.Context.Results.Current!;
+            int historyCount = workspace.Context.SqlWorkbench.History.Count;
+            workspace.Context.SqlWorkbench.Error = "Previous error";
+            workspace.Context.SqlWorkbench.Message = "Previous query";
+            workspace.Context.SqlWorkbench.ElapsedMilliseconds = 42;
+            workspace.Context.SqlWorkbench.Tab = "messages";
+            workspace.Context.State.Busy = true;
+            queryPage.ClearSql();
+            Check(ReferenceEquals(workspace.Context.Results.Current, snapshot) && workspace.Context.Form.Sql == originalSql,
+                "Clearing bypassed the running-operation guard");
+            workspace.Context.State.Busy = false;
+            queryPage.ClearSql();
+            Check(workspace.Context.Form.Sql == "" && workspace.Context.Results.Current == null, "Clear editor left previous preview data");
+            Check(workspace.Context.SqlWorkbench.Error == null && workspace.Context.SqlWorkbench.Message == ""
+                && workspace.Context.SqlWorkbench.ElapsedMilliseconds == 0 && workspace.Context.SqlWorkbench.Tab == "results",
+                "Clear editor left stale query messages or timing");
+            try
+            {
+                snapshot.Export(Path.Combine(root, "cleared-preview.csv"), csv: true);
+                throw new Exception("Cleared preview retained its disk snapshot");
+            }
+            catch (ObjectDisposedException) { }
+            Check(workspace.Context.SqlWorkbench.History.Count == historyCount, "Clearing erased query history");
+            queryPage.SaveSql(originalSql);
+            await queryPage.PreviewAsync();
+            queryPage.SaveSql(" \n\t");
+            Check(workspace.Context.Results.Current == null, "Deleting SQL text left preview data");
+            queryPage.SaveSql(originalSql);
+            await queryPage.PreviewAsync();
+        });
         await test("Excel worksheet SQL supports sheet names, types and reviewed table creation", async () =>
         {
             var excel = Path.Combine(root, "structure.xlsx");
