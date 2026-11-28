@@ -1,64 +1,104 @@
 @using DBUtil
+@using DataPieCore
+@using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
 
-<section class="card schema-toolbar" aria-label="@L("Schema search and filters", "结构搜索和筛选")">
-    <input @bind="search" @bind:event="oninput" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search objects by name or schema", "按名称或架构搜索对象")" />
-    <select @bind="kind" aria-label="@L("Object type", "对象类型")"><option value="All">@L("All types", "所有类型")</option><option value="Table">@L("Tables", "表")</option><option value="View">@L("Views", "视图")</option><option value="Procedure">@L("Stored procedures", "存储过程")</option></select>
-    <button @onclick="RefreshAsync">@L("Refresh schema", "刷新数据库结构")</button>
-</section>
-<section class="card schema-browser">
-    <div class="schema-object-list" aria-label="@L("Database objects", "数据库对象")">
-        @foreach (var category in new[] { (Kind: "Table", Label: L("Tables", "表")), (Kind: "View", Label: L("Views", "视图")), (Kind: "Procedure", Label: L("Stored procedures", "存储过程")) })
-        {
-            @if (kind == "All" || kind == category.Kind)
-            {
-                var items = FilteredObjects(category.Kind);
-                <h3>@category.Label (@items.Length)</h3>
-                @foreach (var item in items)
+<div class="object-browser @(sidebarHidden ? "sidebar-hidden" : "")">
+    <aside class="object-browser-sidebar">
+        <div class="object-browser-sidebar-heading">
+            @if (!sidebarHidden) { <strong>@L("Data source", "数据源")</strong> }
+            <button type="button" class="object-browser-toggle" aria-controls="object-browser-list-panel" aria-expanded="@(!sidebarHidden)"
+                    title="@(sidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
+                    aria-label="@(sidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
+                    @onclick="() => sidebarHidden = !sidebarHidden">☰</button>
+        </div>
+        <div id="object-browser-list-panel" hidden="@sidebarHidden">
+            <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
+            <input type="search" @bind="search" @bind:event="oninput" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search objects by name or schema", "按名称或架构搜索对象")" />
+            <nav class="object-browser-list" aria-label="@L("Database objects", "数据库对象")">
+                @foreach (var category in new[] { (Kind: "Table", Label: L("Tables", "表")), (Kind: "View", Label: L("Views", "视图")), (Kind: "Procedure", Label: L("Stored procedures", "存储过程")) })
                 {
-                    <button class="@(selected == item ? "primary" : "")" @onclick="() => SelectAsync(item)">@item.DisplayName</button>
+                    var items = FilteredObjects(category.Kind);
+                    <details open>
+                        <summary>@category.Label <span>@items.Length</span></summary>
+                        @foreach (var item in items)
+                        {
+                            <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)" @onclick="() => SelectAsync(item)" title="@item.DisplayName">@item.DisplayName</button>
+                        }
+                        @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
+                    </details>
                 }
-                @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
+            </nav>
+        </div>
+    </aside>
+    <section class="object-browser-detail">
+        <div class="object-browser-heading">
+            <div>
+                @if (selected != null) { <h2 title="@selected.DisplayName">@selected.DisplayName</h2> }
+            </div>
+            <div class="object-browser-actions">
+                @if (selected is { Kind: "Table" or "View" }) { <button @onclick="OpenSql" title="@L("Open in SQL Workspace", "在 SQL 工作台打开")">SQL</button> }
+                <button @onclick="RefreshAsync" title="@L("Refresh objects", "刷新对象列表")" aria-label="@L("Refresh objects", "刷新对象列表")">↻</button>
+            </div>
+        </div>
+        @if (selected is null) { <p class="muted">@L("Select a table, view or procedure to inspect it.", "选择表、视图或存储过程以查看详情。")</p> }
+        else if (selected.Kind == "Table")
+        {
+            <div class="object-browser-actions">
+                <button @onclick="ImportSelectedTableAsync">@L("Import file", "导入文件")</button>
+                <button @onclick="ExportSelectedTableAsync">@L("Export Excel", "导出 Excel")</button>
+                <button @onclick="EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
+                <button @onclick="AnalyzeSelectedTableAsync">@L("Data analysis", "数据分析")</button>
+                <details class="object-browser-more">
+                    <summary>@L("More", "更多")</summary>
+                    <div>
+                        <button @onclick="ToggleStructureAsync" aria-expanded="@showStructure" aria-controls="table-structure" disabled="@IsOperationRunning">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
+                        <button class="danger" @onclick="ClearSelectedTableAsync">@L("Clear Data", "清空数据")</button>
+                        <button class="danger" @onclick="DropSelectedTableAsync">@L("DROP TABLE", "删除表")</button>
+                    </div>
+                </details>
+            </div>
+            @if (showStructure)
+            {
+                <div id="table-structure" class="schema-columns">
+                    <TableDataGrid TRow="Column" Rows="columns" ColumnCount="7" ShowLeadingColumn="false"
+                                   CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" IsSelected="@((Column row) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
+                        <ColumnHeader Context="column">@L(StructureHeaders[column].English, StructureHeaders[column].Chinese)</ColumnHeader>
+                        <LeadingCell Context="row"></LeadingCell>
+                    </TableDataGrid>
+                </div>
+                <p class="muted object-browser-note">@L("Indexes, unique/check constraints and foreign key details are not loaded in this view.", "此处显示字段信息。")</p>
             }
         }
-    </div>
-    <div class="schema-details">
-        @if (selected is null) { <p>@L("Select a table, view or procedure to inspect it.", "选择表、视图或存储过程以查看详情。")</p> }
         else
         {
-            <h2>@selected.DisplayName</h2><p>@ObjectKind(selected.Kind)</p>
-            @if (selected.Kind == "Table")
-            {
-                <TableActionBar OnImport="ImportSelectedTableAsync" OnExport="ExportSelectedTableAsync" OnEdit="EditSelectedTableAsync" OnAnalyze="AnalyzeSelectedTableAsync" OnClear="ClearSelectedTableAsync" OnDrop="DropSelectedTableAsync" />
-                <div class="actions"><button @onclick="ToggleStructureAsync" aria-expanded="@showStructure" aria-controls="table-structure" disabled="@IsOperationRunning">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button></div>
-                @if (showStructure)
-                {
-                    <div id="table-structure" class="schema-columns">
-                        <TableDataGrid TRow="Column" Rows="columns" ColumnCount="7" ShowLeadingColumn="false"
-                                       CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" IsSelected="@((Column row) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
-                            <ColumnHeader Context="column">@L(StructureHeaders[column].English, StructureHeaders[column].Chinese)</ColumnHeader>
-                            <LeadingCell Context="row"></LeadingCell>
-                        </TableDataGrid>
-                    </div>
-                    <p class="muted">@L("Indexes, unique/check constraints and foreign key details are not loaded in this view.", "此处仅显示字段信息。索引、唯一约束、检查约束及外键详情可在数据库中查看。")</p>
-                }
-            }
-            else
-            {
-                @if (selected.Kind == "Procedure") { <p>@L("Has parameters:", "有参数：") @(Type == "SQLSERVER" ? YesNo(selected.HasParameters) : L("Not loaded", "未加载"))</p> }
-                <p class="muted">@L("The SQL definition is loaded only when requested.", "点击“查看定义”以加载 SQL。")</p>
-                <div class="actions">
-                    @if (selected.Kind == "View") { <button @onclick="QuerySelectedViewAsync">@L("Query data", "查询数据")</button><button @onclick="AnalyzeSelectedViewAsync">@L("Data analysis", "数据分析")</button> }
-                    @if (selected.Kind == "Procedure") { <button @onclick="RunSelectedProcedureAsync">@L("Run", "运行")</button> }
-                    <button @onclick="ShowDefinitionAsync">@L("View definition", "查看定义")</button>
-                </div>
-            }
+            <div class="object-browser-actions">
+                @if (selected.Kind == "View") { <button @onclick="QuerySelectedViewAsync">@L("Query data", "查询数据")</button><button @onclick="AnalyzeSelectedViewAsync">@L("Data analysis", "数据分析")</button> }
+                @if (selected.Kind == "Procedure") { <button @onclick="RunSelectedProcedureAsync">@L("Run", "运行")</button> }
+                <button @onclick="ShowDefinitionAsync">@L("View definition", "查看定义")</button>
+            </div>
+            @if (selected.Kind == "Procedure" && Type == "SQLSERVER") { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
         }
-    </div>
-</section>
-
+        @if (previewError != null) { <p class="callout danger" role="alert">@previewError</p> }
+        @if (objectPreview != null && selected is { Kind: "Table" or "View" })
+        {
+            <div class="object-browser-preview">
+                <div class="object-browser-note">@(objectPreview.Truncated ? L("First 100 rows", "前 100 行") : L($"{objectPreview.RowCount:N0} rows", $"{objectPreview.RowCount:N0} 行"))</div>
+                <TableDataGrid TRow="int" Rows="@Enumerable.Range(0, objectPreview.RowCount)" ColumnCount="objectPreview.ColumnCount"
+                               CellText="objectPreview.FormatGridCell" CellIsNull="objectPreview.IsNull" IsSelected="@(_ => false)">
+                    <LeadingHeader>#</LeadingHeader>
+                    <ColumnHeader Context="column">@objectPreview.GetColumnName(column)</ColumnHeader>
+                    <LeadingCell Context="index">@(index + 1)</LeadingCell>
+                </TableDataGrid>
+            </div>
+        }
+    </section>
+</div>
 @code {
-    private string search = "", kind = "All";
+    private string search = "";
+    private bool sidebarHidden;
+    private QueryResultSnapshot? objectPreview;
+    private string? previewError;
     private DefinitionObject? selected;
     private IReadOnlyList<Column> columns = [];
     private bool showStructure;
@@ -93,7 +133,7 @@
             indexedTableCount = tableCount;
             indexedDefinitions = definitions;
         }
-        return indexedObjects[category].Where(o => o.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return indexedObjects[category].Where(o => o.DisplayName.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
     }
     private string YesNo(bool value) => value ? L("Yes", "是") : L("No", "否");
     public Task QuerySelectedViewAsync() => selected is { Kind: "View" } item ? Context.Preview.PreviewObjectAsync(item) : Task.CompletedTask;
@@ -105,16 +145,32 @@
         return Database.Schema!.Tables.SingleOrDefault(t => t.Name == item.Name && (Type != "SQLSERVER" || t.TableSchemaName == item.Schema))
             ?? throw new InvalidOperationException(L("The table is no longer available. Refresh the schema.", "此表已不可用，请刷新数据库结构。"));
     }
-    public Task ImportSelectedTableAsync() => Context.TableActions.ImportAsync(SelectedTable());
+    public async Task ImportSelectedTableAsync()
+    {
+        await Context.TableActions.ImportAsync(SelectedTable());
+        await ReloadPreviewAsync();
+    }
     public Task ExportSelectedTableAsync() => Context.TableActions.ExportExcelAsync(SelectedTable());
-    public Task ClearSelectedTableAsync() => Context.TableActions.ClearAsync(SelectedTable());
+    public async Task ClearSelectedTableAsync()
+    {
+        await Context.TableActions.ClearAsync(SelectedTable());
+        await ReloadPreviewAsync();
+    }
+    private async Task ReloadPreviewAsync()
+    {
+        if (selected is not { Kind: "Table" } item) return;
+        string status = State.Status;
+        string? chineseStatus = State.ChineseStatus;
+        await SelectAsync(item);
+        if (previewError == null) State.SetStatus(status, chineseStatus);
+    }
     public Task AnalyzeSelectedTableAsync() => Context.TableActions.AnalyzeAsync(SelectedTable());
     public async Task DropSelectedTableAsync()
     {
         var table = SelectedTable();
         await Context.TableActions.DropAsync(table);
         if (!Database.Schema!.Tables.Any(t => t.Name == table.Name && (Type != "SQLSERVER" || t.TableSchemaName == table.TableSchemaName)))
-        { selected = null; columns = []; showStructure = false; }
+        { selected = null; columns = []; showStructure = false; objectPreview = null; previewError = null; }
     }
     public Task EditSelectedTableAsync() => RunAsync("Open table editor", async watch =>
     {
@@ -123,11 +179,44 @@
             ?? throw new InvalidOperationException(L("The table is no longer available. Refresh the schema.", "此表已不可用，请刷新数据库结构。"));
         await OpenTableEditorAsync(table, watch);
     });
-    public Task SelectAsync(DefinitionObject item) => RunAsync("Select object", watch =>
+    public Task SelectAsync(DefinitionObject item) => RunAsync("Select object", async watch =>
     {
         selected = item; columns = []; showStructure = false;
-        return Task.CompletedTask;
+        objectPreview = null; previewError = null;
+        if (item.Kind is not ("Table" or "View")) return;
+        watch.Start();
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                using var access = Database.OpenAccess();
+                access.conn.Open();
+                using var command = access.conn.CreateCommand();
+                string name = ObjectSqlName(item);
+                command.CommandText = Type == "SQLSERVER" ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
+                command.CommandTimeout = 30;
+                using var reader = command.ExecuteReader();
+                return QueryPreviewResult.Read(reader, 100);
+            });
+            objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
+        }
+        catch (Exception ex) { previewError = ex.Message; State.SetStatus("Object preview failed.", "对象预览失败。"); }
     });
+    private string ObjectSqlName(DefinitionObject item) => Type == "SQLSERVER"
+        ? SqlQueryBuilder.QuoteIdentifier(item.Schema, Type) + "." + SqlQueryBuilder.QuoteIdentifier(item.Name, Type)
+        : SqlQueryBuilder.QuoteIdentifier(item.Name, Type);
+    public void OpenSql()
+    {
+        if (IsOperationRunning || selected is not { Kind: "Table" or "View" } item) return;
+        Form.Sql = "SELECT * FROM " + ObjectSqlName(item);
+        if (item.Kind == "Table") Form.QueryTable = TableSelection.Key(SelectedTable(), Type);
+        Context.SqlWorkbench.SelectedObject = item.Kind == "Table" ? "table:" + Form.QueryTable : "view:" + item.Schema + "." + item.Name;
+        Context.SqlWorkbench.DesignerOpen = false;
+        Context.SqlWorkbench.Error = null; Context.SqlWorkbench.Message = ""; Context.SqlWorkbench.ElapsedMilliseconds = 0;
+        Context.SqlWorkbench.Tab = "results";
+        Results.Set(null);
+        Workspace.Navigate("Query");
+    }
     public Task ToggleStructureAsync() => RunAsync("Read table structure", async watch =>
     {
         if (showStructure) { showStructure = false; return; }
@@ -154,8 +243,8 @@
         watch.Stop();
         await Dialogs.ShowDefinitionAsync(item.DisplayName, definition.Sql, definition.Notice);
     });
-    public Task RefreshAsync() => RunAsync("Refresh schema", async watch =>
+    public Task RefreshAsync() => RunAsync("Refresh objects", async watch =>
     {
-        watch.Start(); await Context.RefreshSchemaAsync(); selected = null; columns = []; showStructure = false;
+        watch.Start(); await Context.RefreshSchemaAsync(); selected = null; columns = []; showStructure = false; objectPreview = null; previewError = null;
     });
 }

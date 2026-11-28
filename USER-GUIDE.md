@@ -23,7 +23,7 @@ Connection loads an object list first; a table's fields are loaded when needed. 
 
 ## 2. Browse database schema
 
-Open **Database schema**, enter an object name in the search box, and choose from the table, view, and procedure categories. Select an object to see its actions. **Refresh schema** reloads the object list.
+Open **Database objects**, enter an object name in the search box, and choose from the table, view, and procedure categories. Select an object to see its actions. **Refresh schema** reloads the object list.
 
 - Table: click **Show structure** for columns, types, keys, defaults, and related details. The action area also offers import, export, **Query&Edit**, data analysis, clear data, and drop table.
 - View: query data, open data analysis, or view its definition.
@@ -43,7 +43,7 @@ Open **Database schema**, enter an object name in the search box, and choose fro
 
 ## 4. Edit table data
 
-Select a table on SQL query, Import data, or Database schema, and click **Query&Edit**. The editor displays 100 records per page and can browse the whole table. Search, paging, refresh, and **Export Excel** use the currently applied conditions.
+Select a table on SQL query, Import data, or Database objects, and click **Query&Edit**. The editor displays 100 records per page and can browse the whole table. Search, paging, refresh, and **Export Excel** use the currently applied conditions.
 
 1. **Add record**: enter editable values and save. The database supplies defaults or NULL for omitted optional fields; generated fields cannot be entered.
 2. **EDIT**: select one record, edit it in the dialog, and save. Primary keys, generated fields, and unsupported fields are read-only. An unchanged NULL remains NULL; clearing text saves an empty string.
@@ -63,7 +63,7 @@ For a SQLite destination, shared columns are matched case-insensitively and extr
 
 ## 6. Data analysis and templates
 
-1. In Database schema, select a table or view and click **Data analysis**. Analysis is read-only; view analysis uses the rows returned by the view.
+1. In Database objects, select a table or view and click **Data analysis**. Analysis is read-only; view analysis uses the rows returned by the view.
 2. Open **Group by**, choose grouping fields, and apply. Leave it empty for an overall result.
 3. Open **Calculations** and use **Add aggregate** for numeric Sum, Average, Min, or Max. Set names, number formats, and optional default sorting. Use **↑** beside an aggregate to change its display order.
 4. For a weighted average price, add `SUM(Revenue)` and `SUM(Quantity)`, then use **Add formula** to divide the first aggregate by the second. The right value can be another aggregate or a constant; division by zero or NULL returns NULL.

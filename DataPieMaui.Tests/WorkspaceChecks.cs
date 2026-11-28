@@ -585,6 +585,8 @@ internal static class WorkspaceChecks
                 await browser!.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items")); browser.Render();
                 var html = component.ToHtmlString();
                 Check(html.Contains("Show structure") && !html.Contains("Primary key") && !html.Contains("table-structure\" class="), "Table structure was displayed before request");
+                Check(html.Contains("object-browser-sidebar") && html.Contains("object-browser-preview") && html.Contains("Hide objects"),
+                    "Object browser did not render a collapsible list and inline data preview");
                 await browser.ToggleStructureAsync(); browser.Render();
                 html = component.ToHtmlString();
                 Check(html.Contains("Primary key") && html.Contains("Computed") && html.Contains("not loaded in this view"), "Column metadata or unloaded detail notice missing");
@@ -616,7 +618,7 @@ internal static class WorkspaceChecks
             {
                 ("Connections", "Connect to SQL Server", "Windows 身份验证"), ("Query", "SQL editor", "SQL 编辑器"),
                 ("TableDesign", "Excel worksheet", "忽略空单元格"), ("TableDesign", "Table to delete", "要删除的表"),
-                ("DatabaseSchema", "Database schema", "按名称或架构搜索对象"), ("Import", "Source folder", "源文件夹"),
+                ("DatabaseSchema", "Database objects", "按名称或架构搜索对象"), ("Import", "Source folder", "源文件夹"),
                 ("Export", "Excel (MiniExcel)", "已选中："), ("Procedures", "Run selected procedures", "运行选中的存储过程"),
                 ("Migration", "Choose destination and convert", "进度显示在状态栏"),
                 ("Migration", "Choose destination and generate script", "转换以当前 SQLite .txt 文件内容为准"),

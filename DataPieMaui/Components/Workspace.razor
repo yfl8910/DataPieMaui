@@ -54,7 +54,7 @@
                     }
                 </div>
             }
-            <main class="page-content @(Controller.Context.Section == "Query" ? "sql-workspace-content" : "")" hidden="@(Tabs.Active != null)">
+            <main class="page-content @(Controller.Context.Section == "Query" ? "sql-workspace-content" : Controller.Context.Section == "DatabaseSchema" ? "object-workspace-content" : "")" hidden="@(Tabs.Active != null)">
                 <div class="page-heading"><p>@Description</p></div>
                 <CascadingValue Value="Controller" IsFixed="true">
                     <ErrorBoundary @ref="boundary">
@@ -125,7 +125,7 @@
     private readonly (string Id, string Label, string ChineseLabel, string Icon, string Description, string ChineseDescription)[] navigation =
     [
         ("Connections", "Database connection", "数据库连接", "◎", "Connect to a database or manage your saved connections.", "连接数据库或管理已保存的连接。"),
-        ("DatabaseSchema", "Database schema", "数据库结构", "▤", "Browse tables, views, procedures and column information.", "浏览表、视图、存储过程和字段信息。"),
+        ("DatabaseSchema", "Database objects", "数据库对象", "▤", "Browse tables, views and stored procedures.", "浏览表、视图和存储过程。"),
         ("Query", "SQL query", "SQL 查询", "⌘", "Write SQL, preview results, and export your data.", "编写 SQL、预览查询结果并导出数据。"),
         ("Import", "Import data", "导入数据", "↓", "Bring files into an existing database table.", "将文件导入现有数据库表。"),
         ("Export", "Batch export", "批量导出", "↑", "Export selected tables and views to Excel or CSV.", "将选中的表和视图导出为 Excel 或 CSV。"),
