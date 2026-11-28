@@ -29,3 +29,6 @@ tmp/
 TestResults/
 *.trx
 *.log
+
+# Local LightBI source
+/LightBI-main/
