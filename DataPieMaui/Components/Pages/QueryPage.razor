@@ -2,7 +2,7 @@
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
 @implements IDisposable
-<div class="sql-workbench">
+<div class="sql-workbench @(ExpandDesigner ? "sql-designer-expanded" : "") @(ExpandEditor ? "sql-editor-expanded" : "")">
     <aside class="sql-object-panel @(Workbench.Collapsed ? "collapsed" : "")">
         <div class="sql-object-heading"><strong hidden="@Workbench.Collapsed">@L("Tables and views", "表与视图")</strong><button @onclick="() => Workbench.Collapsed = !Workbench.Collapsed" aria-label="@L("Toggle objects", "展开或收起对象")" aria-expanded="@(!Workbench.Collapsed)">☰</button></div>
         @if (!Workbench.Collapsed)
@@ -76,7 +76,7 @@
                 <span role="status">@(QueryBusy ? L("Running…", "运行中…") : Workbench.ElapsedMilliseconds + " ms")</span>
             }
         </div>
-        <div class="workspace-session sql-inline-results" hidden="@(!IsActive || Workbench.Tab != "results")">
+        <div class="workspace-session sql-inline-results" hidden="@(!IsActive || Workbench.Tab != "results" || ExpandDesigner || ExpandEditor)">
             <TableEditor Preview="Results" Desktop="Desktop" IsActive="@(IsActive && Workbench.Tab == "results")" />
         </div>
         @if (Workbench.Tab == "messages")
@@ -100,6 +100,8 @@
 @code {
     [Parameter] public bool IsActive { get; set; } = true;
     private SqlWorkbenchState Workbench => Context.SqlWorkbench;
+    private bool ExpandDesigner => Workbench.DesignerOpen && Workbench.Tab == "results" && (Results.Current?.RowCount ?? 0) == 0;
+    private bool ExpandEditor => !Workbench.DesignerOpen && Workbench.Tab == "results" && (Results.Current?.RowCount ?? 0) == 0;
     private bool QueryBusy => State.Busy || Context.Preview.IsRunning;
     private DBUtil.DbSchema? shownSchema;
     private sealed record QueryObject(string Key, string Name, string Label, string Kind, string SqlName, DBUtil.TableStruct? Table);
