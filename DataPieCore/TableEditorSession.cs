@@ -4,13 +4,24 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using DBUtil;
 
 namespace DataPieCore;
 
 // One editor is permanently bound to its original database and qualified table.
-public sealed class TableEditorSession
+public sealed class TableEditorSession : IDisposable
 {
+    private bool deferCount;
+    private readonly object countGate = new();
+    private System.Threading.CancellationTokenSource countCancellation;
+    private int countVersion;
+    private bool disposed;
+    public bool CountPending { get; private set; }
+    public bool CountKnown { get; private set; }
+    public string CountError { get; private set; }
+    public event Action CountChanged;
+    public Task CountTask { get; private set; } = Task.CompletedTask;
     private readonly string connectionString, databaseType, destination;
     private readonly HashSet<string> keys;
     private string sqliteRowId;
@@ -22,6 +33,12 @@ public sealed class TableEditorSession
     private readonly HashSet<string> defaults;
     public string TableName { get; }
     private readonly string sourceTableName;
+    private readonly string sourceSchema;
+    public bool MatchesSource(string connection, string provider, string schema, string name)
+        => connectionString == connection && databaseType == provider && sourceTableName == name
+            && (provider == "SQLITE" || sourceSchema == schema);
+    public bool MatchesSource(TableEditorSession other)
+        => MatchesSource(other.connectionString, other.databaseType, other.sourceSchema, other.sourceTableName);
     // Keep imports bound to the editor's original database and qualified table.
     public void Import(Action<DBUtil.IDbAccess, string, string> importer)
     {
@@ -58,6 +75,7 @@ public sealed class TableEditorSession
     {
         this.connectionString = connectionString;
         sourceTableName = table.Name;
+        sourceSchema = table.TableSchemaName;
         this.databaseType = databaseType;
         keys = table.Columns.Where(c => c.IsPrimaryKey).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         defaults = table.Columns.Where(c => !string.IsNullOrEmpty(c.Default)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
@@ -65,12 +83,13 @@ public sealed class TableEditorSession
         destination = databaseType == "SQLSERVER" ? Quote(table.TableSchemaName) + "." + Quote(table.Name) : Quote(table.Name);
     }
 
-    public static TableEditorSession Open(string connectionString, string databaseType, string schema, string name)
+    public static TableEditorSession Open(string connectionString, string databaseType, string schema, string name, bool deferCount = false)
     {
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         var table = (access is SqlServerDbAccess sqlServer ? sqlServer.ReadTable(schema, name) : ((SQLiteDbAccess)access).ReadTable(name))
             ?? throw new InvalidOperationException("The selected table is no longer available. Refresh the table list.");
         var editor = new TableEditorSession(connectionString, databaseType, table);
+        editor.deferCount = deferCount;
         editor.FindLocator(table);
         editor.LoadPage(0);
         return editor;
@@ -188,7 +207,7 @@ public sealed class TableEditorSession
         string order = sqliteRowId != null ? Quote(sqliteRowId) : keys.Count > 0 ? string.Join(",", keys.Select(Quote)) : "(SELECT NULL)";
         string projection = sqliteRowId == null ? "*" : $"{Quote(sqliteRowId)} AS {Quote(rowIdAlias)},*";
         long totalRows = TotalRows;
-        if (refreshCount)
+        if (refreshCount && !deferCount)
         {
             command.CommandText = $"SELECT {(databaseType == "SQLSERVER" ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}{filter}";
             totalRows = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
@@ -198,15 +217,26 @@ public sealed class TableEditorSession
         {
             bool previous = page < Page;
             var edge = Data.Rows[previous ? 0 : Data.Rows.Count - 1];
-            string key = sqliteRowId ?? (keys.Count == 1 ? keys.Single() : null);
-            object boundary = sqliteRowId != null ? rowIds[edge]
-                : key != null && Data.Columns.Contains(key) ? edge[key] : null;
-            if (boundary is byte or short or int or long)
+            var seekKeys = sqliteRowId != null ? new[] { sqliteRowId } : keys.ToArray();
+            var boundaries = seekKeys.Select(key => sqliteRowId != null ? rowIds[edge]
+                : Data.Columns.Contains(key) ? edge[key] : null).ToArray();
+            // Temporal and floating-point keys keep OFFSET paging until their exact provider
+            // parameter types/precision can be preserved. Never round a seek boundary.
+            bool usable = seekKeys.Length > 0 && boundaries.All(value => value is byte or short or int or long or decimal or string or Guid)
+                && (sqliteRowId != null || seekKeys.All(key => !Data.Columns[key].AllowDBNull
+                    || (sqlite && keys.Count == 1 && metadata.TryGetValue(key, out var info) && info.SqlType == "integer")));
+            if (usable)
             {
-                SearchConditions.Bind(command, new[] { new SearchParameter("@pageBoundary", boundary) });
+                var parameters = boundaries.Select((value, i) => new SearchParameter("@pageBoundary" + i, value)).ToArray();
+                SearchConditions.Bind(command, parameters);
+                string comparison = previous ? " < " : " > ";
+                // Lexicographic comparison must use exactly the same key order as ORDER BY.
+                var branches = seekKeys.Select((key, i) => "(" + string.Join(" AND ",
+                    seekKeys.Take(i).Select((earlier, j) => Quote(earlier) + " = " + parameters[j].Name)
+                        .Append(Quote(key) + comparison + parameters[i].Name)) + ")");
                 filter = (predicate.Sql.Length == 0 ? " WHERE " : " WHERE (" + predicate.Sql + ") AND ")
-                    + Quote(key) + (previous ? " < @pageBoundary" : " > @pageBoundary");
-                if (previous) order += " DESC";
+                    + "(" + string.Join(" OR ", branches) + ")";
+                order = string.Join(",", seekKeys.Select(key => Quote(key) + (previous ? " DESC" : " ASC")));
                 backwards = previous;
                 offset = 0;
             }
@@ -327,11 +357,82 @@ public sealed class TableEditorSession
         }
         sqliteSchemaVersion = schemaVersion;
         Page = page; HasNext = hasNext;
-        TotalRows = totalRows;
+        if (!deferCount) TotalRows = totalRows;
         Conditions = conditions.ToArray();
         AdvancedFilters = AnalysisFilters.Snapshot(advanced);
         SearchColumn = Conditions.FirstOrDefault()?.Column;
         SearchText = Conditions.FirstOrDefault()?.Text ?? "";
+        if (refreshCount)
+        {
+            if (deferCount) StartCount(predicate.Sql, predicate.Parameters);
+            else CountKnown = true;
+        }
+    }
+
+    private void StartCount(string predicate, IReadOnlyList<SearchParameter> parameters)
+    {
+        lock (countGate)
+        {
+            countCancellation?.Cancel();
+            var cancellation = new System.Threading.CancellationTokenSource();
+            countCancellation = cancellation;
+            int version = ++countVersion;
+            CountKnown = false; CountPending = true; CountError = null;
+            CountTask = Task.Run(() =>
+            {
+                long? total = null; string error = null;
+                try
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    using var access = DbAccessFactory.Create(connectionString, databaseType);
+                    access.conn.Open();
+                    using var command = access.conn.CreateCommand();
+                    command.CommandTimeout = 30;
+                    command.CommandText = $"SELECT {(databaseType == "SQLSERVER" ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}"
+                        + (predicate.Length == 0 ? "" : " WHERE " + predicate);
+                    SearchConditions.Bind(command, parameters);
+                    using var registration = cancellation.Token.Register(() =>
+                    {
+                        try
+                        {
+                            if (command.Connection is Microsoft.Data.Sqlite.SqliteConnection sqlite) SQLitePCL.raw.sqlite3_interrupt(sqlite.Handle);
+                            else if (command.Connection is System.Data.SQLite.SQLiteConnection plain) plain.Cancel();
+                            else command.Cancel();
+                        }
+                        catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Count cancellation failed: {0}", ex.Message); }
+                    });
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    total = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+                }
+                catch (Exception ex) { if (!cancellation.IsCancellationRequested) error = ex.Message; }
+                finally
+                {
+                    bool publish;
+                    lock (countGate)
+                    {
+                        publish = !disposed && version == countVersion && !cancellation.IsCancellationRequested;
+                        if (publish)
+                        {
+                            CountPending = false; CountKnown = total.HasValue; CountError = error;
+                            if (total.HasValue) TotalRows = total.Value;
+                            countCancellation = null;
+                        }
+                    }
+                    cancellation.Dispose();
+                    if (publish) CountChanged?.Invoke();
+                }
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (countGate)
+        {
+            disposed = true; countVersion++;
+            countCancellation?.Cancel(); countCancellation = null;
+        }
+        Data.Dispose();
     }
 
     public bool IsEditable(string column) => CanEdit && metadata.TryGetValue(column, out var info) && !info.ReadOnly;

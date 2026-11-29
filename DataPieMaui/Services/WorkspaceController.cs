@@ -30,7 +30,7 @@ public sealed class WorkspaceController
 
     public void Navigate(string section)
     {
-        if (IsOperationRunning) return;
+        if (Context.State.Busy || Context.Dialogs.Current != null) return;
         Context.Section = section == "About" || section == "Connections" || Context.State.IsConnected
             ? section : "Connections";
         Tabs.Activate(null);

@@ -6,12 +6,50 @@ namespace DataPieMaui.Services.Shared;
 public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDialogs Dialogs)
 {
     private readonly SemaphoreSlim operationGate = new(1, 1);
-    public bool IsRunning => operationGate.CurrentCount == 0;
+    private int readers;
+    public bool IsReadRunning => Volatile.Read(ref readers) > 0;
+    public bool IsRunning => operationGate.CurrentCount == 0 || IsReadRunning;
+
+    public async Task RunReadAsync(string title, Func<Stopwatch, Task> action)
+    {
+        if (!await operationGate.WaitAsync(0)) return;
+        Interlocked.Increment(ref readers);
+        operationGate.Release();
+        var watch = new Stopwatch();
+        State.SetStatus(title + "…", "正在读取…");
+        int initialVersion = State.StatusVersion;
+        try
+        {
+            await action(watch);
+            if (State.StatusVersion == initialVersion)
+                State.SetStatus(title + (watch.IsRunning || watch.ElapsedTicks > 0 ? " completed." : " canceled."),
+                    watch.IsRunning || watch.ElapsedTicks > 0 ? "操作已完成。" : "操作已取消。");
+        }
+        catch (OperationCanceledException) { State.SetStatus(title + " canceled.", "操作已取消。"); }
+        catch (Exception ex)
+        {
+            Trace.TraceError("{0} failed: {1}", title, ex);
+            await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败");
+        }
+        finally
+        {
+            watch.Stop();
+            Interlocked.Decrement(ref readers);
+            // Notify subscribers even when the status text has not changed.
+            State.SetStatus(State.Status, State.ChineseStatus);
+        }
+    }
 
     public async Task RunAsync(string title, Func<Stopwatch, Task> action)
     {
         // Guard the operation itself, including its confirmation, not just the buttons.
         if (!await operationGate.WaitAsync(0)) return;
+        if (IsReadRunning)
+        {
+            operationGate.Release();
+            State.SetStatus("A read operation is running. Try this action again when it finishes.", "读取任务正在运行，请在完成后执行此操作。");
+            return;
+        }
         var watch = new Stopwatch();
         State.Busy = true;
         State.SetStatus(title + "…", "正在处理…");

@@ -88,6 +88,29 @@ internal static class TableEditorChecks
             try { action(); throw new Exception("Expected conflict"); }
             catch (InvalidOperationException ex) { Check(ex.Message.Contains("No changes were committed"), "Unexpected failure: " + ex.Message); }
         }
+        await test("Composite and text key paging preserves boundaries after earlier rows are deleted", () =>
+        {
+            Execute("CREATE TABLE SeekComposite(A TEXT NOT NULL, B INTEGER NOT NULL, Name TEXT, PRIMARY KEY(A,B)) WITHOUT ROWID; WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<305) INSERT INTO SeekComposite SELECT CASE WHEN x<=150 THEN 'a' ELSE 'b' END, x, 'match' FROM n; CREATE TABLE SeekText(Code TEXT NOT NULL PRIMARY KEY, Name TEXT); WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<205) INSERT INTO SeekText SELECT printf('%04d',x),'match' FROM n;");
+            using var composite = TableEditorSession.Open(cs, "SQLITE", "", "SeekComposite");
+            composite.Search("Name", "match");
+            Execute("DELETE FROM SeekComposite WHERE B=1;");
+            composite.NavigateToPage(1);
+            Check(Convert.ToInt64(composite.Data.Rows[0]["B"]) == 101 && Convert.ToInt64(composite.Data.Rows[99]["B"]) == 200,
+                "Composite forward seek skipped a boundary or lost its filter");
+            composite.NavigateToPage(0);
+            Check(composite.Data.Rows.Count == 99 && Convert.ToInt64(composite.Data.Rows[0]["B"]) == 2
+                && Convert.ToInt64(composite.Data.Rows[98]["B"]) == 100, "Composite backward seek reversed only one key");
+            composite.NavigateToPage(1); composite.NavigateToPage(2); composite.NavigateToPage(3);
+            Check(composite.Data.Rows.Count == 5 && Convert.ToInt64(composite.Data.Rows[0]["B"]) == 301 && !composite.HasNext,
+                "Composite paging crossed a key group incorrectly");
+            using var text = TableEditorSession.Open(cs, "SQLITE", "", "SeekText");
+            Execute("DELETE FROM SeekText WHERE Code='0001';");
+            text.NavigateToPage(1);
+            Check((string)text.Data.Rows[0]["Code"] == "0101", "Text seek still used a shifted offset");
+            text.NavigateToPage(0);
+            Check(text.Data.Rows.Count == 99 && (string)text.Data.Rows[98]["Code"] == "0100", "Text backward seek lost its boundary");
+            return Task.CompletedTask;
+        });
         Execute("CREATE TABLE Items(Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, Notes TEXT); WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1005) INSERT INTO Items SELECT x,'name '||x,NULL FROM n; CREATE TABLE NoKey(Name TEXT); INSERT INTO NoKey VALUES('read only'); CREATE TABLE Composite(A INTEGER NOT NULL,B INTEGER NOT NULL,Value TEXT, PRIMARY KEY(A,B)); INSERT INTO Composite VALUES(1,1,'first'),(1,2,'second');");
         Execute("CREATE TABLE InsertRows(Id INTEGER PRIMARY KEY AUTOINCREMENT,Name TEXT NOT NULL UNIQUE,Amount INTEGER NOT NULL,Note TEXT DEFAULT 'default note',Optional TEXT,UpperName TEXT GENERATED ALWAYS AS (upper(Name)) STORED); CREATE TABLE DefaultOnly(Id INTEGER PRIMARY KEY); CREATE TABLE ManualKey(Id INTEGER PRIMARY KEY,Name TEXT) WITHOUT ROWID;");
         await test("Table editor searches across pages, preserves filters and treats wildcard input literally", () =>

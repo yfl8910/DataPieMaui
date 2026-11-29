@@ -14,7 +14,7 @@ internal sealed class WorkspaceTab
     public void Release()
     {
         Preview?.Current?.CancelCapture();
-        Editor?.Data.Dispose();
+        Editor?.Dispose();
     }
 }
 
@@ -39,6 +39,13 @@ internal sealed class WorkspaceTabs
 
     public void ShowEditor(TableEditorSession session, string connectionLabel)
     {
+        var existing = tabs.Find(tab => tab.Editor?.MatchesSource(session) == true);
+        if (existing != null)
+        {
+            if (!ReferenceEquals(existing.Editor, session)) session.Dispose();
+            Activate(existing);
+            return;
+        }
         var tab = new WorkspaceTab { Editor = session, ConnectionLabel = connectionLabel };
         tabs.Add(tab);
         Activate(tab);
@@ -46,6 +53,8 @@ internal sealed class WorkspaceTabs
 
     public void ShowAnalysis(DataAnalysisSession session)
     {
+        var existing = tabs.Find(tab => tab.Analysis?.Source.MatchesSource(session.Source) == true);
+        if (existing != null) { Activate(existing); return; }
         var tab = new WorkspaceTab { Analysis = session };
         tabs.Add(tab);
         Activate(tab);
@@ -55,6 +64,14 @@ internal sealed class WorkspaceTabs
     {
         Active = tab;
         Changed?.Invoke();
+    }
+
+    public bool TryActivateEditor(string connection, string provider, string schema, string name)
+    {
+        var tab = tabs.Find(tab => tab.Editor?.MatchesSource(connection, provider, schema, name) == true);
+        if (tab == null) return false;
+        Activate(tab);
+        return true;
     }
 
     public void Close(WorkspaceTab tab, bool discardDraft)

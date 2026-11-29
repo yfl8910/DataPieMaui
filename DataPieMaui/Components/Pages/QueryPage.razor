@@ -17,7 +17,7 @@
             <div class="sql-object-list">
                 @foreach (var item in QueryObjects.Where(o => o.Kind == Workbench.ObjectKind && o.Label.Contains(Workbench.Search, StringComparison.OrdinalIgnoreCase)))
                 {
-                    <button @key="item.Key" disabled="@State.Busy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)"
+                    <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)"
                             @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item, "SELECT")'>@item.Name</button>
                 }
             </div>
@@ -25,23 +25,23 @@
     </aside>
     <section class="sql-workbench-main">
         <div class="sql-workbench-toolbar" role="toolbar" aria-label="@L("SQL tools", "SQL 工具")">
-            <button disabled="@State.Busy" aria-pressed="@Workbench.DesignerOpen" @onclick="ToggleDesigner">@L(Workbench.DesignerOpen ? "Back to editor" : "SQL designer", Workbench.DesignerOpen ? "返回编辑器" : "SQL 设计器")</button>
+            <button disabled="@QueryBusy" aria-pressed="@Workbench.DesignerOpen" @onclick="ToggleDesigner">@L(Workbench.DesignerOpen ? "Back to editor" : "SQL designer", Workbench.DesignerOpen ? "返回编辑器" : "SQL 设计器")</button>
             @if (Workbench.DesignerOpen && Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
             @if (!Workbench.DesignerOpen)
             {
-            <button class="primary" disabled="@(State.Busy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="PreviewAsync" title="Ctrl+Enter">▷ @L("Run query", "运行查询")</button>
+            <button class="primary" disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="PreviewAsync" title="Ctrl+Enter">▷ @L("Run query", "运行查询")</button>
             @if (Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
-            <button disabled="@(State.Busy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
+            <button disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
             <button disabled="@string.IsNullOrWhiteSpace(Form.Sql)" @onclick="CopySqlAsync">@L("Copy SQL", "复制 SQL")</button>
             <details class="sql-more"><summary><span aria-hidden="true" class="sql-more-dots">⋯</span>@L("More", "更多")<span class="sql-more-chevron" aria-hidden="true"></span></summary><div>
                 <div class="sql-menu-group" role="group" aria-label="@L("Generate SQL templates", "生成 SQL 模板")">
-                    <button disabled="@(State.Busy || SelectedObject == null)" @onclick='() => GenerateSelectedAsync("SELECT")'>@L("Generate SELECT", "生成 SELECT")</button>
-                    <button disabled="@(State.Busy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("UPDATE")'>@L("Generate UPDATE", "生成 UPDATE")</button>
-                    <button disabled="@(State.Busy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("DELETE")'>@L("Generate DELETE", "生成 DELETE")</button>
+                    <button disabled="@(QueryBusy || SelectedObject == null)" @onclick='() => GenerateSelectedAsync("SELECT")'>@L("Generate SELECT", "生成 SELECT")</button>
+                    <button disabled="@(QueryBusy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("UPDATE")'>@L("Generate UPDATE", "生成 UPDATE")</button>
+                    <button disabled="@(QueryBusy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("DELETE")'>@L("Generate DELETE", "生成 DELETE")</button>
                 </div>
                 <div class="sql-menu-group">
-                    <button disabled="@State.Busy" @onclick="ExecuteSqlAsync">@L("Execute SQL…", "执行 SQL…")</button>
-                    <button disabled="@(State.Busy || (string.IsNullOrWhiteSpace(Form.Sql) && Results.Current == null))" @onclick="ClearSql">@L("Clear editor", "清空编辑器")</button>
+                    <button disabled="@QueryBusy" @onclick="ExecuteSqlAsync">@L("Execute SQL…", "执行 SQL…")</button>
+                    <button disabled="@(QueryBusy || (string.IsNullOrWhiteSpace(Form.Sql) && Results.Current == null))" @onclick="ClearSql">@L("Clear editor", "清空编辑器")</button>
                 </div>
             </div></details>
             }
@@ -49,12 +49,12 @@
         @if (Workbench.DesignerOpen)
         {
             <SqlDesigner Design="Workbench.Design" Provider="@Type" Objects="@QueryObjects.Select(o => new SqlDesignObject(o.Key, o.Label)).ToArray()"
-                         Busy="State.Busy" OnAdd="AddDesignTableAsync" OnApply="ApplyDesignAsync" OnPreview="PreviewDesignAsync" />
+                         Busy="QueryBusy" OnAdd="AddDesignTableAsync" OnApply="ApplyDesignAsync" OnPreview="PreviewDesignAsync" />
             @if (Workbench.Error != null) { <p class="callout danger">@Workbench.Error</p> }
         }
         else
         {
-        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveSql" Busy="State.Busy" OnRun="PreviewAsync" />
+        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveSql" Busy="QueryBusy" OnRun="PreviewAsync" />
         }
         <div class="sql-result-tabs">
             @foreach (var tab in new[] { "results", "messages", "history" })
@@ -62,14 +62,18 @@
                 <button aria-pressed="@(Workbench.Tab == tab)" @onclick="() => Workbench.Tab = tab">@(tab == "results" ? L("Results", "结果") : tab == "messages" ? L("Messages", "消息") : L("History", "历史"))</button>
             }
             <span class="sql-toolbar-spacer"></span>
+            @if (Workbench.Tab == "results" && Results.Current is { HasArchive: false } && Workbench.ResultSql.Length > 0)
+            {
+                <button disabled="@QueryBusy" @onclick="LoadFullResultAsync" title="@L("Run again to enable full-result search and export", "重新执行查询，启用全量搜索和导出")">@L("Full result…", "完整结果…")</button>
+            }
             @if (Workbench.Tab == "results" && Results.Current?.HasArchive == true)
             {
-                <button disabled="@State.Busy" title="@L("Export captured results to Excel", "将本次查询结果导出为 Excel")" @onclick="() => ExportCapturedAsync(false)">Excel</button>
-                <button disabled="@State.Busy" title="@L("Export captured results to CSV", "将本次查询结果导出为 CSV")" @onclick="() => ExportCapturedAsync(true)">CSV</button>
+                <button disabled="@QueryBusy" title="@L("Export captured results to Excel", "将本次查询结果导出为 Excel")" @onclick="() => ExportCapturedAsync(false)">Excel</button>
+                <button disabled="@QueryBusy" title="@L("Export captured results to CSV", "将本次查询结果导出为 CSV")" @onclick="() => ExportCapturedAsync(true)">CSV</button>
             }
-            @if (State.Busy || Workbench.ElapsedMilliseconds > 0)
+            @if (QueryBusy || Workbench.ElapsedMilliseconds > 0)
             {
-                <span role="status">@(State.Busy ? L("Running…", "运行中…") : Workbench.ElapsedMilliseconds + " ms")</span>
+                <span role="status">@(QueryBusy ? L("Running…", "运行中…") : Workbench.ElapsedMilliseconds + " ms")</span>
             }
         </div>
         <div class="workspace-session sql-inline-results" hidden="@(!IsActive || Workbench.Tab != "results")">
@@ -84,10 +88,10 @@
         }
         @if (Workbench.Tab == "history")
         {
-            <div class="sql-history"><button disabled="@State.Busy" @onclick="() => Workbench.History.Clear()">@L("Clear history", "清空历史")</button>
+            <div class="sql-history"><button disabled="@QueryBusy" @onclick="() => Workbench.History.Clear()">@L("Clear history", "清空历史")</button>
                 @foreach (var item in Workbench.History.Where(h => h.Connection == State.Connection))
                 {
-                    <button disabled="@State.Busy" @onclick='() => { Form.Sql = item.Sql; Workbench.Tab = "results"; }'><code>@item.Sql</code><small>@item.Rows.ToString("N0") @L("rows", "行") · @item.Milliseconds ms · @item.At.ToLocalTime().ToString("g")</small></button>
+                    <button disabled="@QueryBusy" @onclick='() => { Form.Sql = item.Sql; Workbench.Tab = "results"; }'><code>@item.Sql</code><small>@item.Rows.ToString("N0") @L("rows", "行") · @item.Milliseconds ms · @item.At.ToLocalTime().ToString("g")</small></button>
                 }
             </div>
         }
@@ -96,6 +100,7 @@
 @code {
     [Parameter] public bool IsActive { get; set; } = true;
     private SqlWorkbenchState Workbench => Context.SqlWorkbench;
+    private bool QueryBusy => State.Busy || Context.Preview.IsRunning;
     private DBUtil.DbSchema? shownSchema;
     private sealed record QueryObject(string Key, string Name, string Label, string Kind, string SqlName, DBUtil.TableStruct? Table);
     private IEnumerable<QueryObject> QueryObjects =>
@@ -126,7 +131,7 @@
     }
     public void SaveSql(string value)
     {
-        if (State.Busy) return;
+        if (QueryBusy) return;
         bool wasEmpty = string.IsNullOrWhiteSpace(Form.Sql);
         Form.Sql = value;
         if (string.IsNullOrWhiteSpace(value)) ClearPreview();
@@ -134,7 +139,7 @@
     }
     public void ClearSql()
     {
-        if (State.Busy) return;
+        if (QueryBusy) return;
         Form.Sql = "";
         ClearPreview();
     }
@@ -144,6 +149,7 @@
         Results.Set(null);
         Workbench.Error = null;
         Workbench.Message = "";
+        Workbench.ResultSql = "";
         Workbench.ElapsedMilliseconds = 0;
         Workbench.Tab = "results";
         QuerySummary = "Run a preview to open the query results.";
@@ -161,7 +167,7 @@
         try { Form.Sql = SqlDisplayFormatter.Format(Form.Sql); }
         catch (Exception ex) { Workbench.Error = ex.Message; Workbench.Tab = "messages"; }
     }
-    private Task CopySqlAsync() => RunAsync("Copy SQL", _ => Desktop.CopyTextAsync(Form.Sql));
+    private Task CopySqlAsync() => Desktop.CopyTextAsync(Form.Sql);
     private void ToggleDesigner()
     {
         Workbench.DesignerOpen = !Workbench.DesignerOpen;
@@ -192,12 +198,14 @@
         Workbench.DesignerOpen = false;
         Workbench.Error = null;
     });
-    private Task PreviewDesignAsync(string sql) => RunAsync("Preview designed SQL", async watch =>
+    private Task PreviewDesignAsync(string sql) => Context.Operations.RunReadAsync("Preview designed SQL", async watch =>
     {
+        if (Context.Preview.IsRunning) return;
         Workbench.Error = null; Workbench.Tab = "results";
         try
         {
-            await Context.Preview.LoadAsync(sql, "SQL designer", watch, openResults: false);
+            await Context.Preview.LoadAsync(sql, "SQL designer", watch, openResults: false, quick: true);
+            Workbench.ResultSql = sql;
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
         }
@@ -205,7 +213,7 @@
         catch (Exception ex) { Workbench.Error = ex.Message; State.SetStatus("Query failed.", "查询失败。"); }
     });
     private DBUtil.TableStruct SelectedQueryTable() => TableSelection.Resolve(Database.Schema!.Tables, Required(Form.QueryTable, L("Select a table.", "请选择表。")), Type);
-    public Task EditQueryTableAsync() => RunAsync("Open table editor", watch => OpenTableEditorAsync(SelectedQueryTable(), watch));
+    public Task EditQueryTableAsync() => Context.Operations.RunReadAsync("Open table editor", watch => OpenTableEditorAsync(SelectedQueryTable(), watch));
     private async Task Generate(string kind)
     {
         var table = SelectedQueryTable();
@@ -224,14 +232,16 @@
         await Generate(kind);
     });
 
-    public Task PreviewAsync() => RunAsync("Query", async watch =>
+    public Task PreviewAsync() => Context.Operations.RunReadAsync("Query", async watch =>
     {
+        if (Context.Preview.IsRunning) return;
         if (string.IsNullOrWhiteSpace(Form.Sql)) await Generate("SELECT");
         var sql = Form.Sql;
         Workbench.Error = null; Workbench.Message = ""; Workbench.Tab = "results";
         try
         {
-            await Context.Preview.LoadAsync(sql, "SQL query", watch, openResults: false);
+            await Context.Preview.LoadAsync(sql, "SQL query", watch, openResults: false, quick: true);
+            Workbench.ResultSql = sql;
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Message = Context.QuerySummary;
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
@@ -247,6 +257,16 @@
             State.SetStatus("Query failed.", "查询失败，请查看消息。");
         }
     });
+    public Task LoadFullResultAsync() => Context.Operations.RunReadAsync("Load full result", async watch =>
+    {
+        if (Context.Preview.IsRunning || string.IsNullOrWhiteSpace(Workbench.ResultSql)) return;
+        var sql = Workbench.ResultSql;
+        if (!await Dialogs.ConfirmAsync("Load full result", "Run the preview SQL again and save every row for search and export? Source data may have changed.", "Load",
+            "读取完整结果", "将重新执行预览时的 SQL 并保存全部记录，用于搜索和导出。源数据可能已变化。", "读取")) return;
+        await Context.Preview.LoadAsync(sql, "SQL query", watch, openResults: false);
+        Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
+    });
+
     public Task OpenResultsAsync() => RunAsync("Open results", async watch =>
     {
         watch.Start();

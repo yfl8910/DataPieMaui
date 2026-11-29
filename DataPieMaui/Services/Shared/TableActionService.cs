@@ -85,7 +85,7 @@ public sealed class TableActionService(WorkspaceContext context)
             $"数据导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{Path.GetFullPath(path)}");
     });
 
-    public Task AnalyzeAsync(TableStruct table) => context.Operations.RunAsync("Open data analysis", async watch =>
+    public Task AnalyzeAsync(TableStruct table) => context.Operations.RunReadAsync("Open data analysis", async watch =>
     {
         table = Resolve(table);
         var connection = context.Database.Connection!;
@@ -97,7 +97,7 @@ public sealed class TableActionService(WorkspaceContext context)
         await context.Desktop.ShowDataAnalysisAsync(session);
     });
 
-    public Task AnalyzeViewAsync(DefinitionObject view) => context.Operations.RunAsync("Open data analysis", async watch =>
+    public Task AnalyzeViewAsync(DefinitionObject view) => context.Operations.RunReadAsync("Open data analysis", async watch =>
     {
         if (view.Kind != "View" || !context.Database.Schema!.DefinitionObjects.Contains(view))
             throw new InvalidOperationException("The view is no longer available. Refresh the schema.");

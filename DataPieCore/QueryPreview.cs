@@ -44,16 +44,33 @@ public static class QueryPreview
         }
     }
     // Do not rewrite arbitrary SQL: it may contain CTEs, batches or procedures.
-    public static QueryPreviewResult Load(IDbAccess access, string sql, int limit)
+    public static QueryPreviewResult Load(IDbAccess access, string sql, int limit, CancellationToken cancellation = default)
     {
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
         if (access.conn.State != ConnectionState.Open) access.conn.Open();
         using var command = access.conn.CreateCommand();
         command.CommandText = sql;
         command.CommandTimeout = 1000;
+        using var registration = cancellation.Register(() =>
+        {
+            try
+            {
+                if (command.Connection is Microsoft.Data.Sqlite.SqliteConnection sqlite) SQLitePCL.raw.sqlite3_interrupt(sqlite.Handle);
+                else if (command.Connection is System.Data.SQLite.SQLiteConnection plain) plain.Cancel();
+                else command.Cancel();
+            }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Preview cancellation failed: {0}", ex.Message); }
+        });
+        cancellation.ThrowIfCancellationRequested();
+        try
+        {
         using var reader = command.ExecuteReader();
         var result = QueryPreviewResult.Read(reader, limit);
         if (result.Truncated) command.Cancel();
+        cancellation.ThrowIfCancellationRequested();
         return result;
+        }
+        catch (System.Data.Common.DbException ex) when (cancellation.IsCancellationRequested)
+        { throw new OperationCanceledException("Preview canceled.", ex, cancellation); }
     }
 }

@@ -74,7 +74,7 @@ else
     </TableDataGrid>
     <footer><span role="status" style="white-space:pre-wrap">@(message == InitialMessage ? L(InitialMessage, "选择一条记录进行编辑，或选择要删除的记录。可通过翻页查看整张表。") : message)</span><div class="pagination">
         <button @onclick="() => LoadAsync(Session.Page - 1, refreshCount: false)" disabled="@(Session.Page == 0 || Session.IsBusy || DialogOpen)">@L("Previous", "上一页")</button>
-        <span>@L("Page", "页码") @(Session.Page + 1)/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</span>
+        <span>@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else { <text> · @(Session.CountPending ? L("Counting…", "正在统计…") : L("Total unavailable", "总数暂不可用"))</text> }</span>
         <button @onclick="() => LoadAsync(Session.Page + 1, refreshCount: false)" disabled="@(!Session.HasNext || Session.IsBusy || DialogOpen)">@L("Next", "下一页")</button>
     </div></footer>
 </main>
@@ -492,7 +492,8 @@ else if (DialogOpen)
     private bool previewDescending, previewDisposed;
     private string previewMessage = "Click a column to sort.";
 
-    protected override void OnInitialized() { if (Preview != null) { Preview.Changed += RefreshPreview; LoadPreview(); } else editorConditions = Session.Conditions.ToArray(); }
+    protected override void OnInitialized() { if (Preview != null) { Preview.Changed += RefreshPreview; LoadPreview(); } else { editorConditions = Session.Conditions.ToArray(); Session.CountChanged += RefreshCount; } }
+    private void RefreshCount() => _ = InvokeAsync(() => { if (!previewDisposed) StateHasChanged(); });
     private void RefreshPreview() => _ = InvokeAsync(() => { if (!previewDisposed) { LoadPreview(); StateHasChanged(); } });
     private void LoadPreview()
     {
@@ -601,6 +602,7 @@ else if (DialogOpen)
     {
         previewDisposed = true;
         if (Preview != null) Preview.Changed -= RefreshPreview;
+        else Session.CountChanged -= RefreshCount;
         archiveSearch?.Cancel();
     }
 }

@@ -18,7 +18,7 @@
         Form.ImportTab = tab;
         Notify();
     }
-    public Task EditImportTableAsync() => RunAsync("Open table editor", async watch =>
+    public Task EditImportTableAsync() => Context.Operations.RunReadAsync("Open table editor", async watch =>
     {
         await OpenTableEditorAsync(SelectedImportTable(), watch);
     });

@@ -41,6 +41,9 @@ public sealed class TableAnalysis
     public IReadOnlyList<string> NumericColumns => table.Columns.Where(IsNumeric).Select(c => c.Name).ToArray();
     public IReadOnlyList<AnalysisField> Fields => table.Columns.Select(c => new AnalysisField(c.Name, c.Type, IsGroupable(c, provider), IsGroupable(c, provider) ? "" : string.IsNullOrWhiteSpace(c.Type) ? "Type unavailable; this field cannot be grouped or used for numeric calculations." : "Binary or unsupported grouping type.")).ToArray();
     public string Provider => provider;
+    public bool MatchesSource(TableAnalysis other) => connectionString == other.connectionString
+        && provider == other.provider && isView == other.isView && table.Name == other.table.Name
+        && (provider == "SQLITE" || table.TableSchemaName == other.table.TableSchemaName);
     public IReadOnlyList<AnalysisFilterField> FilterFields => table.Columns.Where(c => IsGroupable(c, provider)).Select(c => new AnalysisFilterField(c.Name, (FilterType(c) == typeof(DateTime) || FilterType(c) == typeof(DateTimeOffset)) ? "Date" : FilterType(c) == typeof(decimal) ? "Number" : FilterType(c) == typeof(bool) ? "Boolean" : FilterType(c) == typeof(Guid) ? "Guid" : FilterType(c) == typeof(TimeSpan) ? "Time" : "Text")).ToArray();
     private static Type FilterType(Column c) => IsNumeric(c) ? typeof(decimal) : BaseType(c) is "date" or "datetime" or "datetime2" or "smalldatetime" or "timestamp" ? typeof(DateTime) : BaseType(c) == "datetimeoffset" ? typeof(DateTimeOffset) : BaseType(c) is "bit" or "bool" or "boolean" ? typeof(bool) : BaseType(c) is "uniqueidentifier" or "guid" ? typeof(Guid) : BaseType(c) == "time" ? typeof(TimeSpan) : typeof(string);
     public void ValidateRequest(AnalysisRequest request) => BuildQuery(table, provider, request, true);

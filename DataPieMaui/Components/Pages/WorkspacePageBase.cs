@@ -33,9 +33,10 @@ public abstract class WorkspacePageBase : LocalizedComponent
     private protected async Task OpenTableEditorAsync(DBUtil.TableStruct table, Stopwatch watch)
     {
         var connection = Database.Connection!;
-        string label = State.Connection;
         watch.Start();
-        var session = await Task.Run(() => DataPieCore.TableEditorSession.Open(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name));
+        if (Workspace.Tabs.TryActivateEditor(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name)) return;
+        string label = State.Connection;
+        var session = await Task.Run(() => DataPieCore.TableEditorSession.Open(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name, deferCount: true));
         await Desktop.ShowTableEditorAsync(session, label);
     }
     private protected static string Required(string value, string message) =>

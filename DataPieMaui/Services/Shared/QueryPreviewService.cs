@@ -7,6 +7,7 @@ namespace DataPieMaui.Services.Shared;
 public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePageActions(context)
 {
     private CancellationTokenSource? activeCapture;
+    public bool IsRunning => activeCapture != null;
     public bool CanCancel => activeCapture is { IsCancellationRequested: false };
     public void Cancel()
     {
@@ -29,15 +30,30 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         await LoadAsync(SqlQueryBuilder.BuildSelectAll(name, Type), item.Kind + " · " + name, watch);
     });
     // Called inside the shared operation gate; do not acquire the gate a second time.
-    internal async Task LoadAsync(string sql, string source, Stopwatch watch, bool openResults = true)
+    internal async Task LoadAsync(string sql, string source, Stopwatch watch, bool openResults = true, bool quick = false)
     {
+        if (activeCapture != null) return;
         watch.Start();
         using var cancellation = new CancellationTokenSource();
         activeCapture = cancellation;
         try
         {
             Notify();
-            await CaptureAsync(sql, source, watch, cancellation, openResults);
+            if (quick)
+            {
+                var info = Database.Connection!;
+                var data = await Task.Run(() =>
+                {
+                    using var access = DBUtil.DbAccessFactory.Create(info.ConnectionString, info.DatabaseType);
+                    return QueryPreview.Load(access, sql, 100, cancellation.Token);
+                });
+                Results.Set(new QueryResultSnapshot(data, State.Connection, source));
+                watch.Stop();
+                QuerySummary = data.Truncated ? "Showing the first 100 rows. Full result has not been loaded." : $"{data.RowCount:N0} rows";
+                State.SetStatus(QuerySummary, data.Truncated ? "已显示前 100 行，完整结果尚未读取。" : $"{data.RowCount:N0} 行");
+                if (openResults) await Desktop.ShowTablePreviewAsync(Results);
+            }
+            else await CaptureAsync(sql, source, watch, cancellation, openResults);
         }
         finally
         {

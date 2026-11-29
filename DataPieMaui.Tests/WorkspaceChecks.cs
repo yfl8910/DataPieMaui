@@ -185,6 +185,13 @@ internal static class WorkspaceChecks
                 tabs.ShowEditor(editor, "SQLite");
                 var edit = tabs.Active!;
                 editor.HasDraft = true;
+                var redundant = DataPieCore.TableEditorSession.Open(connection, "SQLITE", "main", "Items", deferCount: true);
+                tabs.ShowEditor(redundant, "Renamed connection");
+                Check(tabs.Items.Count == 2 && tabs.Active == edit && edit.Editor == editor && editor.HasDraft,
+                    "Reopening a source duplicated its editor or discarded the draft");
+                Check(tabs.TryActivateEditor(connection, "SQLITE", "main", "Items")
+                    && !tabs.TryActivateEditor(connection + ";Pooling=False", "SQLITE", "main", "Items"),
+                    "Editor source lookup ignored the bound connection");
                 tabs.ShowPreview(results);
                 Check(tabs.Items.Count == 2 && tabs.Active == preview, "A second query created another tab");
                 tabs.Close(edit, discardDraft: false);
@@ -199,6 +206,10 @@ internal static class WorkspaceChecks
                 Check(!tabs.HasPendingEdits && tabs.Active == preview && tabs.Items.Count == 1, "Closing did not restore the remaining tab");
                 tabs.Close(preview, discardDraft: false);
                 Check(tabs.Active == null && tabs.Items.Count == 0, "Closing the last tab did not return to the workspace");
+                var analysis = new DataPieMaui.Services.Shared.DataAnalysisSession(DataPieCore.TableAnalysis.Open(connection, "SQLITE", "", "Items"), "SQLite");
+                tabs.ShowAnalysis(analysis);
+                tabs.ShowAnalysis(new(DataPieCore.TableAnalysis.Open(connection, "SQLITE", "main", "Items"), "Renamed connection"));
+                Check(tabs.Items.Count == 1 && tabs.Active?.Analysis == analysis, "Reopening analysis replaced its settings or duplicated its results");
             }
             finally { tabs.Release(); }
             return Task.CompletedTask;
@@ -249,8 +260,55 @@ internal static class WorkspaceChecks
             await queryPage.OpenResultsAsync();
             Check(desktop.ResultWindows == 1, "Reopen results not dispatched");
         });
+        await test("Quick preview only archives rows after explicit full-result confirmation", async () =>
+        {
+            workspace.Context.Form.Sql = "SELECT * FROM ManyRows";
+            await queryPage.PreviewAsync();
+            Check(workspace.Context.Results.Current is { RowCount: 100, HasArchive: false, Truncated: true }, "Quick preview captured too much data");
+            var preview = workspace.Context.Results.Current;
+            var pending = queryPage.LoadFullResultAsync();
+            Check(workspace.Context.Dialogs.Current != null, "Full capture did not explain reexecution");
+            workspace.Context.Dialogs.Complete(false); await pending;
+            Check(ReferenceEquals(preview, workspace.Context.Results.Current), "Canceled capture replaced preview");
+            pending = queryPage.LoadFullResultAsync();
+            workspace.Context.Dialogs.Complete(true); await pending;
+            Check(workspace.Context.Results.Current is { HasArchive: true, TotalRows: 1001, RowCount: 100 }, "Full capture lost rows");
+            workspace.Context.Form.Sql = "SELECT * FROM Items ORDER BY Id";
+            await queryPage.PreviewAsync();
+        });
+        await test("Read reservations allow navigation and independent reads but guard writes and close", async () =>
+        {
+            var isolated = new WorkspaceController(new FakeDesktop(), Path.Combine(root, "read-lock.db"));
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var task = isolated.Context.Operations.RunReadAsync("Read", async _ => await release.Task);
+            Check(!isolated.Context.State.Busy && isolated.IsOperationRunning && !isolated.CanClose, "Read locked the whole UI or lost close protection");
+            isolated.Navigate("About");
+            Check(isolated.Context.Section == "About", "Read blocked navigation");
+            bool read = false, write = false;
+            await isolated.Context.Operations.RunReadAsync("Other read", _ => { read = true; return Task.CompletedTask; });
+            await isolated.Context.Operations.RunAsync("Write", _ => { write = true; return Task.CompletedTask; });
+            Check(read && !write, "Read/write reservation violated");
+            release.SetResult(); await task;
+            await isolated.Context.Operations.RunAsync("Write", _ => { write = true; return Task.CompletedTask; });
+            Check(write && !isolated.IsOperationRunning && isolated.CanClose, "Read reservation was not released");
+        });
+        await test("Deferred editor counts complete independently and ignore obsolete filters", async () =>
+        {
+            using var editor = DataPieCore.TableEditorSession.Open(connection, "SQLITE", "main", "Items", deferCount: true);
+            Check(editor.Data.Rows.Count == 2, "Deferred count prevented page loading");
+            await editor.CountTask;
+            Check(editor.CountKnown && editor.TotalRows == 2 && !editor.CountPending, "Deferred total did not complete");
+            editor.Search("Name", "first"); var old = editor.CountTask;
+            editor.Search("Name", "second");
+            await Task.WhenAll(old, editor.CountTask);
+            Check(editor.CountKnown && editor.TotalRows == 1 && (string)editor.Data.Rows[0]["Name"] == "second", "Stale count replaced current filter");
+            editor.Search("Name", "missing"); await editor.CountTask;
+            Check(editor.CountKnown && editor.TotalRows == 0 && editor.Data.Rows.Count == 0, "Zero count was treated as unknown");
+        });
         await test("Clearing SQL through the menu or typing clears preview data and stale query status", async () =>
         {
+            var capture = queryPage.LoadFullResultAsync();
+            workspace.Context.Dialogs.Complete(true); await capture;
             string originalSql = workspace.Context.Form.Sql;
             var snapshot = workspace.Context.Results.Current!;
             int historyCount = workspace.Context.SqlWorkbench.History.Count;
