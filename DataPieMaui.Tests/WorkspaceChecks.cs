@@ -30,6 +30,37 @@ internal static class WorkspaceChecks
         var exportPage = new ExportPage { Workspace = workspace };
         var tableDesignPage = new TableDesignPage { Workspace = workspace };
         var proceduresPage = new ProceduresPage { Workspace = workspace };
+        await test("Import target search distinguishes SQL Server schemas and commits only a clicked result", async () =>
+        {
+            const string original = "[dbo].[订单]";
+            const string target = "[sales].[订单]";
+            string selected = original;
+            using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+            using var renderer = new CalculationSortInteractionChecks.EventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var picker = new DataPieMaui.Components.Shared.ImportTargetPicker();
+                int id = await renderer.Mount(picker, new()
+                {
+                    ["Tables"] = new DBUtil.TableStruct[]
+                    {
+                        new() { TableSchemaName = "dbo", Name = "订单" },
+                        new() { TableSchemaName = "sales", Name = "订单" }
+                    },
+                    ["Provider"] = "SQLSERVER",
+                    ["SelectedKey"] = original,
+                    ["SelectedKeyChanged"] = EventCallback.Factory.Create<string>(new object(), key => selected = key)
+                });
+                await renderer.Fire(id, "aria-label", "Search tables", "oninput", new ChangeEventArgs { Value = " missing " });
+                Check(selected == original, "Typing an unmatched search changed the target");
+                await renderer.Fire(id, "aria-label", "Clear table search", "onclick", new MouseEventArgs());
+                Check(selected == original, "Clearing the search changed the target");
+                await renderer.Fire(id, "aria-label", "Search tables", "oninput", new ChangeEventArgs { Value = " SALES.订单 " });
+                Check(selected == original, "Filtering to one match changed the target");
+                await renderer.Fire(id, "data-import-target", target, "onclick", new MouseEventArgs());
+                Check(selected == target, "Choosing the matching row did not commit its qualified table key");
+            });
+        });
         await test("SQL designer canvas callbacks retain positions and expose editable join fields", async () =>
         {
             var design = new DataPieMaui.Services.Shared.SqlQueryDesign();

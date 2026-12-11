@@ -51,6 +51,22 @@ input::placeholder, textarea::placeholder { color: #a0adb7; }
 .import-source-row { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 16px; }
 .import-source-row > label { flex: 1; min-width: 0; }
 .import-source-row > button { flex-shrink: 0; white-space: nowrap; }
+.import-target-picker { min-width: min(100%, 220px); }
+.import-target-label { display: block; margin-bottom: 8px; color: #526576; font-size: 13px; font-weight: 500; }
+.import-target-dropdown { position: relative; }
+.import-target-dropdown > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 38px; padding: 9px 12px; border: 1px solid #cfd9e0; border-radius: 6px; background: white; cursor: pointer; overflow-wrap: anywhere; }
+.import-target-dropdown > summary::after { content: ""; flex: 0 0 7px; height: 7px; border-right: 1.5px solid #536677; border-bottom: 1.5px solid #536677; transform: translateY(-2px) rotate(45deg); }
+.import-target-dropdown[open] > summary { border-color: var(--green); }
+.import-target-dropdown > summary:focus-visible { outline: 2px solid #459d89; outline-offset: 2px; }
+.import-target-dropdown > summary[aria-disabled=true] { opacity: .55; cursor: default; }
+.import-target-panel { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: white; box-shadow: 0 8px 20px #23304324; }
+.import-target-search { display: flex; gap: 6px; }
+.import-target-search > button { flex-shrink: 0; padding-inline: 8px; }
+.import-target-count { margin: 6px 2px; font-size: 13px; }
+.import-target-options { max-height: 224px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.import-target-options button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 0; padding: 6px 8px; text-align: left; overflow-wrap: anywhere; }
+.import-target-options button[aria-current=true] { color: var(--green); background: #e7f2ed; }
+.import-target-options button > span:last-child:not(:only-child) { flex-shrink: 0; font-size: 12px; }
 hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
 .sql-editor { font-family: Consolas, monospace; min-height: 230px; resize: vertical; line-height: 1.6; tab-size: 4; }
 .action-divider { height: 26px; width: 1px; background: var(--border); margin: 0 2px; }

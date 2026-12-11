@@ -3,15 +3,21 @@
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
 
-
-    <section class="card">
-        <div class="actions align-end"><label class="grow">@L("Target table", "目标表")<select @bind="Form.ImportTable"><option value="">@L("Select a table", "选择表")</option>@foreach (var table in Database.Schema!.Tables) { <option value="@TableSelection.Key(table, Type)">@TableSelection.Label(table, Type)</option> }</select></label><button @onclick="EditImportTableAsync" disabled="@(string.IsNullOrEmpty(Form.ImportTable))">@L("Query&Edit", "查询并编辑")</button><button @onclick="ExportTemplateAsync">@L("Export template", "导出模板")</button><button class="danger" @onclick="ClearTableAsync">@L("Clear data", "清空数据")</button></div>
-    </section>
 <section class="card">
-    <TableImportView Options="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="@(!string.IsNullOrEmpty(Form.ImportTable))" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnComplete="ImportAsync" />
+    <div class="actions align-end">
+        <ImportTargetPicker Tables="Database.Schema!.Tables" Provider="@Type" @bind-SelectedKey="Form.ImportTable" Disabled="IsOperationRunning" />
+        <button @onclick="EditImportTableAsync" disabled="@(!HasTarget)">@L("Query&Edit", "查询并编辑")</button>
+        <button @onclick="ExportTemplateAsync" disabled="@(!HasTarget)">@L("Export template", "导出模板")</button>
+        <button class="danger" @onclick="ClearTableAsync" disabled="@(!HasTarget)">@L("Clear data", "清空数据")</button>
+    </div>
+</section>
+<section class="card">
+    <TableImportView Options="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnComplete="ImportAsync" />
 </section>
 
 @code {
+    private bool HasTarget => !string.IsNullOrEmpty(Form.ImportTable);
+
     public void ChangeTab(string tab)
     {
         if (IsOperationRunning || tab is not ("File" or "Batch")) return;

@@ -1,0 +1,64 @@
+@using DBUtil
+@using DataPieMaui.Services.Shared
+@inherits LocalizedComponent
+@{
+    var selected = Tables.FirstOrDefault(table => TableSelection.Key(table, Provider) == SelectedKey);
+    string label = L("Target table", "目标表");
+    string value = selected == null ? L("Select a table", "选择表") : TableSelection.Label(selected, Provider);
+    string term = keyword.Trim();
+    var matches = Tables.Where(table => TableSelection.Label(table, Provider).Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+}
+<div class="import-target-picker grow">
+    <span class="import-target-label">@label</span>
+    <details class="import-target-dropdown">
+        <summary aria-label="@(label + " · " + value)" aria-disabled="@(Disabled ? "true" : null)">@value</summary>
+        <div class="import-target-panel">
+            <label class="import-target-label" for="@searchId">@L("Search tables", "搜索表")</label>
+            <div class="import-target-search">
+                <input id="@searchId" type="search" autocomplete="off" aria-label="@L("Search tables", "搜索表")"
+                       placeholder="@L("Table or schema name", "输入表名或架构名")"
+                       @bind="keyword" @bind:event="oninput" disabled="@Disabled" />
+                <button type="button" class="import-target-clear" aria-label="@L("Clear table search", "清空表搜索")"
+                        disabled="@(Disabled || keyword.Length == 0)" @onclick='() => keyword = ""'>@L("Clear", "清空")</button>
+            </div>
+            <div class="muted import-target-count" role="status">@(term.Length > 0
+                ? L($"Matching {matches.Length:N0} of {Tables.Count:N0} tables", $"匹配 {matches.Length:N0} 张表，共 {Tables.Count:N0} 张")
+                : L($"{Tables.Count:N0} tables", $"共 {Tables.Count:N0} 张表"))</div>
+            @if (matches.Length == 0)
+            {
+                <p class="muted import-target-count">@(Tables.Count == 0 ? L("No tables available.", "当前数据库没有表。")
+                    : L("No matching tables. Try another keyword or clear the search.", "没有匹配的表。请换个关键词或清空搜索。"))</p>
+            }
+            else
+            {
+                <ul class="import-target-options" aria-label="@L("Matching tables", "匹配的表")">
+                    @foreach (var table in matches)
+                    {
+                        string key = TableSelection.Key(table, Provider);
+                        bool current = key == SelectedKey;
+                        <li @key="key">
+                            <button type="button" data-import-target="@key" aria-current="@(current ? "true" : null)"
+                                    disabled="@Disabled" @onclick="() => SelectAsync(key)">
+                                <span>@TableSelection.Label(table, Provider)</span>
+                                @if (current) { <span>@L("Selected", "已选")</span> }
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </details>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TableStruct> Tables { get; set; } = [];
+    [Parameter, EditorRequired] public string Provider { get; set; } = "";
+    [Parameter] public string SelectedKey { get; set; } = "";
+    [Parameter] public EventCallback<string> SelectedKeyChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private readonly string searchId = "import-target-" + Guid.NewGuid().ToString("N");
+    private string keyword = "";
+
+    private Task SelectAsync(string key) => Disabled || !Tables.Any(table => TableSelection.Key(table, Provider) == key)
+        ? Task.CompletedTask : SelectedKeyChanged.InvokeAsync(key);
+}
