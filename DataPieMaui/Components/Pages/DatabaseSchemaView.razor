@@ -26,7 +26,8 @@
                         @foreach (var item in items)
                         {
                             <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)"
-                                    @onclick="e => e.Detail > 1 ? Task.CompletedTask : SelectAsync(item)" title="@item.DisplayName">@item.DisplayName</button>
+                                    @onclick="e => e.Detail > 1 ? Task.CompletedTask : SelectAsync(item)"
+                                    @ondblclick="() => PreviewOnDoubleClickAsync(item)" title="@item.DisplayName">@item.DisplayName</button>
                         }
                         @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
                     </details>
@@ -85,6 +86,10 @@
         @if (awaitingPreview)
         {
             <p class="object-browser-note" role="status">@L("Waiting for the preview to finish…", "正在等待数据预览完成…")</p>
+        }
+        else if (selected is { Kind: "Table" or "View" } && !previewTask.IsCompleted && objectPreview == null)
+        {
+            <p class="object-browser-note" role="status">@L("Loading preview…", "正在加载数据预览…")</p>
         }
         @if (previewError != null) { <p class="callout danger" role="alert">@previewError</p> }
         @if (objectPreview != null && selected is { Kind: "Table" or "View" })
@@ -215,6 +220,11 @@
         await OpenTableEditorAsync(table, watch);
     });
     public Task SelectAsync(DefinitionObject item) => SelectAsync(item, reload: false);
+    // The first click usually starts the preview. A double-click can also arrive on its own.
+    private Task PreviewOnDoubleClickAsync(DefinitionObject item)
+        => item.Kind is not ("Table" or "View") || (selected == item && objectPreview != null)
+            ? Task.CompletedTask : SelectAsync(item);
+
     private Task SelectAsync(DefinitionObject item, bool reload)
     {
         if (State.Busy || disposed) return Task.CompletedTask;

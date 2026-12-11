@@ -122,6 +122,12 @@ internal static class CalculationSortInteractionChecks
             throw new Exception("Missing select: " + label);
         }
         public string Value(int id, string label) => SelectInfo(id, label).Value;
+        public bool HasElement(int id, string attributeName, string attributeValue)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            return frames.Array.Take(frames.Count).Any(frame => frame.FrameType == RenderTreeFrameType.Attribute
+                && frame.AttributeName == attributeName && frame.AttributeValue?.ToString() == attributeValue);
+        }
         public Task Select(int id, string label, string value) => DispatchEventAsync(SelectInfo(id, label).Handler, null, new ChangeEventArgs { Value = value });
         public Task Fire(int id, string attributeName, string attributeValue, string eventName, EventArgs args)
         {

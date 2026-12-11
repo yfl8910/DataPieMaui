@@ -1002,6 +1002,19 @@ internal static class WorkspaceChecks
             await page.AnalyzeSelectedTableAsync();
             Check(desktop.Analysis?.Source.TableName == "Items" && desktop.Analysis.Result == null && desktop.Analysis.Source.TextColumns.Contains("Name"), "Schema analysis opened the wrong source or ran before Analyze");
         });
+        await test("Schema table double-click loads the inline preview", async () =>
+        {
+            using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+            using var renderer = new CalculationSortInteractionChecks.EventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var page = new DatabaseSchemaView { Workspace = workspace };
+                int id = await renderer.Mount(page, []);
+                await renderer.Fire(id, "title", "main.Items", "ondblclick", new MouseEventArgs { Detail = 2 });
+                Check(workspace.Context.ObjectBrowser.Selected is { Kind: "Table", Name: "Items" }
+                    && renderer.HasElement(id, "class", "object-browser-preview"), "Double-click did not render the table preview");
+            });
+        });
         await test("Schema table actions import without length validation by default, export all rows and confirm deletion", async () =>
         {
             using (var db = new SQLiteConnection(connection))
