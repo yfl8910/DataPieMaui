@@ -1010,14 +1010,25 @@ internal static class WorkspaceChecks
             }
             await workspace.Context.RefreshSchemaAsync();
             var page = new DatabaseSchemaView { Workspace = workspace };
-            await page.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "SchemaActions"));
+            var item = new DBUtil.DefinitionObject("Table", "main", "SchemaActions");
             string input = Path.Combine(root, "schema-import.csv");
             File.WriteAllText(input, "Id,Name\n1,imported\n2,second\n");
+            var dispatcher = Dispatcher.CreateDefault();
+            await dispatcher.InvokeAsync(async () =>
+            {
+                var preview = page.SelectAsync(item);
+                Check(workspace.Context.Operations.IsReadRunning && ReferenceEquals(preview, page.SelectAsync(item)),
+                    "Double-click started a second preview");
+                var import = page.ImportSelectedTableAsync();
+                Check(!import.IsCompleted && workspace.Context.Dialogs.Current == null, "Import did not wait for preview");
+                await preview.WaitAsync(TimeSpan.FromSeconds(10));
+                await WaitForImportDialogAsync();
+                var options = workspace.Context.Dialogs.Current?.TableImport;
+                Check(options != null && options.Table == "SchemaActions" && !options.ValidateLengths, "Wrong target or length validation enabled by default");
+                workspace.Context.Dialogs.Complete(false);
+                await import.WaitAsync(TimeSpan.FromSeconds(10));
+            });
             var pending = page.ImportSelectedTableAsync();
-            var options = workspace.Context.Dialogs.Current?.TableImport;
-            Check(options != null && options.Table == "SchemaActions" && !options.ValidateLengths, "Wrong target or length validation enabled by default");
-            workspace.Context.Dialogs.Complete(false); await pending;
-            pending = page.ImportSelectedTableAsync();
             workspace.Context.Dialogs.Current!.TableImport!.Path = input;
             workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.Dialogs.Current == null, "Schema import failed");
@@ -1026,7 +1037,15 @@ internal static class WorkspaceChecks
             try
             {
                 desktop.Save = () => Task.FromResult<string?>(output);
-                await page.ExportSelectedTableAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                await dispatcher.InvokeAsync(async () =>
+                {
+                    await page.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items"));
+                    var preview = page.SelectAsync(item);
+                    var export = page.ExportSelectedTableAsync();
+                    Check(workspace.Context.Operations.IsReadRunning && !export.IsCompleted && !File.Exists(output),
+                        "Export did not wait for preview");
+                    await Task.WhenAll(preview, export).WaitAsync(TimeSpan.FromSeconds(10));
+                });
                 Check(File.Exists(output) && workspace.Context.State.Status.Contains(output), "Schema export or output path missing");
                 using var exported = MiniExcelLibs.MiniExcel.QueryAsDataTable(output, useHeaderRow: true);
                 Check(exported.Rows.Count == 2 && Convert.ToString(exported.Rows[0]["Name"]) == "imported", "Schema export did not contain imported rows");
@@ -1061,6 +1080,13 @@ internal static class WorkspaceChecks
             Check(workspace.Context.Tables.Contains("SchemaActions"), "Cancel deleted the table");
             pending = page.DropSelectedTableAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
             Check(!workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "SchemaActions"), "Dropped table remained in schema");
+
+            async Task WaitForImportDialogAsync()
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (workspace.Context.Dialogs.Current == null)
+                    await Task.Delay(10, timeout.Token);
+            }
         });
         await test("SQLite Drop table rejects foreign-key references without deleting data", async () =>
         {

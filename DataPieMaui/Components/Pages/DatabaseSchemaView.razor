@@ -1,7 +1,9 @@
 @using DBUtil
 @using DataPieCore
+@using DataPieMaui.Services
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
+@implements IDisposable
 
 <div class="object-browser @(sidebarHidden ? "sidebar-hidden" : "")">
     <aside class="object-browser-sidebar">
@@ -23,7 +25,8 @@
                         <summary>@category.Label <span>@items.Length</span></summary>
                         @foreach (var item in items)
                         {
-                            <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)" @onclick="() => SelectAsync(item)" title="@item.DisplayName">@item.DisplayName</button>
+                            <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)"
+                                    @onclick="e => e.Detail > 1 ? Task.CompletedTask : SelectAsync(item)" title="@item.DisplayName">@item.DisplayName</button>
                         }
                         @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
                     </details>
@@ -45,8 +48,8 @@
         else if (selected.Kind == "Table")
         {
             <div class="object-browser-actions">
-                <button @onclick="ImportSelectedTableAsync">@L("Import file", "导入文件")</button>
-                <button @onclick="ExportSelectedTableAsync">@L("Export Excel", "导出 Excel")</button>
+                <button @onclick="ImportSelectedTableAsync" disabled="@awaitingPreview">@L("Import file", "导入文件")</button>
+                <button @onclick="ExportSelectedTableAsync" disabled="@awaitingPreview">@L("Export Excel", "导出 Excel")</button>
                 <button @onclick="EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
                 <button @onclick="AnalyzeSelectedTableAsync">@L("Data analysis", "数据分析")</button>
                 <details class="object-browser-more">
@@ -79,6 +82,10 @@
             </div>
             @if (selected.Kind == "Procedure" && Type == "SQLSERVER") { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
         }
+        @if (awaitingPreview)
+        {
+            <p class="object-browser-note" role="status">@L("Waiting for the preview to finish…", "正在等待数据预览完成…")</p>
+        }
         @if (previewError != null) { <p class="callout danger" role="alert">@previewError</p> }
         @if (objectPreview != null && selected is { Kind: "Table" or "View" })
         {
@@ -100,6 +107,9 @@
     private QueryResultSnapshot? objectPreview;
     private string? previewError;
     private int selectionVersion;
+    private bool awaitingPreview;
+    private bool disposed;
+    private Task previewTask = Task.CompletedTask;
     private DefinitionObject? selected { get => Context.ObjectBrowser.Selected; set => Context.ObjectBrowser.Selected = value; }
     private DbSchema? boundSchema;
     protected override async Task OnParametersSetAsync()
@@ -107,6 +117,7 @@
         if (ReferenceEquals(boundSchema, Database.Schema)) return;
         boundSchema = Database.Schema;
         Context.ObjectBrowser.Bind(boundSchema);
+        selectionVersion++;
         objectPreview = null; columns = []; showStructure = false; previewError = null;
         if (selected is { } item) await SelectAsync(item);
     }
@@ -155,12 +166,26 @@
         return Database.Schema!.Tables.SingleOrDefault(t => t.Name == item.Name && (Type != "SQLSERVER" || t.TableSchemaName == item.Schema))
             ?? throw new InvalidOperationException(L("The table is no longer available. Refresh the schema.", "此表已不可用，请刷新数据库结构。"));
     }
-    public async Task ImportSelectedTableAsync()
+    public Task ImportSelectedTableAsync() => AfterPreviewAsync(async table =>
     {
-        await Context.TableActions.ImportAsync(SelectedTable());
-        await ReloadPreviewAsync();
+        var target = selected;
+        await Context.TableActions.ImportAsync(table);
+        if (!disposed && selected == target) await ReloadPreviewAsync();
+    });
+    public Task ExportSelectedTableAsync() => AfterPreviewAsync(Context.TableActions.ExportExcelAsync);
+    private async Task AfterPreviewAsync(Func<TableStruct, Task> action)
+    {
+        if (awaitingPreview || State.Busy || disposed || selected is not { Kind: "Table" }) return;
+        var target = SelectedTable();
+        int version = selectionVersion;
+        if (!previewTask.IsCompleted)
+        {
+            awaitingPreview = true;
+            try { await previewTask; }
+            finally { awaitingPreview = false; }
+        }
+        if (!disposed && version == selectionVersion) await action(target);
     }
-    public Task ExportSelectedTableAsync() => Context.TableActions.ExportExcelAsync(SelectedTable());
     public async Task ClearSelectedTableAsync()
     {
         await Context.TableActions.ClearAsync(SelectedTable());
@@ -171,8 +196,8 @@
         if (selected is not { Kind: "Table" } item) return;
         string status = State.Status;
         string? chineseStatus = State.ChineseStatus;
-        await SelectAsync(item);
-        if (previewError == null) State.SetStatus(status, chineseStatus);
+        await SelectAsync(item, reload: true);
+        if (!disposed && selected == item && previewError == null) State.SetStatus(status, chineseStatus);
     }
     public Task AnalyzeSelectedTableAsync() => Context.TableActions.AnalyzeAsync(SelectedTable());
     public async Task DropSelectedTableAsync()
@@ -189,39 +214,61 @@
             ?? throw new InvalidOperationException(L("The table is no longer available. Refresh the schema.", "此表已不可用，请刷新数据库结构。"));
         await OpenTableEditorAsync(table, watch);
     });
-    public Task SelectAsync(DefinitionObject item) => Context.Operations.RunReadAsync("Select object", async watch =>
+    public Task SelectAsync(DefinitionObject item) => SelectAsync(item, reload: false);
+    private Task SelectAsync(DefinitionObject item, bool reload)
     {
+        if (State.Busy || disposed) return Task.CompletedTask;
+        if (!reload && selected == item && !previewTask.IsCompleted) return previewTask;
         int version = ++selectionVersion;
         Context.ObjectBrowser.Bind(Database.Schema);
         selected = item; columns = []; showStructure = false;
         objectPreview = null; previewError = null;
-        if (item.Kind is not ("Table" or "View")) return;
-        watch.Start();
-        try
+        if (item.Kind is not ("Table" or "View")) return Task.CompletedTask;
+        var connection = Database.Connection!;
+        return previewTask = LoadPreviewAsync(item, connection, version, previewTask);
+    }
+    private async Task LoadPreviewAsync(DefinitionObject item, DatabaseConnectionInfo connection, int version, Task previous)
+    {
+        await previous;
+        if (disposed || version != selectionVersion || !ReferenceEquals(connection, Database.Connection)) return;
+        await Context.Operations.RunReadAsync("Select object", async watch =>
         {
-            var result = await Task.Run(() =>
+            watch.Start();
+            try
             {
-                using var access = Database.OpenAccess();
-                access.conn.Open();
-                using var command = access.conn.CreateCommand();
-                string name = ObjectSqlName(item);
-                command.CommandText = Type == "SQLSERVER" ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
-                command.CommandTimeout = 30;
-                using var reader = command.ExecuteReader();
-                return QueryPreviewResult.Read(reader, 100);
-            });
-            if (version == selectionVersion && selected == item)
-                objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
-        }
-        catch (Exception ex) { if (version == selectionVersion) { previewError = ex.Message; State.SetStatus("Object preview failed.", "对象预览失败。"); } }
-    });
-    private string ObjectSqlName(DefinitionObject item) => Type == "SQLSERVER"
-        ? SqlQueryBuilder.QuoteIdentifier(item.Schema, Type) + "." + SqlQueryBuilder.QuoteIdentifier(item.Name, Type)
-        : SqlQueryBuilder.QuoteIdentifier(item.Name, Type);
+                var result = await Task.Run(() =>
+                {
+                    using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+                    access.conn.Open();
+                    using var command = access.conn.CreateCommand();
+                    string name = ObjectSqlName(item, connection.DatabaseType);
+                    command.CommandText = connection.DatabaseType == "SQLSERVER" ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
+                    command.CommandTimeout = 30;
+                    using var reader = command.ExecuteReader();
+                    return QueryPreviewResult.Read(reader, 100);
+                });
+                if (!disposed && version == selectionVersion && selected == item)
+                    objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
+            }
+            catch (Exception ex) when (!disposed && version == selectionVersion)
+            {
+                previewError = ex.Message;
+                State.SetStatus("Object preview failed.", "对象预览失败。");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("Superseded object preview failed: {0}", ex.Message);
+            }
+        });
+    }
+    public void Dispose() => disposed = true;
+    private static string ObjectSqlName(DefinitionObject item, string type) => type == "SQLSERVER"
+        ? SqlQueryBuilder.QuoteIdentifier(item.Schema, type) + "." + SqlQueryBuilder.QuoteIdentifier(item.Name, type)
+        : SqlQueryBuilder.QuoteIdentifier(item.Name, type);
     public void OpenSql()
     {
         if (IsOperationRunning || selected is not { Kind: "Table" or "View" } item) return;
-        Form.Sql = "SELECT * FROM " + ObjectSqlName(item);
+        Form.Sql = "SELECT * FROM " + ObjectSqlName(item, Type);
         if (item.Kind == "Table") Form.QueryTable = TableSelection.Key(SelectedTable(), Type);
         Context.SqlWorkbench.SelectedObject = item.Kind == "Table" ? "table:" + Form.QueryTable : "view:" + item.Schema + "." + item.Name;
         Context.SqlWorkbench.DesignerOpen = false;
