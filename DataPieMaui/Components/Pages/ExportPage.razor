@@ -1,6 +1,17 @@
 @using DataPieCore
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
+@{
+    var visibleItems = MatchingItems();
+    var selectedTables = Exports.Count(x => x.Selected && x.Kind == "Table");
+    var selectedViews = Exports.Count(x => x.Selected && x.Kind == "View");
+    var selectedCount = selectedTables + selectedViews;
+    var visibleSelected = visibleItems.Count(x => x.Selected);
+    var hiddenSelected = selectedCount - visibleSelected;
+    var searching = !string.IsNullOrWhiteSpace(Form.ExportSearch);
+    var tables = Form.ExportTab == "Table";
+    var tabCount = Exports.Count(x => x.Kind == Form.ExportTab);
+}
 <section class="card">
     <div class="tabs" aria-label="@L("Export object types", "导出对象类型")">
         @foreach (var tab in new[] { ("Table", L("Tables", "表")), ("View", L("Views", "视图")) })
@@ -8,16 +19,50 @@
             <button class="@(Model.Form.ExportTab == tab.Item1 ? "active" : "")" aria-pressed="@(Model.Form.ExportTab == tab.Item1)" @onclick="() => ChangeTab(tab.Item1)">@tab.Item2</button>
         }
     </div>
-    <div class="section-heading">
-        <span class="muted">@L("Selected across both tabs:", "已选中：") @Model.Exports.Count(x => x.Selected && x.Kind == "Table") @L("tables,", "张表、") @Model.Exports.Count(x => x.Selected && x.Kind == "View") @L("views", "个视图")</span>
-        <div class="actions"><button @onclick="() => SelectAll(true)">@L("Select all", "全选")</button><button @onclick="() => SelectAll(false)">@L("Clear selection", "清除选择")</button></div>
+    <div class="export-search">
+        <label>
+            @(tables ? L("Search tables", "搜索表") : L("Search views", "搜索视图"))
+            <input type="search" aria-label="@(tables ? L("Search tables", "搜索表") : L("Search views", "搜索视图"))"
+                   placeholder="@(tables ? L("Table or schema name", "输入表名或架构名") : L("View or schema name", "输入视图名或架构名"))"
+                   @bind="Form.ExportSearch" @bind:event="oninput" />
+        </label>
+        <button type="button" disabled="@(Form.ExportSearch.Length == 0)" @onclick='() => Form.ExportSearch = ""'>@L("Clear search", "清空搜索")</button>
     </div>
-    <ObjectSelection Items="VisibleItems" Label="@(Model.Form.ExportTab == "Table" ? L("Tables", "表") : L("Views", "视图"))" OnPreviewItem="PreviewItemAsync" OnDefinition="Context.Definitions.ShowAsync" OnSelectionChanged="SelectionChanged" />
-    <div class="actions"><button @onclick='() => ExportBatchAsync("standard")' title="@L("Export all selected objects without formatting", "导出全部选中对象，省略格式")">@L("Excel (Standard)", "Excel（标准）")</button><button class="primary" @onclick='() => ExportBatchAsync("mini")'>@L("Excel (MiniExcel)", "Excel（MiniExcel）")</button><button @onclick='() => ExportBatchAsync("csv")'>@L("CSV folder", "导出到 CSV 文件夹")</button></div>
+    <div class="section-heading">
+        <span class="muted" role="status">@(searching
+            ? L($"Matching {visibleItems.Count:N0} of {tabCount:N0}", $"匹配 {visibleItems.Count:N0} 项，共 {tabCount:N0} 项")
+            : L($"{tabCount:N0} objects", $"共 {tabCount:N0} 项"))</span>
+        <div class="actions">
+            <button disabled="@(IsOperationRunning || visibleSelected == visibleItems.Count)" @onclick="() => SelectAll(true)">@(searching ? L("Select matches", "全选匹配项") : L("Select all in tab", "全选当前页签"))</button>
+            <button disabled="@(IsOperationRunning || visibleSelected == 0)" @onclick="() => SelectAll(false)">@(searching ? L("Deselect matches", "取消匹配项") : L("Clear tab selection", "清除当前页签选择"))</button>
+        </div>
+    </div>
+    <ObjectSelection Items="visibleItems" Label="@(tables ? L("Tables", "表") : L("Views", "视图"))"
+                     EmptyMessage="@(searching ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : L("No objects in this tab.", "当前页签没有可导出的对象。"))"
+                     OnPreviewItem="PreviewItemAsync" OnDefinition="Context.Definitions.ShowAsync" OnSelectionChanged="SelectionChanged" />
+    <div class="actions export-footer">
+        <div role="status">
+            <strong>@L($"Selected: {selectedTables:N0} tables, {selectedViews:N0} views", $"已选 {selectedTables:N0} 张表、{selectedViews:N0} 个视图")</strong>
+            @if (hiddenSelected > 0)
+            {
+                <div class="muted">@L($"{hiddenSelected:N0} selected objects are outside the current list.", $"其中 {hiddenSelected:N0} 项未显示在当前列表。")</div>
+            }
+        </div>
+        <div class="actions">
+            <button disabled="@(selectedCount == 0 || IsOperationRunning)" @onclick='() => ExportBatchAsync("standard")' title="@L("Export all selected objects without formatting", "导出全部选中对象，省略格式")">@L("Excel (Standard)", "Excel（标准）")</button>
+            <button disabled="@(selectedCount == 0 || IsOperationRunning)" class="primary" @onclick='() => ExportBatchAsync("mini")'>@L("Excel (MiniExcel)", "Excel（MiniExcel）")</button>
+            <button disabled="@(selectedCount == 0 || IsOperationRunning)" @onclick='() => ExportBatchAsync("csv")'>@L("CSV folder", "导出到 CSV 文件夹")</button>
+        </div>
+    </div>
 </section>
 
 @code {
-    private List<SelectableObject> VisibleItems => Exports.Where(x => x.Kind == Form.ExportTab).ToList();
+    private List<SelectableObject> MatchingItems()
+    {
+        string keyword = Form.ExportSearch.Trim();
+        return Exports.Where(x => x.Kind == Form.ExportTab
+            && x.DisplayName.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
     public void ChangeTab(string kind)
     {
         if (IsOperationRunning || kind is not ("Table" or "View")) return;
@@ -28,23 +73,28 @@
     public void SelectAll(bool selected)
     {
         if (IsOperationRunning) return;
-        foreach (var item in VisibleItems) item.Selected = selected;
+        foreach (var item in MatchingItems()) item.Selected = selected;
         Notify();
     }
 
     public Task PreviewObjectAsync(string name) => Context.Preview.PreviewObjectAsync(name);
     public Task PreviewItemAsync(SelectableObject item) => item.DefinitionObject is { Kind: "View" } target
-        ? Context.Preview.PreviewObjectAsync(target) : Context.Preview.PreviewObjectAsync(item.Name);
+        ? Context.Preview.PreviewObjectAsync(target) : Context.Preview.PreviewObjectAsync(item);
 
     public Task ExportBatchAsync(string mode) => RunAsync("Batch export", async watch =>
     {
         if (mode is not ("standard" or "mini" or "csv")) throw new ArgumentException("Unsupported export format.", nameof(mode));
-        var names = Exports.Where(x => x.Selected).Select(x => x.Name).ToArray();
-        if (names.Length == 0) throw new InvalidOperationException(L("Select the tables or views to export.", "请选择要导出的表或视图。"));
+        var selected = Exports.Where(x => x.Selected).ToArray();
+        if (selected.Length == 0) throw new InvalidOperationException(L("Select the tables or views to export.", "请选择要导出的表或视图。"));
         string type = Type;
-        var path = mode == "csv" ? await Desktop.FolderAsync() : await Desktop.SaveAsync(names[0], ".xlsx");
+        var duplicateNames = selected.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sources = selected.Select(item => (
+            Name: duplicateNames.Contains(item.Name) ? item.DisplayName : item.Name,
+            Query: TableSelection.SelectAll(item, type))).ToArray();
+        var path = mode == "csv" ? await Desktop.FolderAsync() : await Desktop.SaveAsync(sources[0].Name, ".xlsx");
         if (path == null) return;
-        var outputs = names.Select(name => Path.Combine(path, FileNames.SafeFileName(name) + ".csv")).ToArray();
+        var outputs = mode == "csv" ? sources.Select(s => Path.Combine(path, FileNames.SafeFileName(s.Name) + ".csv")).ToArray() : [];
         if (mode == "csv")
         {
             if (outputs.Distinct(StringComparer.OrdinalIgnoreCase).Count() != outputs.Length) throw new InvalidOperationException(L("Some table names produce identical file names. Export them separately to different folders.", "部分表会生成同名文件，请分别导出到不同文件夹。"));
@@ -58,19 +108,19 @@
             if (mode == "standard")
             {
                 using var workbook = new ExcelExporter(path);
-                foreach (string name in names)
+                foreach (var source in sources)
                 {
-                    using var reader = access.GetDataReader(SqlQueryBuilder.BuildSelectAll(name, type));
-                    workbook.WriteSheet(name, reader, new ExcelExportOptions { Formatted = false });
+                    using var reader = access.GetDataReader(source.Query);
+                    workbook.WriteSheet(source.Name, reader, new ExcelExportOptions { Formatted = false });
                 }
                 workbook.Complete();
             }
-            else if (mode == "mini") ExcelIO.ExportSheetsWithMiniExcel(names, path, access, type);
+            else if (mode == "mini") ExcelIO.ExportSheetsWithMiniExcel(sources, path, access);
             else
             {
-                for (int i = 0; i < names.Length; i++)
+                for (int i = 0; i < sources.Length; i++)
                 {
-                    using var reader = access.GetDataReader(SqlQueryBuilder.BuildSelectAll(names[i], type));
+                    using var reader = access.GetDataReader(sources[i].Query);
                     CsvExporter.SaveCsv(reader, outputs[i]);
                 }
             }

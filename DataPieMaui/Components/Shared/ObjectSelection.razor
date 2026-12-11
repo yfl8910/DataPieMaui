@@ -1,6 +1,6 @@
 @inherits LocalizedComponent
 <div class="object-list" role="group" aria-label="@Label">
-    @if (Items.Count == 0) { <p class="empty">No @Label.ToLowerInvariant() available in this database.</p> }
+    @if (Items.Count == 0) { <p class="empty">@(EmptyMessage ?? $"No {Label.ToLowerInvariant()} available in this database.")</p> }
     @foreach (var item in Items)
     {
         <div class="object-row" @key="item">
@@ -27,6 +27,7 @@
 @code {
     [Parameter, EditorRequired] public List<SelectableObject> Items { get; set; } = [];
     [Parameter] public string Label { get; set; } = "Objects";
+    [Parameter] public string? EmptyMessage { get; set; }
     [Parameter] public bool AllowSelection { get; set; } = true;
     [Parameter] public EventCallback OnSelectionChanged { get; set; }
     private Task NotifySelectionChanged() => OnSelectionChanged.InvokeAsync();

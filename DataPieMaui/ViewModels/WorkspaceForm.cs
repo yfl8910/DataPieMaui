@@ -15,6 +15,7 @@ public sealed class WorkspaceForm
 
     public string ProcedureTab { get; set; } = "WithoutParameters";
     public string ExportTab { get; set; } = "Table";
+    public string ExportSearch { get; set; } = "";
     public string ConnectionTab { get; set; } = "SqlServer";
     public string Server { get; set; } = "(local)";
     public string Authentication { get; set; } = "Windows";
@@ -38,6 +39,8 @@ public sealed class SelectableObject(string name, string kind)
     public string Name { get; } = name;
     public string Kind { get; } = kind;
     public DBUtil.DefinitionObject? DefinitionObject { get; init; }
-    public string DisplayName => DefinitionObject?.DisplayName ?? Name;
+    public string? TableSchema { get; init; }
+    public string? Schema => DefinitionObject?.Schema ?? TableSchema;
+    public string DisplayName => string.IsNullOrEmpty(Schema) ? Name : Schema + "." + Name;
     public bool Selected { get; set; }
 }

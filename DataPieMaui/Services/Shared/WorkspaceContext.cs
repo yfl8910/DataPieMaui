@@ -49,14 +49,28 @@ public sealed class WorkspaceContext
     {
         await Database.ConnectAsync(Database.Connection!);
         Tables = Database.Schema!.Tables.Select(t => t.Name).ToArray();
-        var selected = Exports.Where(x => x.Selected).Select(x => (x.Name, x.Kind)).ToHashSet();
-        Exports.Clear();
-        Exports.AddRange(Tables.Select(n => new SelectableObject(n, "Table") { Selected = selected.Contains((n, "Table")) }));
-        Exports.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new SelectableObject(o.Name, o.Kind) { DefinitionObject = o, Selected = selected.Contains((o.Name, o.Kind)) }));
+        LoadExportObjects(preserveSelection: true);
         if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.ImportTable)) Form.ImportTable = "";
         if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.QueryTable)) Form.QueryTable = "";
         if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.DropTable)) Form.DropTable = "";
         Notify();
+    }
+
+    internal void LoadExportObjects(bool preserveSelection)
+    {
+        var selected = Exports.Where(x => preserveSelection && x.Selected)
+            .Select(x => (x.Kind, x.Schema, x.Name)).ToHashSet();
+        Exports.Clear();
+        Exports.AddRange(Database.Schema!.Tables.Select(table => new SelectableObject(table.Name, "Table")
+        {
+            TableSchema = table.TableSchemaName,
+            Selected = selected.Contains(("Table", table.TableSchemaName, table.Name))
+        }));
+        Exports.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new SelectableObject(o.Name, o.Kind)
+        {
+            DefinitionObject = o,
+            Selected = selected.Contains((o.Kind, o.Schema, o.Name))
+        }));
     }
 
     internal void Notify() => Changed?.Invoke();

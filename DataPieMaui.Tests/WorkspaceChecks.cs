@@ -507,7 +507,7 @@ internal static class WorkspaceChecks
             exportPage.ChangeTab("Table"); exportPage.SelectAll(false); workspace.Navigate("Query");
             return Task.CompletedTask;
         });
-        await test("Batch standard export writes selected tables and views without formatting", async () =>
+        await test("Batch export includes hidden selections in both Excel formats and CSV", async () =>
         {
             string output = Path.Combine(root, "batch-standard.xlsx");
             var selected = workspace.Context.Exports.Where(x => x.Kind == "Table" && x.Name == "Items" || x.Kind == "View" && x.Name == "ItemNames").ToArray();
@@ -516,6 +516,8 @@ internal static class WorkspaceChecks
             desktop.Save = () => Task.FromResult<string?>(output);
             try
             {
+                exportPage.ChangeTab("View");
+                workspace.Context.Form.ExportSearch = "no matching objects";
                 await exportPage.ExportBatchAsync("standard");
                 Check(File.Exists(output) && workspace.Context.State.Status.Contains(output), "Standard export did not complete");
                 using var zip = System.IO.Compression.ZipFile.OpenRead(output);
@@ -529,10 +531,60 @@ internal static class WorkspaceChecks
                     var xml = System.Xml.Linq.XDocument.Load(stream);
                     Check(xml.Descendants(ns + "row").Count() == 3 && !xml.Descendants(ns + "autoFilter").Any(), "Batch data or plain mode incorrect");
                 }
+
+                string miniOutput = Path.Combine(root, "batch-mini.xlsx");
+                desktop.Save = () => Task.FromResult<string?>(miniOutput);
+                await exportPage.ExportBatchAsync("mini");
+                Check(DataPieCore.ExcelTableSql.Sheets(miniOutput).OrderBy(n => n).SequenceEqual(new[] { "ItemNames", "Items" }),
+                    "MiniExcel export lost a selection outside the search results");
+
+                string csvFolder = Path.Combine(root, "batch-search-csv");
+                Directory.CreateDirectory(csvFolder);
+                desktop.Folder = csvFolder;
+                await exportPage.ExportBatchAsync("csv");
+                Check(Directory.GetFiles(csvFolder).Select(Path.GetFileName).OrderBy(n => n).SequenceEqual(new[] { "ItemNames.csv", "Items.csv" }),
+                    "CSV export lost a selection outside the search results");
             }
             finally
             {
+                workspace.Context.Form.ExportSearch = "";
+                exportPage.ChangeTab("Table");
                 desktop.Save = () => Task.FromResult<string?>(null);
+                desktop.Folder = null;
+                foreach (var item in workspace.Context.Exports) item.Selected = false;
+            }
+        });
+        await test("Batch export search preserves selections outside the matches", async () =>
+        {
+            var form = workspace.Context.Form;
+            var items = workspace.Context.Exports.Single(x => x.Name == "Items");
+            var names = workspace.Context.Exports.Single(x => x.Name == "ItemNames");
+            var many = workspace.Context.Exports.Single(x => x.Name == "ManyRows");
+            await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+            using var renderer = new CalculationSortInteractionChecks.EventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            try
+            {
+                await renderer.Dispatcher.InvokeAsync(async () =>
+                {
+                    var page = new ExportPage { Workspace = workspace };
+                    int id = await renderer.Mount(page, []);
+                    await renderer.Fire(id, "aria-label", "Search tables", "oninput", new ChangeEventArgs { Value = " iTeM " });
+                    Check(form.ExportSearch == " iTeM ", "Typing did not update the keyword");
+                    page.SelectAll(true);
+                    Check(items.Selected && !names.Selected, "Selecting table matches crossed categories");
+                    many.Selected = true;
+                    page.ChangeTab("View");
+                    Check(form.ExportSearch == " iTeM ", "Changing tabs cleared the keyword");
+                    page.SelectAll(true);
+                    Check(names.Selected, "The keyword was not applied in the views tab");
+                    page.SelectAll(false);
+                    Check(items.Selected && many.Selected && !names.Selected, "Clearing matches removed a hidden selection");
+                });
+            }
+            finally
+            {
+                form.ExportSearch = "";
+                exportPage.ChangeTab("Table");
                 foreach (var item in workspace.Context.Exports) item.Selected = false;
             }
         });
@@ -737,7 +789,7 @@ internal static class WorkspaceChecks
                 ("Connections", "Connect to SQL Server", "Windows 身份验证"), ("Query", "SQL editor", "SQL 编辑器"),
                 ("TableDesign", "Excel worksheet", "忽略空单元格"), ("TableDesign", "Table to delete", "要删除的表"),
                 ("DatabaseSchema", "Database objects", "按名称或架构搜索对象"), ("Import", "Source folder", "源文件夹"),
-                ("Export", "Excel (MiniExcel)", "已选中："), ("Procedures", "Run selected procedures", "运行选中的存储过程"),
+                ("Export", "Search views", "搜索视图"), ("Procedures", "Run selected procedures", "运行选中的存储过程"),
                 ("Migration", "Choose destination and convert", "进度显示在状态栏"),
                 ("Migration", "Choose destination and generate script", "转换以当前 SQLite .txt 文件内容为准"),
                 ("About", "Blazor Hybrid", "在同一个桌面工作台中")

@@ -89,7 +89,7 @@ public sealed class ExcelExporter : IDisposable
         int count = reader.FieldCount;
         if (count is < 1 or > 16384) throw new InvalidOperationException("Excel supports 1 to 16,384 columns.");
         if (options.Totals != null && options.Totals.Length != count) throw new ArgumentException("Totals must match the worksheet column count.");
-        sheets.Add(SafeSheetName(name));
+        sheets.Add(SafeSheetName(name, sheets));
         var names = Enumerable.Range(0, count).Select(reader.GetName).ToArray();
         var columnNames = Enumerable.Range(0, count).Select(Column).ToArray();
         var numberStyles = new Dictionary<int, (int Normal, int Total)>();
@@ -187,7 +187,7 @@ public sealed class ExcelExporter : IDisposable
         File.Move(temporary, path, true);
         disposed = true;
     }
-    private string SafeSheetName(string name)
+    internal static string SafeSheetName(string name, IEnumerable<string> existingNames)
     {
         name = new string((name ?? "").Select(c => ":\\/?*[]".Contains(c) || char.IsControl(c) ? '_' : c).ToArray()).Trim('\'');
         if (string.IsNullOrWhiteSpace(name)) name = "Sheet";
@@ -195,7 +195,7 @@ public sealed class ExcelExporter : IDisposable
         name = name.Trim('\'');
         string candidate = name;
         int suffix = 1;
-        while (candidate.Equals("History", StringComparison.OrdinalIgnoreCase) || sheets.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+        while (candidate.Equals("History", StringComparison.OrdinalIgnoreCase) || existingNames.Contains(candidate, StringComparer.OrdinalIgnoreCase))
         {
             string tail = " (" + (++suffix).ToString(Invariant) + ")";
             int length = Math.Min(name.Length, 31 - tail.Length);

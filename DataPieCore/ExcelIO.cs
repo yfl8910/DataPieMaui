@@ -61,8 +61,15 @@ namespace DataPieCore
 
         public static int ExportSheetsWithMiniExcel(IList<string> tableNames, string filePath, IDbAccess dbAccess, string databaseType)
         {
-            if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (tableNames is null || tableNames.Count == 0) throw new ArgumentException("tableNames required", nameof(tableNames));
+            return ExportSheetsWithMiniExcel(
+                tableNames.Select(name => (name, SqlQueryBuilder.BuildSelectAll(name, databaseType))).ToArray(), filePath, dbAccess);
+        }
+
+        public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess)
+        {
+            if (filePath is null) throw new ArgumentNullException(nameof(filePath));
+            if (sources is null || sources.Count == 0) throw new ArgumentException("A sheet source is required.", nameof(sources));
             if (dbAccess is null) throw new ArgumentNullException(nameof(dbAccess));
 
             var watch = Stopwatch.StartNew();
@@ -75,12 +82,11 @@ namespace DataPieCore
 
             try
             {
-                foreach (var table in tableNames)
+                foreach (var (name, query) in sources)
                 {
-                    string sql = SqlQueryBuilder.BuildSelectAll(table, databaseType);
-                    var reader = new DeferredDataReader(dbAccess.CreateNewAccess, sql);
+                    var reader = new DeferredDataReader(dbAccess.CreateNewAccess, query);
                     readers.Add(reader);
-                    sheets.Add(table, reader);
+                    sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), reader);
                 }
 
                 MiniExcel.SaveAs(filePath, sheets, printHeader: true, configuration: CreateExportConfiguration());

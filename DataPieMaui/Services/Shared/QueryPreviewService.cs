@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using DataPieCore;
+using DataPieMaui.ViewModels;
 using DBUtil;
 
 namespace DataPieMaui.Services.Shared;
@@ -27,7 +28,12 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         Required(name, "Select a table or view.");
         var item = Exports.FirstOrDefault(x => x.Name == name)
             ?? throw new InvalidOperationException("The table or view is not in the current database. Reconnect to refresh the schema.");
-        await LoadAsync(SqlQueryBuilder.BuildSelectAll(name, Type), item.Kind + " · " + name, watch);
+        await LoadAsync(TableSelection.SelectAll(item, Type), item.Kind + " · " + name, watch);
+    });
+    internal Task PreviewObjectAsync(SelectableObject item) => RunAsync("Query data", async watch =>
+    {
+        if (!Exports.Contains(item)) throw new InvalidOperationException("The table is no longer available. Refresh the schema.");
+        await LoadAsync(TableSelection.SelectAll(item, Type), item.Kind + " · " + item.DisplayName, watch);
     });
     // Called inside the shared operation gate; do not acquire the gate a second time.
     internal async Task LoadAsync(string sql, string source, Stopwatch watch, bool openResults = true, bool quick = false)

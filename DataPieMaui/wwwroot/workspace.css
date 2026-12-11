@@ -59,6 +59,11 @@ hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
 .result-summary p { margin-bottom: 0; }
 .section-heading { margin-bottom: 18px; }
 .section-heading .actions { margin: 0; }
+.export-search { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; }
+.export-search > label { flex: 1; min-width: 0; }
+.export-search > button { flex-shrink: 0; }
+.export-footer { justify-content: space-between; }
+.export-footer .actions { margin: 0; }
 .callout { padding: 14px 18px; background: #edf4f2; border: 1px solid #d5e6df; border-radius: 8px; color: #4b6f62; line-height: 1.6; margin-bottom: 20px; }
 .callout.danger { background: #fff0ef; color: #aa3838; }
 .object-list { max-height: 48vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
