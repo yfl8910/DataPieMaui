@@ -108,7 +108,7 @@ internal static class SearchConditionChecks
             preview.ClearSearch(); await preview.CopyAsync(true); Check(desktop.Text == snapshot.CopyText(snapshot.Sort(0, false)), "Clearing preview filters lost rows or sort order");
         });
     }
-    private sealed class PreviewHarness : TableEditor { public void Initialize() => base.OnInitialized(); }
+    private sealed class PreviewHarness : QueryResultsView { public void Initialize() => base.OnInitialized(); }
     private sealed class Desktop : IDesktopServices
     {
         public string? Text;

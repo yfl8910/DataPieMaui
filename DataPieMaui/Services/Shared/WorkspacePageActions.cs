@@ -12,7 +12,6 @@ public abstract class WorkspacePageActions(WorkspaceContext context)
     private protected WorkspaceState State => Context.State;
     private protected WorkspaceForm Form => Context.Form;
     private protected WorkspaceDialogs Dialogs => Context.Dialogs;
-    private protected QueryResultSession Results => Context.Results;
     private protected bool IsOperationRunning => Context.Operations.IsRunning;
     private protected string Type => Database.Connection?.DatabaseType ?? throw new InvalidOperationException("Connect to a database first.");
     private protected string Section { get => Context.Section; set => Context.Section = value; }

@@ -14,18 +14,7 @@ public static class QueryPreview
         cancellation.ThrowIfCancellationRequested();
         if (access.conn.State != ConnectionState.Open) access.conn.Open();
         using var command = access.conn.CreateCommand(); command.CommandText = sql; command.CommandTimeout = 1000;
-        using var registration = cancellation.Register(() =>
-        {
-            try
-            {
-                if (command.Connection is Microsoft.Data.Sqlite.SqliteConnection sqlite)
-                    SQLitePCL.raw.sqlite3_interrupt(sqlite.Handle);
-                else if (command.Connection is System.Data.SQLite.SQLiteConnection plainSqlite)
-                    plainSqlite.Cancel();
-                else command.Cancel();
-            }
-            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Query cancellation request failed: {0}", ex.Message); }
-        });
+        using var registration = DbCommandCancellation.Register(command, cancellation);
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -53,16 +42,7 @@ public static class QueryPreview
         using var command = access.conn.CreateCommand();
         command.CommandText = sql;
         command.CommandTimeout = commandTimeout;
-        using var registration = cancellation.Register(() =>
-        {
-            try
-            {
-                if (command.Connection is Microsoft.Data.Sqlite.SqliteConnection sqlite) SQLitePCL.raw.sqlite3_interrupt(sqlite.Handle);
-                else if (command.Connection is System.Data.SQLite.SQLiteConnection plain) plain.Cancel();
-                else command.Cancel();
-            }
-            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Preview cancellation failed: {0}", ex.Message); }
-        });
+        using var registration = DbCommandCancellation.Register(command, cancellation);
         cancellation.ThrowIfCancellationRequested();
         try
         {

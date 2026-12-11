@@ -330,6 +330,29 @@ internal static class WorkspaceChecks
             await isolated.Context.Operations.RunAsync("Write", _ => { write = true; return Task.CompletedTask; });
             Check(write && !isolated.IsOperationRunning && isolated.CanClose, "Read reservation was not released");
         });
+        await test("A superseded read failure leaves the foreground dialog and status intact", async () =>
+        {
+            var isolated = new WorkspaceController(new FakeDesktop(), Path.Combine(root, "parallel-reading.db"));
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var oldRead = isolated.Context.Operations.RunReadAsync("Background read", async _ =>
+            {
+                await finish.Task;
+                throw new InvalidOperationException("Background error");
+            });
+            var foreground = isolated.Context.Operations.RunReadAsync("Foreground read", async watch =>
+            {
+                watch.Start();
+                await isolated.Context.Dialogs.AlertAsync("Result", "Foreground result");
+            });
+            finish.SetResult();
+            await oldRead.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(isolated.Context.Dialogs.Current?.Title == "Result"
+                && isolated.Context.State.Status == "Foreground read…", "An older read interrupted the foreground operation");
+            isolated.Context.Dialogs.Complete(true);
+            await foreground.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(!isolated.IsOperationRunning && isolated.Context.State.Status == "Foreground read completed.",
+                "The foreground read did not publish its own completion");
+        });
         await test("Deferred editor counts complete independently and ignore obsolete filters", async () =>
         {
             using var editor = DataPieCore.TableEditorSession.Open(connection, "SQLITE", "main", "Items", deferCount: true);
@@ -549,29 +572,41 @@ internal static class WorkspaceChecks
             Check(ReferenceEquals(workspace.Context.Results.Current, previousResult), "Import edit replaced query preview");
             desktop.TableEditor!.Data.Dispose();
             Check(workspace.Context.Section == "Import" && workspace.Context.Form.Sql == sql, "Edit changed navigation or SQL editor");
+            var captureWorkbench = queryPage.LoadFullResultAsync();
+            workspace.Context.Dialogs.Complete(true);
+            await captureWorkbench.WaitAsync(TimeSpan.FromSeconds(10));
+            var workbenchArchive = workspace.Context.Results.Current!;
+            Check(workbenchArchive.HasArchive, "Workbench did not save its full result");
             workspace.Navigate("Export");
             var view = workspace.Context.Exports.Single(x => x.Name == "ItemNames"); view.Selected = true;
             await exportPage.PreviewObjectAsync(view.Name).WaitAsync(TimeSpan.FromSeconds(10));
-            Check(workspace.Context.Results.Current?.Source == "View · ItemNames" && workspace.Context.Results.Current.ColumnCount == 1 && workspace.Context.Results.Current.GetColumnName(0) == "Name", "Wrong view preview");
+            Check(workspace.Context.ObjectResults.Current?.Source == "View · ItemNames" && workspace.Context.ObjectResults.Current.ColumnCount == 1 && workspace.Context.ObjectResults.Current.GetColumnName(0) == "Name", "Wrong view preview");
             Check(view.Selected && workspace.Context.Form.Sql == sql && workspace.Context.Form.ImportTable == "Items" && workspace.Context.Section == "Export", "Preview changed user choices");
             view.Selected = false;
             await exportPage.PreviewObjectAsync("ManyRows").WaitAsync(TimeSpan.FromSeconds(10));
-            var limited = workspace.Context.Results.Current!;
+            var limited = workspace.Context.ObjectResults.Current!;
             Check(limited is { Truncated: true, RowCount: 100, HasArchive: false, LoadFullResult: not null },
                 "Object preview should defer capturing the complete result");
-            var load = queryPage.LoadFullResultAsync();
+            var load = limited.LoadFullResult!(limited);
             Check(workspace.Context.Dialogs.Current?.Sql == "SELECT * FROM `ManyRows`", "Full result did not use the active object's SQL");
             workspace.Context.Dialogs.Complete(true);
             await load.WaitAsync(TimeSpan.FromSeconds(10));
-            var complete = workspace.Context.Results.Current!;
+            var complete = workspace.Context.ObjectResults.Current!;
             Check(complete is { HasArchive: true, TotalRows: 1001, LoadFullResult: null }, "Complete object result was not captured");
             var match = complete.SearchFull(get => Convert.ToInt64(get("0")) == 1001);
             Check(match.RowCount == 1 && Convert.ToInt64(match.GetValue(0, 0)) == 1001, "Complete result search missed a row outside the preview");
             string fullCsv = Path.Combine(root, "full-object-preview.csv");
             complete.Export(fullCsv, csv: true);
             Check(File.ReadLines(fullCsv).Count() == 1002, "Complete result export lost rows");
+            Check(ReferenceEquals(workbenchArchive, workspace.Context.Results.Current), "Object preview replaced the workbench result");
+            workbenchArchive.Export(Path.Combine(root, "independent-workbench-preview.csv"), csv: true);
+            queryPage.ClearSql();
+            Check(workspace.Context.Results.Current == null && ReferenceEquals(complete, workspace.Context.ObjectResults.Current),
+                "Clearing the workbench affected the object result");
+            workspace.Context.Form.Sql = sql;
+            await queryPage.PreviewAsync();
             await limited.LoadFullResult(limited).WaitAsync(TimeSpan.FromSeconds(10));
-            Check(ReferenceEquals(complete, workspace.Context.Results.Current), "A stale preview replaced the current result");
+            Check(ReferenceEquals(complete, workspace.Context.ObjectResults.Current), "A stale preview replaced the current result");
             var pending = exportPage.PreviewObjectAsync("not in schema");
             Check(workspace.Context.Dialogs.Current?.Title == "Query data failed", "Unknown object was not rejected");
             workspace.Context.Dialogs.Complete(true); await pending;
@@ -1038,9 +1073,9 @@ internal static class WorkspaceChecks
             await page.SelectAsync(view);
             int before = desktop.ResultWindows;
             await page.QuerySelectedViewAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            Check(desktop.ResultWindows == before + 1 && workspace.Context.Results.Current is
+            Check(desktop.ResultWindows == before + 1 && workspace.Context.ObjectResults.Current is
                 { RowCount: 100, Truncated: true, HasArchive: false, LoadFullResult: not null }, "Schema view did not use the limited shared preview");
-            Check(workspace.Context.Results.Current!.Source.Contains(view.DisplayName), "Preview source lost view identity");
+            Check(workspace.Context.ObjectResults.Current!.Source.Contains(view.DisplayName), "Preview source lost view identity");
         });
         await test("Schema table details open the editor without a standalone Table Edit menu", async () =>
         {
@@ -1258,7 +1293,8 @@ internal static class WorkspaceChecks
             }
             workspace.Context.Form.SqlitePath = converted;
             await connectionsPage.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            Check(workspace.Context.Procedures.Count == 1 && workspace.Context.Results.Current == null, "Schema/results did not refresh on database switch");
+            Check(workspace.Context.Procedures.Count == 1 && workspace.Context.Results.Current == null
+                && workspace.Context.ObjectResults.Current == null, "Schema/results did not refresh on database switch");
             workspace.Context.Procedures[0].Selected = true;
             var procedureItem = workspace.Context.Procedures.Single();
             var definitionTask = workspace.Context.Definitions.ShowAsync(procedureItem);

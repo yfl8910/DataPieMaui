@@ -18,6 +18,7 @@ public sealed class WorkspaceContext
     public ObjectBrowserState ObjectBrowser { get; } = new();
     public WorkspaceDialogs Dialogs { get; } = new();
     public QueryResultSession Results { get; } = new();
+    public QueryResultSession ObjectResults { get; } = new();
     public WorkspaceOperationRunner Operations { get; }
     public QueryPreviewService Preview { get; }
     public DefinitionService Definitions { get; }
@@ -37,6 +38,7 @@ public sealed class WorkspaceContext
         Desktop = desktop;
         StorePath = storePath;
         Operations = new WorkspaceOperationRunner(State, Dialogs);
+        Operations.ReadCompleted += Notify;
         Preview = new QueryPreviewService(this);
         Definitions = new DefinitionService(this);
         TableActions = new TableActionService(this);
@@ -71,6 +73,12 @@ public sealed class WorkspaceContext
             DefinitionObject = o,
             Selected = selected.Contains((o.Kind, o.Schema, o.Name))
         }));
+    }
+
+    internal void ClearResults()
+    {
+        Results.Set(null);
+        ObjectResults.Set(null);
     }
 
     internal void Notify() => Changed?.Invoke();

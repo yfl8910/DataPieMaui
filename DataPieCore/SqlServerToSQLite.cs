@@ -62,11 +62,7 @@ namespace DataPieCore
                     {
                         CommandTimeout = commandTimeoutSeconds
                     };
-                    using var registration = cancellation.Register(() =>
-                    {
-                        try { query.Cancel(); }
-                        catch (Exception ex) { Trace.TraceWarning("Migration query cancellation failed: {0}", ex.Message); }
-                    });
+                    using var registration = DbCommandCancellation.Register(query, cancellation);
                     cancellation.ThrowIfCancellationRequested();
                     using var reader = query.ExecuteReader(CommandBehavior.SequentialAccess);
                     readTicks += Stopwatch.GetTimestamp() - tableStarted;

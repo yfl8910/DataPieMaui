@@ -281,15 +281,10 @@
                         objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-                catch (Exception ex) when (!disposed && version == selectionVersion)
-                {
+            }, reportFailure: ex =>
+            {
+                if (!disposed && version == selectionVersion && selected == item)
                     previewError = ex.Message;
-                    State.SetStatus("Object preview failed.", "对象预览失败。");
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Trace.TraceWarning("Superseded object preview failed: {0}", ex.Message);
-                }
             });
         }
         finally

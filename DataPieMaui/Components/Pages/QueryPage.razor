@@ -69,7 +69,7 @@
             }
         </div>
         <div class="workspace-session sql-inline-results" hidden="@(!IsActive || Workbench.Tab != "results" || ExpandDesigner || ExpandEditor)">
-            <TableEditor Preview="Results" Desktop="Desktop" ExportSnapshot="Context.Preview.ExportAsync" IsActive="@(IsActive && Workbench.Tab == "results")" />
+            <QueryResultsView Preview="Results" Desktop="Desktop" ExportSnapshot="(snapshot, csv) => Context.Preview.ExportAsync(Results, snapshot, csv)" IsActive="@(IsActive && Workbench.Tab == "results")" />
         </div>
         @if (Workbench.Tab == "messages")
         {
@@ -248,7 +248,7 @@
         Workbench.Error = null; Workbench.Tab = "results";
         try
         {
-            await Context.Preview.LoadAsync(sql, "SQL designer", watch, openResults: false, quick: true);
+            await Context.Preview.LoadAsync(Results, sql, "SQL designer", watch, openResults: false, quick: true);
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
         }
@@ -283,7 +283,7 @@
         Workbench.Error = null; Workbench.Message = ""; Workbench.Tab = "results";
         try
         {
-            await Context.Preview.LoadAsync(sql, "SQL query", watch, openResults: false, quick: true);
+            await Context.Preview.LoadAsync(Results, sql, "SQL query", watch, openResults: false, quick: true);
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Message = Context.QuerySummary;
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);

@@ -199,7 +199,7 @@ internal static class UnifiedAdvancedSearchChecks
             catch (OperationCanceledException) { }
         });
     }
-    private sealed class PreviewHarness : TableEditor { public void Initialize() => base.OnInitialized(); }
+    private sealed class PreviewHarness : QueryResultsView { public void Initialize() => base.OnInitialized(); }
     public sealed class EditorHarness : TableEditor
     {
         [Parameter] public Action<EditorHarness>? Capture { get; set; }

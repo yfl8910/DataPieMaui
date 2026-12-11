@@ -9,8 +9,9 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     private int readers;
     public bool IsReadRunning => Volatile.Read(ref readers) > 0;
     public bool IsRunning => operationGate.CurrentCount == 0 || IsReadRunning;
+    internal event Action? ReadCompleted;
 
-    public async Task RunReadAsync(string title, Func<Stopwatch, Task> action)
+    public async Task RunReadAsync(string title, Func<Stopwatch, Task> action, Action<Exception>? reportFailure = null)
     {
         if (!await operationGate.WaitAsync(0)) return;
         Interlocked.Increment(ref readers);
@@ -25,18 +26,25 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
                 State.SetStatus(title + (watch.IsRunning || watch.ElapsedTicks > 0 ? " completed." : " canceled."),
                     watch.IsRunning || watch.ElapsedTicks > 0 ? "操作已完成。" : "操作已取消。");
         }
-        catch (OperationCanceledException) { State.SetStatus(title + " canceled.", "操作已取消。"); }
+        catch (OperationCanceledException)
+        {
+            if (State.StatusVersion == initialVersion) State.SetStatus(title + " canceled.", "操作已取消。");
+        }
         catch (Exception ex)
         {
             Trace.TraceError("{0} failed: {1}", title, ex);
-            await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败");
+            reportFailure?.Invoke(ex);
+            if (State.StatusVersion == initialVersion)
+            {
+                if (reportFailure == null && Dialogs.Current == null) await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败");
+                else State.SetStatus(title + " failed: " + ex.Message, "读取失败：" + ex.Message);
+            }
         }
         finally
         {
             watch.Stop();
             Interlocked.Decrement(ref readers);
-            // Notify subscribers even when the status text has not changed.
-            State.SetStatus(State.Status, State.ChineseStatus);
+            ReadCompleted?.Invoke();
         }
     }
 

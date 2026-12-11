@@ -68,8 +68,6 @@ internal static class QueryResultsChecks
             var desktop = new Desktop();
             using var component = new Harness { Preview = session, Desktop = desktop };
             component.Initialize();
-            component.BeginAdd(); component.BeginEdit(); component.RequestDelete();
-            await component.SaveAsync(); await component.DeleteAsync();
             await component.CopyAsync(false);
             Check(desktop.Calls == 0, "No-selection copy reached clipboard");
             await component.CopyAsync(true);
@@ -86,7 +84,7 @@ internal static class QueryResultsChecks
             var session = new QueryResultSession();
             await renderer.Dispatcher.InvokeAsync(async () =>
             {
-                var root = await renderer.RenderComponentAsync<TableEditor>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Preview"] = session, ["Desktop"] = new Desktop() }));
+                var root = await renderer.RenderComponentAsync<QueryResultsView>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Preview"] = session, ["Desktop"] = new Desktop() }));
                 Check(root.ToHtmlString().Contains("Run a query"), "Missing empty state");
                 using var data = new DataTable(); data.Columns.Add("Name", typeof(string)); data.Rows.Add("<script>unsafe</script>");
                 using var reader = data.CreateDataReader();
@@ -110,7 +108,7 @@ internal static class QueryResultsChecks
         });
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
-    private sealed class Harness : TableEditor
+    private sealed class Harness : QueryResultsView
     {
         public void Initialize() => base.OnInitialized();
     }

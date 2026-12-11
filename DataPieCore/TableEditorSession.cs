@@ -437,16 +437,7 @@ public sealed class TableEditorSession : IDisposable
                 command.CommandText = $"SELECT {(databaseType == "SQLSERVER" ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}"
                     + (predicate.Length == 0 ? "" : " WHERE " + predicate);
                 SearchConditions.Bind(command, parameters);
-                using var registration = cancellation.Token.Register(() =>
-                {
-                    try
-                    {
-                        if (command.Connection is Microsoft.Data.Sqlite.SqliteConnection sqlite) SQLitePCL.raw.sqlite3_interrupt(sqlite.Handle);
-                        else if (command.Connection is System.Data.SQLite.SQLiteConnection plain) plain.Cancel();
-                        else command.Cancel();
-                    }
-                    catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Count cancellation failed: {0}", ex.Message); }
-                });
+                using var registration = DbCommandCancellation.Register(command, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 total = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
             }

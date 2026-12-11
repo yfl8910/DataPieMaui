@@ -62,7 +62,7 @@ public sealed class MainPage : ContentPage
     {
         Workspace.Context.Dialogs.Complete(false);
         Workspace.Tabs.Release();
-        Workspace.Context.Results.Set(null);
+        Workspace.Context.ClearResults();
     }
     public void Release() { Close(); webView?.Handler?.DisconnectHandler(); }
 }

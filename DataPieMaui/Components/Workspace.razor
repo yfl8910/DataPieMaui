@@ -85,7 +85,7 @@
                         <ChildContent>
                             @if (tab.Preview is { } preview)
                             {
-                                <TableEditor Preview="preview" Desktop="Controller.Context.Desktop" ExportSnapshot="Controller.Context.Preview.ExportAsync" IsActive="@(Tabs.Active == tab)" />
+                                <QueryResultsView Preview="preview" Desktop="Controller.Context.Desktop" ExportSnapshot="(snapshot, csv) => Controller.Context.Preview.ExportAsync(preview, snapshot, csv)" IsActive="@(Tabs.Active == tab)" />
                             }
                             else if (tab.Editor is { } editor)
                             {
@@ -139,7 +139,8 @@
 
     private async Task CloseTabAsync(WorkspaceTab tab)
     {
-        if (tab.IsBusy || (tab.HasDraft && Controller.IsOperationRunning))
+        bool objectPreview = ReferenceEquals(tab.Preview, Controller.Context.ObjectResults);
+        if (tab.IsBusy || (tab.HasDraft && Controller.IsOperationRunning) || (objectPreview && Controller.Context.State.Busy))
         {
             Controller.Context.State.SetStatus("Wait for the operation to finish before closing this page.", "请等待操作完成后再关闭此页面。");
             return;
@@ -149,6 +150,8 @@
             "Unsaved changes", "Discard the draft and close the table editor?", "Discard",
             "未保存的更改", "放弃草稿并关闭表编辑器吗？", "放弃");
         Tabs.Close(tab, discard);
+        if (objectPreview)
+            Controller.Context.ObjectResults.Set(null);
     }
     private void ChangeLanguage(ChangeEventArgs args)
     {

@@ -109,7 +109,7 @@ public sealed class TableActionService(WorkspaceContext context)
             access.TruncateTable(TableSelection.Key(table, Type));
         });
         ForgetBatches(TableSelection.Key(table, Type));
-        context.Results.Set(null);
+        context.ClearResults();
         context.QuerySummary = "Run a new preview after clearing the table.";
     });
 
@@ -129,7 +129,7 @@ public sealed class TableActionService(WorkspaceContext context)
         context.Form.DropTable = "";
         if (context.Form.ImportTable == key) context.Form.ImportTable = "";
         if (context.Form.QueryTable == key) context.Form.QueryTable = "";
-        context.Results.Set(null);
+        context.ClearResults();
         context.QuerySummary = "Run a new preview after deleting the table.";
         // Remove stale metadata even if reloading the database schema fails.
         context.Database.Schema!.Tables.Remove(table);
