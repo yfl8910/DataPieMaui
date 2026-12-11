@@ -9,6 +9,7 @@ public sealed class QueryResultSnapshot : IDisposable
     private readonly IReadOnlyList<AnalysisNumberFormat>? formats;
     private readonly QueryResultArchive? archive;
     private Action? cancelCapture;
+    internal Func<QueryResultSnapshot, Task>? LoadFullResult { get; }
     public int RowCount => data.RowCount;
     public int ColumnCount => data.ColumnCount;
     public bool Truncated => data.Truncated;
@@ -36,12 +37,13 @@ public sealed class QueryResultSnapshot : IDisposable
     };
 
     // The immutable result is shared, without copying rows or binary buffers.
-    public QueryResultSnapshot(QueryPreviewResult data, string connection, string source = "SQL query", IReadOnlyList<AnalysisNumberFormat>? formats = null, QueryResultArchive? archive = null, Action? cancelCapture = null)
+    public QueryResultSnapshot(QueryPreviewResult data, string connection, string source = "SQL query", IReadOnlyList<AnalysisNumberFormat>? formats = null, QueryResultArchive? archive = null, Action? cancelCapture = null, Func<QueryResultSnapshot, Task>? loadFullResult = null)
     {
         this.data = data;
         this.formats = formats;
         this.archive = archive;
         this.cancelCapture = cancelCapture;
+        LoadFullResult = loadFullResult;
         Connection = connection;
         Source = source;
     }

@@ -520,7 +520,19 @@ internal static class WorkspaceChecks
             Check(view.Selected && workspace.Context.Form.Sql == sql && workspace.Context.Form.ImportTable == "Items" && workspace.Context.Section == "Export", "Preview changed user choices");
             view.Selected = false;
             await exportPage.PreviewObjectAsync("ManyRows").WaitAsync(TimeSpan.FromSeconds(10));
-            Check(workspace.Context.Results.Current is { Truncated: true } limited && limited.RowCount == 100, "Object preview ignored row limit");
+            var limited = workspace.Context.Results.Current!;
+            Check(limited is { Truncated: true, RowCount: 100, HasArchive: false, LoadFullResult: not null },
+                "Object preview should defer capturing the complete result");
+            await limited.LoadFullResult!(limited).WaitAsync(TimeSpan.FromSeconds(10));
+            var complete = workspace.Context.Results.Current!;
+            Check(complete is { HasArchive: true, TotalRows: 1001, LoadFullResult: null }, "Complete object result was not captured");
+            var match = complete.SearchFull(get => Convert.ToInt64(get("0")) == 1001);
+            Check(match.RowCount == 1 && Convert.ToInt64(match.GetValue(0, 0)) == 1001, "Complete result search missed a row outside the preview");
+            string fullCsv = Path.Combine(root, "full-object-preview.csv");
+            complete.Export(fullCsv, csv: true);
+            Check(File.ReadLines(fullCsv).Count() == 1002, "Complete result export lost rows");
+            await limited.LoadFullResult(limited).WaitAsync(TimeSpan.FromSeconds(10));
+            Check(ReferenceEquals(complete, workspace.Context.Results.Current), "A stale preview replaced the current result");
             var pending = exportPage.PreviewObjectAsync("not in schema");
             Check(workspace.Context.Dialogs.Current?.Title == "Query data failed", "Unknown object was not rejected");
             workspace.Context.Dialogs.Complete(true); await pending;
@@ -987,7 +999,8 @@ internal static class WorkspaceChecks
             await page.SelectAsync(view);
             int before = desktop.ResultWindows;
             await page.QuerySelectedViewAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            Check(desktop.ResultWindows == before + 1 && workspace.Context.Results.Current is { RowCount: 100, Truncated: true }, "Schema view did not use the limited shared preview");
+            Check(desktop.ResultWindows == before + 1 && workspace.Context.Results.Current is
+                { RowCount: 100, Truncated: true, HasArchive: false, LoadFullResult: not null }, "Schema view did not use the limited shared preview");
             Check(workspace.Context.Results.Current!.Source.Contains(view.DisplayName), "Preview source lost view identity");
         });
         await test("Schema table details open the editor without a standalone Table Edit menu", async () =>

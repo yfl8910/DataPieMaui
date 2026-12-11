@@ -7,6 +7,7 @@ namespace DataPieMaui.Services.Shared;
 
 public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePageActions(context)
 {
+    private const int PreviewLimit = 100;
     private CancellationTokenSource? activeCapture;
     public bool IsRunning => activeCapture != null;
     public bool CanCancel => activeCapture is { IsCancellationRequested: false };
@@ -19,24 +20,38 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     {
         if (target.Kind != "View" || !Database.Schema!.DefinitionObjects.Any(o => o.Kind == target.Kind && o.Schema == target.Schema && o.Name == target.Name))
             throw new InvalidOperationException("The view is no longer available. Refresh the schema.");
-        string name = Type == "SQLSERVER" ? SqlQueryBuilder.QuoteIdentifier(target.Schema, Type) + "." + SqlQueryBuilder.QuoteIdentifier(target.Name, Type)
-            : SqlQueryBuilder.QuoteIdentifier(target.Name, Type);
-        await LoadAsync("SELECT * FROM " + name, "View · " + target.DisplayName, watch);
+        await PreviewObjectAsync(target.Name, target.Schema, "View · " + target.DisplayName, watch);
     });
     public Task PreviewObjectAsync(string name) => RunAsync("Query data", async watch =>
     {
         Required(name, "Select a table or view.");
         var item = Exports.FirstOrDefault(x => x.Name == name)
             ?? throw new InvalidOperationException("The table or view is not in the current database. Reconnect to refresh the schema.");
-        await LoadAsync(TableSelection.SelectAll(item, Type), item.Kind + " · " + name, watch);
+        await PreviewObjectAsync(item.Name, item.Schema, item.Kind + " · " + name, watch);
     });
     internal Task PreviewObjectAsync(SelectableObject item) => RunAsync("Query data", async watch =>
     {
         if (!Exports.Contains(item)) throw new InvalidOperationException("The table is no longer available. Refresh the schema.");
-        await LoadAsync(TableSelection.SelectAll(item, Type), item.Kind + " · " + item.DisplayName, watch);
+        await PreviewObjectAsync(item.Name, item.Schema, item.Kind + " · " + item.DisplayName, watch);
     });
+
+    private Task PreviewObjectAsync(string name, string? schema, string source, Stopwatch watch)
+    {
+        var connection = Database.Connection!;
+        string sql = TableSelection.SelectAll(name, schema, connection.DatabaseType);
+        string previewSql = TableSelection.SelectAll(name, schema, connection.DatabaseType, PreviewLimit + 1);
+        return LoadAsync(previewSql, source, watch, quick: true, loadFullResult: snapshot =>
+            RunAsync("Load full result", fullWatch =>
+            {
+                if (!ReferenceEquals(snapshot, Results.Current) || !ReferenceEquals(connection, Database.Connection))
+                    return Task.CompletedTask;
+                return LoadAsync(sql, source, fullWatch, openResults: false, loadFullResult: snapshot.LoadFullResult);
+            }));
+    }
+
     // Called inside the shared operation gate; do not acquire the gate a second time.
-    internal async Task LoadAsync(string sql, string source, Stopwatch watch, bool openResults = true, bool quick = false)
+    internal async Task LoadAsync(string sql, string source, Stopwatch watch, bool openResults = true, bool quick = false,
+        Func<QueryResultSnapshot, Task>? loadFullResult = null)
     {
         if (activeCapture != null) return;
         watch.Start();
@@ -51,15 +66,15 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
                 var data = await Task.Run(() =>
                 {
                     using var access = DBUtil.DbAccessFactory.Create(info.ConnectionString, info.DatabaseType);
-                    return QueryPreview.Load(access, sql, 100, cancellation.Token);
+                    return QueryPreview.Load(access, sql, PreviewLimit, cancellation.Token);
                 });
-                Results.Set(new QueryResultSnapshot(data, State.Connection, source));
+                Results.Set(new QueryResultSnapshot(data, State.Connection, source, loadFullResult: data.Truncated ? loadFullResult : null));
                 watch.Stop();
                 QuerySummary = data.Truncated ? "Showing the first 100 rows. Full result has not been loaded." : $"{data.RowCount:N0} rows";
                 State.SetStatus(QuerySummary, data.Truncated ? "已显示前 100 行，完整结果尚未读取。" : $"{data.RowCount:N0} 行");
                 if (openResults) await Desktop.ShowTablePreviewAsync(Results);
             }
-            else await CaptureAsync(sql, source, watch, cancellation, openResults);
+            else await CaptureAsync(sql, source, watch, cancellation, openResults, loadFullResult);
         }
         finally
         {
@@ -68,7 +83,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         }
     }
 
-    private async Task CaptureAsync(string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults)
+    private async Task CaptureAsync(string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults,
+        Func<QueryResultSnapshot, Task>? loadFullResult)
     {
         string connection = State.Connection;
         var firstPage = new TaskCompletionSource<QueryPreviewResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -76,7 +92,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         {
             try
             {
-                return Database.CaptureQuery(sql, 100, data => firstPage.TrySetResult(data), cancellation.Token);
+                return Database.CaptureQuery(sql, PreviewLimit, data => firstPage.TrySetResult(data), cancellation.Token);
             }
             finally { firstPage.TrySetResult(null); }
         });
@@ -113,7 +129,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         {
             if (preview != null && ReferenceEquals(Results.Current, pending))
             {
-                Results.Set(new QueryResultSnapshot(preview, connection, source));
+                Results.Set(new QueryResultSnapshot(preview, connection, source, loadFullResult: loadFullResult));
                 QuerySummary = $"{source} · Showing the first 100 rows · Full result unavailable";
             }
             throw;

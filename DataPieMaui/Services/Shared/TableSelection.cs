@@ -16,7 +16,15 @@ internal static class TableSelection
     public static string SelectAll(TableStruct table, string type)
         => "SELECT * FROM " + (type == "SQLSERVER" ? Key(table, type) : SqlQueryBuilder.QuoteIdentifier(table.Name, type));
     public static string SelectAll(SelectableObject item, string type)
-        => type == "SQLSERVER" && !string.IsNullOrEmpty(item.Schema)
-            ? "SELECT * FROM " + SqlQueryBuilder.QuoteIdentifier(item.Schema, type) + "." + SqlQueryBuilder.QuoteIdentifier(item.Name, type)
-            : SqlQueryBuilder.BuildSelectAll(item.Name, type);
+        => SelectAll(item.Name, item.Schema, type);
+
+    internal static string SelectAll(string name, string? schema, string type, int? limit = null)
+    {
+        bool sqlServer = type == "SQLSERVER";
+        string target = SqlQueryBuilder.QuoteIdentifier(name, type);
+        if (sqlServer && !string.IsNullOrEmpty(schema))
+            target = SqlQueryBuilder.QuoteIdentifier(schema, type) + "." + target;
+        if (limit == null) return "SELECT * FROM " + target;
+        return sqlServer ? $"SELECT TOP ({limit.Value}) * FROM {target}" : $"SELECT * FROM {target} LIMIT {limit.Value}";
+    }
 }

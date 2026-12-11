@@ -31,6 +31,11 @@
                 <span role="status">@L("Saving…", "保存中…")</span>
                 <button type="button" @onclick="previewSnapshot.CancelCapture">@L("Cancel", "取消")</button>
             }
+            else if (previewSnapshot.LoadFullResult is { } loadFullResult)
+            {
+                var snapshot = previewSnapshot;
+                <button type="button" @onclick="() => loadFullResult(snapshot)">@L("Load full result", "加载完整结果")</button>
+            }
             else if (!previewSnapshot.HasFullResult) { <span role="status">@L("Run again to search", "重新查询后可搜索")</span> }
             @if (!string.IsNullOrEmpty(dialogError)) { <span class="preview-error" role="alert" title="@dialogError">@dialogError</span> }
         </div>
