@@ -181,10 +181,16 @@ namespace DBUtil
             using var bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.Default, bulkTransaction)
             {
                 DestinationTableName = destination,
-                BulkCopyTimeout = 600
+                BulkCopyTimeout = 600,
+                EnableStreaming = true
             };
             AddColumnMappings(bulkCopy, reader, destinationColumns);
-            bulkCopy.WriteToServer(new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns));
+            // Keep the provider reader visible to SqlBulkCopy when no value transformations are needed.
+            if (reader is System.Data.Common.DbDataReader providerReader
+                && lengthLimits.Count == 0 && blankAsNullColumns.Count == 0)
+                bulkCopy.WriteToServer(providerReader);
+            else
+                bulkCopy.WriteToServer(new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns));
             bulkTransaction.Commit();
             return true;
         }

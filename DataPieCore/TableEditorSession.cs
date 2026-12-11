@@ -230,12 +230,23 @@ public sealed class TableEditorSession : IDisposable
                 var parameters = boundaries.Select((value, i) => new SearchParameter("@pageBoundary" + i, value)).ToArray();
                 SearchConditions.Bind(command, parameters);
                 string comparison = previous ? " < " : " > ";
-                // Lexicographic comparison must use exactly the same key order as ORDER BY.
-                var branches = seekKeys.Select((key, i) => "(" + string.Join(" AND ",
-                    seekKeys.Take(i).Select((earlier, j) => Quote(earlier) + " = " + parameters[j].Name)
-                        .Append(Quote(key) + comparison + parameters[i].Name)) + ")");
+                string boundary;
+                if (sqlite && seekKeys.Length > 1)
+                {
+                    // SQLite can seek into a composite index using a row-value comparison.
+                    boundary = "(" + string.Join(",", seekKeys.Select(Quote)) + ")" + comparison
+                        + "(" + string.Join(",", parameters.Select(p => p.Name)) + ")";
+                }
+                else
+                {
+                    // Lexicographic comparison in the same order as ORDER BY.
+                    var branches = seekKeys.Select((key, i) => "(" + string.Join(" AND ",
+                        seekKeys.Take(i).Select((earlier, j) => Quote(earlier) + " = " + parameters[j].Name)
+                            .Append(Quote(key) + comparison + parameters[i].Name)) + ")");
+                    boundary = string.Join(" OR ", branches);
+                }
                 filter = (predicate.Sql.Length == 0 ? " WHERE " : " WHERE (" + predicate.Sql + ") AND ")
-                    + "(" + string.Join(" OR ", branches) + ")";
+                    + "(" + boundary + ")";
                 order = string.Join(",", seekKeys.Select(key => Quote(key) + (previous ? " DESC" : " ASC")));
                 backwards = previous;
                 offset = 0;

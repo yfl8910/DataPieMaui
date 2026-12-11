@@ -98,7 +98,15 @@ public sealed class TableAnalysis
     public static AnalysisQuery BuildQuery(TableStruct table, string provider, AnalysisRequest request, bool validateOnly = false)
         => BuildQuery(table, provider, request, validateOnly, preview: false);
 
-    private static AnalysisQuery BuildQuery(TableStruct table, string provider, AnalysisRequest request, bool validateOnly, bool preview)
+    internal static (AnalysisQuery Query, string[] TotalColumns) BuildSqlServerGroupedPreview(TableStruct table, AnalysisRequest request)
+    {
+        var totalColumns = new List<string>();
+        var query = BuildQuery(table, "SQLSERVER", request, validateOnly: false, preview: true, totalColumns: totalColumns);
+        return (query, totalColumns.ToArray());
+    }
+
+    private static AnalysisQuery BuildQuery(TableStruct table, string provider, AnalysisRequest request, bool validateOnly, bool preview,
+        List<string> totalColumns = null)
     {
         if (provider is not ("SQLSERVER" or "SQLITE")) throw new ArgumentException("Unsupported database type.");
         foreach (var format in ResultFormats(request).Where(f => f != null)) format.Validate();
@@ -128,12 +136,18 @@ public sealed class TableAnalysis
         var references = new Dictionary<string, string>(StringComparer.Ordinal);
         var sortExpressions = new Dictionary<string, string>(StringComparer.Ordinal);
         var aliases = request.Groups.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string Alias(string name)
+        var totalAliases = totalColumns == null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static string UniqueAlias(HashSet<string> used, string name)
         {
             string stem = name.Length > 110 ? name[..110] : name;
             string result = stem;
-            for (int i = 2; !aliases.Add(result); i++) result = stem + " " + i;
-            return Q(result);
+            for (int i = 2; !used.Add(result); i++) result = stem + " " + i;
+            return result;
+        }
+        string Alias(string name)
+        {
+            if (totalColumns != null) totalColumns.Add(UniqueAlias(totalAliases, name));
+            return Q(UniqueAlias(aliases, name));
         }
         foreach (var calculation in request.Calculations)
         {
@@ -221,9 +235,22 @@ public sealed class TableAnalysis
             var invalid = request.Calculations.Select(c => c.Column).Distinct().Select(n => "typeof(" + Q(n) + ") NOT IN ('null','integer','real')");
             validation = "SELECT 1 FROM " + tableName + filter + (filter.Length == 0 ? " WHERE (" : " AND (") + string.Join(" OR ", invalid) + ") LIMIT 1";
         }
+        bool includeTotals = totalColumns != null && provider == "SQLSERVER";
+        bool includeSqliteCount = totalColumns != null && provider == "SQLITE";
+        const string totalFlag = "s.[__datapie_total]";
+        if (includeTotals)
+        {
+            select.Insert(0, "GROUPING(" + groups[0] + ") AS [__datapie_total]");
+        }
+        if (includeSqliteCount)
+        {
+            select.Add("SUM(COUNT(*)) OVER () AS " + Q("__overall_count"));
+            output.Add("s." + Q("__overall_count"));
+        }
         string sql = "SELECT " + string.Join(", ", select) + " FROM " + tableName + filter;
-        if (groups.Length > 0) sql += " GROUP BY " + string.Join(", ", groups);
-        sql = (preview && provider == "SQLSERVER" ? $"SELECT TOP ({PreviewLimit + 1}) " : "SELECT ")
+        if (includeTotals) sql += " GROUP BY GROUPING SETS ((" + string.Join(", ", groups) + "), ())";
+        else if (groups.Length > 0) sql += " GROUP BY " + string.Join(", ", groups);
+        sql = (preview && provider == "SQLSERVER" ? $"SELECT TOP ({PreviewLimit + (includeTotals ? 2 : 1)}) " : "SELECT ")
             + string.Join(", ", output) + " FROM (" + sql + ") s";
         if (!string.IsNullOrEmpty(request.SortBy) && !sortExpressions.ContainsKey(request.SortBy)) throw new ArgumentException("Select an available default sort calculation, or choose No default sort.");
         if (groups.Length > 0)
@@ -234,7 +261,7 @@ public sealed class TableAnalysis
                 string expression = sortExpressions[request.SortBy];
                 order = $"CASE WHEN {expression} IS NULL THEN 1 ELSE 0 END, {expression}" + (request.SortDescending ? " DESC, " : " ASC, ") + order;
             }
-            sql += " ORDER BY " + order;
+            sql += " ORDER BY " + (includeTotals ? totalFlag + " DESC, " : "") + order;
         }
         if (preview && provider == "SQLITE") sql += $" LIMIT {PreviewLimit + 1}";
         return new(sql, searchValue, validation, searchParameters);
@@ -269,6 +296,29 @@ public sealed class TableAnalysis
     {
         if (request.Filters != null) request = request with { ParameterValues = AnalysisFilters.Resolve(request.Filters, request.ParameterValues) };
         if (request.Groups.Count == 0) return new(Analyze(request), null);
+        if (provider == "SQLSERVER" && request.Groups.Count <= 32)
+        {
+            // GROUPING distinguishes the grand total from real groups with NULL keys.
+            var (combined, totalColumns) = BuildSqlServerGroupedPreview(table, request);
+            using var combinedAccess = DbAccessFactory.Create(connectionString, provider);
+            combinedAccess.conn.Open();
+            var result = ReadPreview(combinedAccess.conn, combined, limit: PreviewLimit + 1);
+            return new(result.WithoutFirstRow(),
+                result.Slice(0, 1, request.Groups.Count, totalColumns, truncated: false));
+        }
+        if (provider == "SQLITE" && request.IncludeCount && request.Calculations.Count == 0)
+        {
+            var totalColumns = new List<string>();
+            var combined = BuildQuery(table, provider, request, validateOnly: false, preview: true, totalColumns: totalColumns);
+            using var combinedAccess = DbAccessFactory.Create(connectionString, provider);
+            combinedAccess.conn.Open();
+            var result = ReadPreview(combinedAccess.conn, combined);
+            // The window runs before the preview limit. An empty grouped result still has a zero grand total.
+            long total = result.RowCount == 0 ? 0 : Convert.ToInt64(result.GetValue(0, result.ColumnCount - 1), CultureInfo.InvariantCulture);
+            var groupColumns = Enumerable.Range(0, result.ColumnCount - 1).Select(result.GetColumnName).ToArray();
+            var groups = result.Slice(0, result.RowCount, 0, groupColumns, result.Truncated);
+            return new(groups, QueryPreviewResult.FromRows(totalColumns.ToArray(), new[] { typeof(long) }, new[] { new object[] { total } }, false));
+        }
         var grouped = BuildQuery(table, provider, request, validateOnly: false, preview: true);
         var overall = BuildQuery(table, provider, request with { Groups = Array.Empty<string>() });
         using var access = DbAccessFactory.Create(connectionString, provider); access.conn.Open();
@@ -285,11 +335,12 @@ public sealed class TableAnalysis
     }
     private const int PreviewLimit = 1000;
 
-    private static QueryPreviewResult ReadPreview(IDbConnection connection, AnalysisQuery query, IDbTransaction transaction = null)
+    private static QueryPreviewResult ReadPreview(IDbConnection connection, AnalysisQuery query, IDbTransaction transaction = null,
+        int limit = PreviewLimit)
     {
         using var command = Command(connection, query.Sql, query.SearchValue, query.Parameters, transaction);
         using var reader = command.ExecuteReader();
-        var result = QueryPreviewResult.Read(reader, PreviewLimit);
+        var result = QueryPreviewResult.Read(reader, limit);
         if (result.Truncated) command.Cancel();
         return result;
     }

@@ -50,6 +50,13 @@ public sealed class QueryPreviewResult
     internal static QueryPreviewResult FromRows(string[] columns, Type[] types, IEnumerable<object[]> rows, bool truncated)
         => new(columns, types, rows.ToArray(), truncated);
 
+    internal QueryPreviewResult Slice(int startRow, int rowCount, int startColumn, string[] names, bool truncated)
+        => new(names, types.AsSpan(startColumn, names.Length).ToArray(),
+            rows.Skip(startRow).Take(rowCount).Select(row => row.AsSpan(startColumn, names.Length).ToArray()).ToArray(), truncated);
+
+    internal QueryPreviewResult WithoutFirstRow()
+        => new(columns, types, rows[1..], Truncated);
+
     // Borrows the reader; the caller disposes it. Reads one extra row to detect truncation.
     public static QueryPreviewResult Read(IDataReader reader, int limit)
     {

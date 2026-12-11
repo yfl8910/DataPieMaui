@@ -162,11 +162,18 @@ public sealed class QueryResultArchive : IDisposable
         using var reader = new BinaryReader(input, Encoding.UTF8, true);
         var rows = new List<object[]>(limit); bool truncated = false;
         bool[] selected = null;
+        int matchFieldCount = columns.Length;
+        bool rereadPrefix = false;
         if (matcher != null && matchColumns != null)
         {
             selected = new bool[columns.Length];
             foreach (int column in matchColumns) selected[column] = true;
             if (Array.TrueForAll(selected, value => value)) selected = null;
+            else
+            {
+                matchFieldCount = Array.LastIndexOf(selected, true) + 1;
+                rereadPrefix = Array.IndexOf(selected, false) < matchFieldCount;
+            }
         }
         var row = new object[columns.Length];
         object GetValue(string name)
@@ -180,21 +187,32 @@ public sealed class QueryResultArchive : IDisposable
         {
             cancellation.ThrowIfCancellationRequested();
             if (disposed) throw new OperationCanceledException("The query result was replaced.");
-            long start = selected == null ? 0 : input.Position;
-            for (int i = 0; i < row.Length; i++)
+            long start = rereadPrefix ? input.Position : 0;
+            for (int i = 0; i < matchFieldCount; i++)
             {
                 if (selected == null || selected[i]) row[i] = Read(reader);
                 else Skip(reader);
             }
-            if (matcher != null && !matcher(getValue)) continue;
+            if (matcher != null && !matcher(getValue))
+            {
+                for (int i = matchFieldCount; i < row.Length; i++) Skip(reader);
+                continue;
+            }
             if (rows.Count == limit) { truncated = true; break; }
             if (selected != null)
             {
-                input.Position = start;
-                for (int i = 0; i < row.Length; i++)
+                // Read the tail directly and revisit only skipped fields before the last match column.
+                for (int i = matchFieldCount; i < row.Length; i++) row[i] = Read(reader);
+                if (rereadPrefix)
                 {
-                    if (selected[i]) Skip(reader);
-                    else row[i] = Read(reader);
+                    long end = input.Position;
+                    input.Position = start;
+                    for (int i = 0; i < matchFieldCount; i++)
+                    {
+                        if (selected[i]) Skip(reader);
+                        else row[i] = Read(reader);
+                    }
+                    input.Position = end;
                 }
             }
             rows.Add(row);

@@ -22,8 +22,9 @@ namespace DBUtil
             var mappedNames = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < reader.FieldCount; i++)
             {
-                if (blankAsNullColumns != null && blankAsNullColumns.Contains(reader.GetName(i))) blankAsNull.Add(i);
-                if (mappedNames.Add(reader.GetName(i)) && lengthLimits.TryGetValue(reader.GetName(i), out int length) && length >= 0)
+                string name = reader.GetName(i);
+                if (blankAsNullColumns != null && blankAsNullColumns.Contains(name)) blankAsNull.Add(i);
+                if (mappedNames.Add(name) && lengthLimits.TryGetValue(name, out int length) && length >= 0)
                     limits.Add((i, length));
             }
         }

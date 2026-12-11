@@ -26,6 +26,25 @@ internal static class DataAnalysisChecks
             + "INSERT INTO Sales VALUES('North','A',10.25,2,'literal %_''[',1),('North','A',20.75,4,'regular',0),('South','B',NULL,NULL,'regular',0),('North','B',5,1,'regular',1);"
             + "CREATE TABLE ManyGroups(Label TEXT, Value INTEGER); WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1505) INSERT INTO ManyGroups SELECT 'group '||x,x FROM n;");
         var source = TableAnalysis.Open(cs, "SQLITE", "main", "Sales");
+        await test("Grouped analysis computes totals before trimming preview rows", () =>
+        {
+            var many = TableAnalysis.Open(cs, "SQLITE", "main", "ManyGroups");
+            var request = new AnalysisRequest(new[] { "Label" }, Array.Empty<AnalysisCalculation>(), SortBy: "count");
+            var preview = many.AnalyzeWithTotals(request);
+            Check(preview.Groups is { RowCount: 1000, ColumnCount: 2, Truncated: true }
+                && Convert.ToInt64(preview.Totals.GetValue(0, 0)) == 1505, "SQLite count lost groups beyond the preview");
+            var empty = many.AnalyzeWithTotals(request with { SearchText = "absent" });
+            Check(empty.Groups.RowCount == 0 && Convert.ToInt64(empty.Totals.GetValue(0, 0)) == 0, "Empty count lost its zero total");
+
+            var table = new TableStruct { TableSchemaName = "sales", Name = "Records",
+                Columns = new List<Column> { new() { Name = "Records", Type = "nvarchar" }, new() { Name = "Amount", Type = "int" } } };
+            var (query, names) = TableAnalysis.BuildSqlServerGroupedPreview(table, new AnalysisRequest(
+                new[] { "Records" }, new[] { new AnalysisCalculation("Amount", "AVG") }, SortBy: "count"));
+            Check(query.Sql.Contains("TOP (1002)") && query.Sql.Contains("GROUP BY GROUPING SETS (([Records]), ())")
+                && query.Sql.Contains("ORDER BY s.[__datapie_total] DESC, ")
+                && names.SequenceEqual(new[] { "AVG Amount", "Records" }), "SQL Server combined preview lost total row ordering or aliases");
+            return Task.CompletedTask;
+        });
         await test("Analysis plain export retains groups and totals without report formatting", () =>
         {
             var request = new AnalysisRequest(new[] { "Region" }, new[] { new AnalysisCalculation("Amount", "SUM") });

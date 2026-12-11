@@ -119,6 +119,13 @@ internal static class UnifiedAdvancedSearchChecks
                 var narrowMatch = snapshot.SearchFull(get => (string)get("1") == "row 1505", new[] { 1 });
                 Check(narrowMatch.RowCount == 1 && ((byte[])narrowMatch.GetValue(0, 3)).SequenceEqual(new byte[] { 0, 254, 255 }),
                     "Column-limited search did not restore the binary value of the matching row");
+                var leadingMatch = snapshot.SearchFull(get => Convert.ToInt64(get("0")) >= 1504, new[] { 0 });
+                Check(leadingMatch.RowCount == 2 && Equals(leadingMatch.GetValue(0, 1), "row 1504")
+                    && Equals(leadingMatch.GetValue(1, 1), "row 1505"), "Search lost trailing fields or skipped a matching row");
+                var sparseMatch = snapshot.SearchFull(get => Convert.ToInt64(get("0")) == 1505 && get("2") is long, new[] { 0, 2 });
+                Check(sparseMatch.RowCount == 1 && Equals(sparseMatch.GetValue(0, 1), "row 1505")
+                    && ((byte[])sparseMatch.GetValue(0, 3)).SequenceEqual(new byte[] { 0, 254, 255 }),
+                    "Search did not restore both intermediate and trailing fields");
                 using (var cancelSearch = new CancellationTokenSource())
                 {
                     int visited = 0;
