@@ -16,6 +16,7 @@ export function attach(id, receiver) {
     const stage = canvas.parentElement;
     const scroller = stage.parentElement;
     const wires = canvas.querySelector("svg");
+    let wireDrawing = wires;
     const events = new AbortController();
     let frame = 0, scale = 1;
     let source, pointer, hover, moving, linking, suppressClick = false;
@@ -54,19 +55,19 @@ export function attach(id, receiver) {
             hit.setAttribute("d", d);
             hit.setAttribute("class", "sql-design-wire-hit");
             Object.assign(hit.dataset, join);
-            wires.append(hit);
+            wireDrawing.append(hit);
         }
         const line = document.createElementNS(svgNs, "path");
         line.setAttribute("d", d);
         // LEFT JOIN is dashed so the two join types can be told apart without opening the settings.
         const relationshipClass = relationshipKind === "Manual" ? "is-manual" : relationshipKind === "Suggested" ? "is-suggested" : "";
         line.setAttribute("class", draft ? "is-draft" : left ? "is-left" : relationshipClass);
-        wires.append(line);
+        wireDrawing.append(line);
         for (const [x, y] of [points[0], points.at(-1)]) {
             const dot = document.createElementNS(svgNs, "circle");
             dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.setAttribute("r", draft ? 2 : 3);
             if (relationshipClass) dot.setAttribute("class", relationshipClass);
-            wires.append(dot);
+            wireDrawing.append(dot);
         }
     };
 
@@ -84,11 +85,12 @@ export function attach(id, receiver) {
         // so the scroll container scrolls exactly as far as the zoomed canvas reaches.
         const [width, height] = content();
         const w = Math.max(width, scroller.clientWidth / scale), h = Math.max(height, scroller.clientHeight / scale, 320);
-        canvas.style.width = `${w}px`;
-        canvas.style.height = `${h}px`;
-        canvas.style.transform = scale === 1 ? "" : `scale(${scale})`;
-        stage.style.width = `${w * scale}px`;
-        stage.style.height = `${h * scale}px`;
+        const setStyle = (element, name, value) => { if (element.style[name] !== value) element.style[name] = value; };
+        setStyle(canvas, "width", `${w}px`);
+        setStyle(canvas, "height", `${h}px`);
+        setStyle(canvas, "transform", scale === 1 ? "" : `scale(${scale})`);
+        setStyle(stage, "width", `${w * scale}px`);
+        setStyle(stage, "height", `${h * scale}px`);
     };
 
     const render = () => {
@@ -98,7 +100,7 @@ export function attach(id, receiver) {
         const bounds = origin();
         const endpoints = new Map([...canvas.querySelectorAll(".sql-design-port")]
             .map(port => [port.dataset.table + ":" + port.dataset.field, port]));
-        wires.replaceChildren();
+        wireDrawing = wires.cloneNode(false);
         const pairs = [...canvas.querySelectorAll("[data-join-left]")];
         const lanes = new Map(), used = new Map();
         for (const node of pairs) { const key = node.dataset.joinLeft + ">" + node.dataset.joinRight; lanes.set(key, (lanes.get(key) ?? 0) + 1); }
@@ -118,6 +120,7 @@ export function attach(id, receiver) {
             const [x, y] = toCanvas(pointer[0], pointer[1], bounds);
             draw(route(from, rowY(source, bounds), { left: x, right: x }, y), { draft: true });
         }
+        if (!wires.isEqualNode(wireDrawing)) wires.replaceChildren(...wireDrawing.childNodes);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(render); };
     const listen = (name, handler, target = canvas, options = {}) => target.addEventListener(name, handler, { signal: events.signal, ...options });

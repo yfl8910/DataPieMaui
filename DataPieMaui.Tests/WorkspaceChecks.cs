@@ -260,6 +260,17 @@ internal static class WorkspaceChecks
             await queryPage.OpenResultsAsync();
             Check(desktop.ResultWindows == 1, "Reopen results not dispatched");
         });
+        await test("SQL object templates list table and view columns", async () =>
+        {
+            var table = workspace.Context.Database.Schema!.Tables.Single(t => t.Name == "Items");
+            await queryPage.GenerateObjectAsync("table:" + DataPieMaui.Services.Shared.TableSelection.Key(table, "SQLITE"), "SELECT");
+            Check(workspace.Context.Form.Sql == "SELECT `Id`, `Name` FROM `Items` LIMIT 1000", "Table template did not include its columns");
+            var view = workspace.Context.Database.Schema.DefinitionObjects.Single(o => o.Kind == "View" && o.Name == "ItemNames");
+            await queryPage.GenerateObjectAsync("view:" + view.Schema + "." + view.Name, "SELECT");
+            Check(workspace.Context.Form.Sql == "SELECT `Name` FROM `ItemNames`", "View template did not include its columns");
+            await queryPage.PreviewAsync();
+            Check(workspace.Context.Results.Current?.RowCount == 2, "Generated view query did not execute");
+        });
         await test("Quick preview only archives rows after explicit full-result confirmation", async () =>
         {
             workspace.Context.Form.Sql = "SELECT * FROM ManyRows";

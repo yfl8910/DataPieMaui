@@ -18,7 +18,7 @@
                 @foreach (var item in QueryObjects.Where(o => o.Kind == Workbench.ObjectKind && o.Label.Contains(Workbench.Search, StringComparison.OrdinalIgnoreCase)))
                 {
                     <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)"
-                            @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item, "SELECT")'>@item.Name</button>
+                            @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.Name</button>
                 }
             </div>
         }
@@ -157,12 +157,23 @@
         QuerySummary = "Run a preview to open the query results.";
         State.SetStatus("SQL cleared.", "SQL 已清空。");
     }
-    private Task GenerateSelectedAsync(string kind) => SelectedObject is { } item ? GenerateObjectAsync(item, kind) : Task.CompletedTask;
-    private Task GenerateObjectAsync(QueryObject item, string kind) => RunAsync("Generate SQL", async _ =>
+    private Task GenerateSelectedAsync(string kind) => SelectedObject is { } item ? GenerateObjectAsync(item.Key, kind) : Task.CompletedTask;
+    public Task GenerateObjectAsync(string key, string kind) => RunAsync("Generate SQL", async _ =>
     {
+        var item = QueryObjects.Single(o => o.Key == key);
         SelectObject(item);
         if (item.Table != null) await Generate(kind);
-        else Form.Sql = "SELECT * FROM " + item.SqlName;
+        else
+        {
+            var columns = await Task.Run(() =>
+            {
+                using var access = Database.OpenAccess();
+                using var reader = access.GetDataReader(Type == "SQLSERVER" ? "SELECT TOP 0 * FROM " + item.SqlName : "SELECT * FROM " + item.SqlName + " LIMIT 0");
+                return Enumerable.Range(0, reader.FieldCount).Select(i => SqlQueryBuilder.QuoteIdentifier(reader.GetName(i), Type)).ToArray();
+            });
+            if (columns.Length == 0) throw new InvalidOperationException(L("The view has no columns.", "视图没有可查询的字段。"));
+            Form.Sql = "SELECT " + string.Join(", ", columns) + " FROM " + item.SqlName;
+        }
     });
     private void FormatSql()
     {
