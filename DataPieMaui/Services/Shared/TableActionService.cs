@@ -33,6 +33,16 @@ public sealed class TableActionService(WorkspaceContext context)
         DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, sampleCsv);
     });
 
+    internal bool HasPendingBatch(string folder, string table)
+    {
+        if (context.Database.Connection is not { } connection || string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder)) return false;
+        try { return batches.ContainsKey((connection.ConnectionString, table, BatchFolderKey(folder))); }
+        catch (ArgumentException) { return false; }
+        catch (NotSupportedException) { return false; }
+    }
+
+    private static string BatchFolderKey(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant();
+
     public Task ImportAsync(TableStruct table) => context.Operations.RunAsync("Import file", async watch =>
     {
         table = Resolve(table);
@@ -55,7 +65,7 @@ public sealed class TableActionService(WorkspaceContext context)
     {
         table = Resolve(table);
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        var key = (Connection: context.Database.Connection!.ConnectionString, Table: TableSelection.Key(table, Type), Folder: folder.ToUpperInvariant());
+        var key = (Connection: context.Database.Connection!.ConnectionString, Table: TableSelection.Key(table, Type), Folder: BatchFolderKey(folder));
         if (!batches.TryGetValue(key, out var batch))
             batches.Add(key, batch = BatchImportProgress.Open(folder));
         watch.Start();
@@ -64,8 +74,8 @@ public sealed class TableActionService(WorkspaceContext context)
             (index, count, name) => context.State.SetStatus($"Importing {index}/{count}: {name}", $"正在导入 {index}/{count} · {name}"));
         batches.Remove(key);
         watch.Stop();
-        context.State.SetStatus($"Batch import completed in {watch.Elapsed.TotalSeconds:F1} s.",
-            $"批量导入完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
+        context.State.SetStatus($"Batch import completed · {batch.Count:N0} files · {watch.Elapsed.TotalSeconds:F1} s.",
+            $"批量导入完成 · {batch.Count:N0} 个文件 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
     }
 
     public Task ExportExcelAsync(TableStruct table) => context.Operations.RunAsync("Export data", async watch =>

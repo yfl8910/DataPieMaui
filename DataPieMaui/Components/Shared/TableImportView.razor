@@ -8,6 +8,10 @@
 @if (Options.Batch)
 {
     <p class="muted">@L("Append each CSV and XLSX file in the folder to the target table.", "将文件夹中的每个 CSV 和 XLSX 文件追加到目标表。")</p>
+    @if (ResumeBatch)
+    {
+        <p role="status">@L("Resume from the failed file. Previously imported files will be skipped.", "从失败的文件继续，已成功导入的文件会跳过。")</p>
+    }
     <div class="import-source-row"><label>@L("Source folder", "源文件夹")<input @bind="Options.Folder" @bind:event="oninput" placeholder="@L("Select an import folder", "选择导入文件夹")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse folder", "浏览文件夹")</button></div>
 }
 else
@@ -27,7 +31,7 @@ else
 @if (!string.IsNullOrEmpty(error)) { <p role="alert">@error</p> }
 <div class="actions dialog-actions">
     @if (!Embedded) { <button data-dismiss @onclick="() => OnComplete.InvokeAsync(false)" disabled="@Busy">@L("Cancel", "取消")</button> }
-    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !(Options.Batch ? System.IO.Directory.Exists(Options.Folder) : System.IO.File.Exists(Options.Path)))">@(Options.Batch ? L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
+    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !(Options.Batch ? System.IO.Directory.Exists(Options.Folder) : System.IO.File.Exists(Options.Path)))">@(Options.Batch ? ResumeBatch ? L("Resume import", "继续导入") : L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
 </div>
 @code {
     [Parameter, EditorRequired] public TableImportOptions Options { get; set; } = default!;
@@ -35,6 +39,7 @@ else
     [Parameter] public bool Embedded { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public bool CanImport { get; set; } = true;
+    [Parameter] public bool ResumeBatch { get; set; }
     [Parameter] public EventCallback OnBrowse { get; set; }
     private bool Busy => browsing || Disabled;
     private bool browsing;

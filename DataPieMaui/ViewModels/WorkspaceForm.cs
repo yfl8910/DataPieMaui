@@ -11,10 +11,12 @@ public sealed class WorkspaceForm
     public string CreateTablePath { get; set; } = "";
     public string CreateTableSheet { get; set; } = "";
     public string CreateTableSql { get; set; } = "";
+    internal (string File, string Sheet, string Sql)? GeneratedTableSql { get; set; }
     public string[] CreateTableSheets { get; set; } = [];
 
     public string ProcedureTab { get; set; } = "WithoutParameters";
     public string ExportTab { get; set; } = "Table";
+    public string ExcelExportMode { get; set; } = "mini";
     public string ExportSearch { get; set; } = "";
     public string ConnectionTab { get; set; } = "SqlServer";
     public string Server { get; set; } = "(local)";

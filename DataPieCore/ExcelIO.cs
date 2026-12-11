@@ -18,26 +18,14 @@ namespace DataPieCore
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            using var stream = OpenReadStream(filePath);
-            using var reader = ExcelReaderFactory.CreateReader(stream);
-            SelectWorksheet(reader, worksheetName ?? tableName);
-            using var headerReader = new HeaderRowDataReader(reader);
-            BulkInsertFile(dbAccess, tableName, headerReader, filePath, validateFieldLengths);
+            ReadExcel(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths));
         }
 
         public static void MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            using var stream = OpenReadStream(filePath);
-            var sheetNames = MiniExcel.GetSheetNames(stream);
-            string sheetName = sheetNames.Count == 1 ? sheetNames[0] : worksheetName ?? tableName;
-            if (!sheetNames.Contains(sheetName))
-                throw new ArgumentException($"Worksheet '{sheetName}' was not found in the workbook.", nameof(tableName));
-
-            stream.Position = 0;
-            using var reader = MiniExcel.GetReader(stream, true, sheetName: sheetName);
-            BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths);
+            ReadXlsx(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths));
         }
 
         public static void CsvImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, bool sampleCsv = false)
@@ -45,10 +33,51 @@ namespace DataPieCore
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (dbAccess is null) throw new ArgumentNullException(nameof(dbAccess));
 
-            using var stream = OpenReadStream(filePath);
+            ReadCsv(filePath, sampleCsv, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths));
+        }
+
+        internal static string[] ReadImportHeaders(string path, string worksheet, bool sampleCsv)
+        {
+            string[] names = Array.Empty<string>();
+            void ReadNames(IDataReader reader) => names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
+            switch (Path.GetExtension(path).ToLowerInvariant())
+            {
+                case ".csv": ReadCsv(path, sampleCsv, ReadNames); break;
+                case ".xlsx": ReadXlsx(path, worksheet, ReadNames); break;
+                case ".xls": ReadExcel(path, worksheet, ReadNames); break;
+                default: throw new NotSupportedException("Unsupported file format: " + path);
+            }
+            return names;
+        }
+
+        private static void ReadCsv(string path, bool sampleCsv, Action<IDataReader> read)
+        {
+            using var stream = OpenReadStream(path);
             using var reader = CreateCsvReader(stream, sampleCsv);
             using var headerReader = new HeaderRowDataReader(reader);
-            BulkInsertFile(dbAccess, tableName, headerReader, filePath, validateFieldLengths);
+            read(headerReader);
+        }
+
+        private static void ReadExcel(string path, string worksheet, Action<IDataReader> read)
+        {
+            using var stream = OpenReadStream(path);
+            using var reader = ExcelReaderFactory.CreateReader(stream);
+            SelectWorksheet(reader, worksheet);
+            using var headerReader = new HeaderRowDataReader(reader);
+            read(headerReader);
+        }
+
+        private static void ReadXlsx(string path, string worksheet, Action<IDataReader> read)
+        {
+            using var stream = OpenReadStream(path);
+            var sheetNames = MiniExcel.GetSheetNames(stream);
+            string sheetName = sheetNames.Count == 1 ? sheetNames[0] : worksheet;
+            if (!sheetNames.Contains(sheetName))
+                throw new ArgumentException($"Worksheet '{sheetName}' was not found in the workbook.", "tableName");
+
+            stream.Position = 0;
+            using var reader = MiniExcel.GetReader(stream, true, sheetName: sheetName);
+            read(reader);
         }
 
         private static void BulkInsertFile(IDbAccess access, string tableName, IDataReader reader, string filePath, bool validateFieldLengths)

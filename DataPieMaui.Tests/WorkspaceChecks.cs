@@ -392,6 +392,16 @@ internal static class WorkspaceChecks
             await page.GenerateAsync();
             Check(workspace.Context.Form.CreateTableSql.Contains("CREATE TABLE \"Orders\""), "Sheet name not used as table name");
             workspace.Context.Form.CreateTableSql = workspace.Context.Form.CreateTableSql.Replace("\"Orders\"", "\"ReviewedOrders\"");
+            string draft = workspace.Context.Form.CreateTableSql;
+            workspace.Context.Form.CreateTableSheet = "AnotherSheet";
+            var stale = page.CreateAsync();
+            Check(workspace.Context.Dialogs.Current is { Title: "Use previous SQL draft" } staleDialog && staleDialog.Sql == draft,
+                "Changing the worksheet did not identify the old SQL draft");
+            workspace.Context.Dialogs.Complete(false);
+            await stale;
+            Check(workspace.Context.Form.CreateTableSql == draft && !workspace.Context.Tables.Contains("ReviewedOrders"),
+                "Canceling the stale draft action lost the edit or executed it");
+            workspace.Context.Form.CreateTableSheet = "Orders";
             var pending = page.CreateAsync();
             Check(workspace.Context.Dialogs.Current?.Title == "Create table" && !workspace.Context.Tables.Contains("ReviewedOrders"), "Creation did not await confirmation");
             workspace.Context.Dialogs.Complete(false); await pending;
@@ -519,7 +529,10 @@ internal static class WorkspaceChecks
             var limited = workspace.Context.Results.Current!;
             Check(limited is { Truncated: true, RowCount: 100, HasArchive: false, LoadFullResult: not null },
                 "Object preview should defer capturing the complete result");
-            await limited.LoadFullResult!(limited).WaitAsync(TimeSpan.FromSeconds(10));
+            var load = queryPage.LoadFullResultAsync();
+            Check(workspace.Context.Dialogs.Current?.Sql == "SELECT * FROM `ManyRows`", "Full result did not use the active object's SQL");
+            workspace.Context.Dialogs.Complete(true);
+            await load.WaitAsync(TimeSpan.FromSeconds(10));
             var complete = workspace.Context.Results.Current!;
             Check(complete is { HasArchive: true, TotalRows: 1001, LoadFullResult: null }, "Complete object result was not captured");
             var match = complete.SearchFull(get => Convert.ToInt64(get("0")) == 1001);

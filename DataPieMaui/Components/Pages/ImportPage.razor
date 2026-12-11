@@ -1,6 +1,7 @@
 @using DataPieCore
 @using DataPieMaui.Services
 @using DataPieMaui.Services.Shared
+@using DBUtil
 @inherits WorkspacePageBase
 
 <section class="card">
@@ -12,11 +13,17 @@
     </div>
 </section>
 <section class="card">
-    <TableImportView Options="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnComplete="ImportAsync" />
+    @if (HasTarget)
+    {
+        <p>@L("Target table:", "目标表：") <strong>@Form.ImportTable</strong></p>
+    }
+    <TableImportView Options="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnComplete="ImportAsync" />
+    <button disabled="@(!HasTarget || IsOperationRunning || string.IsNullOrWhiteSpace(Form.ImportOptions.Batch ? Form.ImportFolder : Form.ImportPath))" @onclick="ReviewImportAsync">@L("Review files and fields", "检查文件和字段")</button>
 </section>
 
 @code {
     private bool HasTarget => !string.IsNullOrEmpty(Form.ImportTable);
+    private bool HasPendingBatch => HasTarget && Form.ImportOptions.Batch && Context.TableActions.HasPendingBatch(Form.ImportFolder, Form.ImportTable);
 
     public void ChangeTab(string tab)
     {
@@ -36,6 +43,49 @@
         watch.Start();
         if (folder) Form.ImportFolder = path;
         else Form.ImportPath = path;
+    });
+    private Task ReviewImportAsync() => Context.Operations.RunReadAsync("Review import", async watch =>
+    {
+        var table = SelectedImportTable();
+        string provider = Type;
+        bool batch = Form.ImportOptions.Batch;
+        string source = batch ? Form.ImportFolder : Form.ImportPath;
+        bool sampleCsv = Form.ImportOptions.SampleCsv;
+        watch.Start();
+        await Database.EnsureColumnsAsync(table);
+        var report = await Task.Run(() =>
+        {
+            var files = batch ? ImportFiles.GetFiles(source).Select(file => file.FullName).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray() : new[] { source };
+            var comparer = provider == "SQLITE" ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var target = table.Columns.Select(column => column.Name).ToHashSet(comparer);
+            var lines = files.Select(file =>
+            {
+                try
+                {
+                    string[] names;
+                    if (Path.GetExtension(file).Equals(".db", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!File.Exists(file)) throw new FileNotFoundException("Select an existing SQLite file.", file);
+                        var connection = new System.Data.SQLite.SQLiteConnectionStringBuilder { DataSource = file, ReadOnly = true, FailIfMissing = true };
+                        using var access = DbAccessFactory.Create(connection.ToString(), "SQLITE");
+                        using var reader = access.GetDataReader(SqlQueryBuilder.BuildSelectAll(table.Name, "SQLITE") + " LIMIT 0");
+                        names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
+                    }
+                    else names = ExcelIO.ReadImportHeaders(file, table.Name, sampleCsv);
+                    var matched = names.Where(target.Contains);
+                    var unmatched = names.Where(name => !target.Contains(name));
+                    return Path.GetFileName(file) + "\n" + L("Matching names: ", "匹配字段名：") + string.Join(", ", matched)
+                        + "\n" + L("Unmatched source fields: ", "未匹配的源字段：") + string.Join(", ", unmatched);
+                }
+                catch (Exception ex) { return Path.GetFileName(file) + " · " + ex.Message; }
+            }).ToArray();
+            return L($"Target: {TableSelection.Label(table, provider)} · {files.Length:N0} files",
+                $"目标：{TableSelection.Label(table, provider)} · {files.Length:N0} 个文件")
+                + "\n" + L("Field-name check. Generated columns and row values are handled during import.",
+                    "此处检查字段名称。自动生成的字段和数据值将在导入时处理。")
+                + "\n\n" + string.Join("\n\n", lines);
+        });
+        await Dialogs.AlertAsync("Import review", report, "导入检查", report);
     });
     private Task ImportAsync(bool accepted) => !accepted ? Task.CompletedTask : Form.ImportOptions.Batch ? ImportDirectoryAsync() : ImportFileAsync();
     public Task ImportFileAsync() => ImportFileAsync(Form.ImportOptions.ValidateLengths);

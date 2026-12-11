@@ -24,6 +24,7 @@
     <ProjectCapability Include="FolderPublish" />
   </ItemGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="ApplicationDisplayVersion" Value="$(ApplicationDisplayVersion)" />
     <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#176B64" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#176B64" BaseSize="128,128" />
     <MauiFont Include="Resources\Fonts\*" />

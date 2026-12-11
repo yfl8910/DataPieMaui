@@ -1,6 +1,7 @@
+@using System.Reflection
 @inherits LocalizedComponent
 <section class="card">
-    <span class="version-tag">@L("Version 3.0.0", "版本 3.0.0")</span>
+    <span class="version-tag">@L($"Version {Version}", $"版本 {Version}")</span>
     <h2>DataPieMaui(杨福来)</h2>
     <p>@L("Import, export, and query SQL Server and SQLite databases from one desktop workspace.", "在同一个桌面工作台中导入、导出和查询 SQL Server 与 SQLite 数据。")</p>
 
@@ -12,6 +13,11 @@
         <dd>.NET MAUI · Blazor Hybrid</dd>
 
         <dt>@L("Website", "网站")</dt>
-        <dd>https://github.com/yfl8910/DataPieMaui</dd>
+        <dd><a href="https://github.com/yfl8910/DataPieMaui" target="_blank" rel="noopener noreferrer">github.com/yfl8910/DataPieMaui</a></dd>
     </dl>
 </section>
+@code {
+    internal static string Version { get; } = typeof(AboutPage).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .FirstOrDefault(attribute => attribute.Key == "ApplicationDisplayVersion")?.Value
+        ?? typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "";
+}

@@ -92,7 +92,10 @@ internal static class QueryResultsChecks
                 using var reader = data.CreateDataReader();
                 session.Set(new QueryResultSnapshot(QueryPreviewResult.Read(reader, 1000), "Test", "Table preview"));
                 var html = root.ToHtmlString();
-                Check(html.Contains("preview-summary") && !html.Contains("Read-only") && !html.Contains("Table preview") && !html.Contains("Export Excel") && !html.Contains("Copy all preview rows") && !html.Contains("Copy selected row") && !html.Contains("<script>unsafe</script>"), "Compact preview missing, unexpected controls remain or cell rendered as markup");
+                Check(html.Contains("preview-summary") && html.Contains("preview-origin") && html.Contains("Table preview")
+                    && !html.Contains("Read-only") && !html.Contains(">Excel</button>") && !html.Contains("Copy all preview rows")
+                    && !html.Contains("Copy selected row") && !html.Contains("<script>unsafe</script>"),
+                    "Preview provenance or read-only controls were incorrect, or a cell rendered as markup");
                 Check(!html.Contains("Add record") && !html.Contains("Delete selected") && !html.Contains("data-dialog-resize"), "Read-only preview exposed write controls");
                 Check(html.Contains(">Search</button>") && !html.Contains("condition-search"), "Preview did not replace inline search with a button");
                 for (int i = 1; i <= 100; i++) data.Rows.Add("row-marker-" + i);

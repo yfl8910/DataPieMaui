@@ -53,25 +53,43 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         if (!await Dialogs.ConfirmAsync("Run stored procedures", $"Run {displayNames} in {State.Connection}? They may modify data.", "Run",
             "运行存储过程", $"在 {State.Connection} 中运行 {displayNames} 吗？这些过程可能修改数据。", "运行")) return;
         watch.Start();
-        var warnings = await Task.Run(() =>
+        var outcomes = await Task.Run(() =>
         {
-            using var access = Database.OpenAccess(); var messages = new List<string>();
+            using var access = Database.OpenAccess();
             var scripts = access is SQLiteDbAccess ? access.GetProcs() : new List<Proc>();
-            foreach (var name in names)
+            var results = new List<(string Name, string? Warning, Exception? Failure)>();
+            foreach (var (name, index) in names.Select((name, index) => (name, index)))
             {
-                access.RunProcedure(name);
-                var warning = scripts.FirstOrDefault(p => p.Name == name)?.ScriptWarning;
-                if (!string.IsNullOrEmpty(warning)) messages.Add(name + ": " + warning);
+                try
+                {
+                    access.RunProcedure(name);
+                    results.Add((selected[index].DisplayName, scripts.FirstOrDefault(p => p.Name == name)?.ScriptWarning, null));
+                }
+                catch (Exception ex)
+                {
+                    results.Add((selected[index].DisplayName, null, ex));
+                    break;
+                }
             }
-            return messages;
+            return results;
         });
         watch.Stop();
-        if (warnings.Count > 0)
+        bool failed = outcomes.Any(item => item.Failure != null);
+        bool warnings = outcomes.Any(item => !string.IsNullOrEmpty(item.Warning));
+        if (failed || warnings)
         {
-            State.SetStatus($"Procedures completed in {watch.Elapsed.TotalSeconds:F1} s with skipped SQL statements.",
-                $"存储过程已完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。部分 SQL 语句已跳过。");
-            await Dialogs.AlertAsync("Partial execution warning", string.Join(Environment.NewLine, warnings), "部分语句未执行");
+            string Report(bool chinese) => string.Join(Environment.NewLine, outcomes.Select(item =>
+                item.Name + " · " + (item.Failure != null
+                    ? (chinese ? "失败，请核对已产生的更改：" : "Failed; check for changes: ") + item.Failure.Message
+                    : string.IsNullOrEmpty(item.Warning) ? (chinese ? "成功" : "Succeeded") : item.Warning))
+                .Concat(selected.Skip(outcomes.Count).Select(item => item.DisplayName + (chinese ? " · 未执行" : " · Not run"))));
+            State.SetStatus(failed ? "Procedure batch stopped on failure." : "Procedures completed with skipped SQL statements.",
+                failed ? "存储过程批次因失败而停止。" : "存储过程已完成，部分 SQL 语句已跳过。");
+            await Dialogs.AlertAsync(failed ? "Procedure execution results" : "Partial execution warning", Report(false),
+                failed ? "存储过程执行结果" : "部分语句未执行", Report(true));
         }
+        else State.SetStatus($"Run stored procedures completed · {outcomes.Count} succeeded · {displayNames}",
+            $"存储过程执行完成 · {outcomes.Count} 项成功 · {displayNames}");
     });
 
 }

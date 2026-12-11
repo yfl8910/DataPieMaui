@@ -8,7 +8,6 @@ public sealed class SqlWorkbenchState
     public string Search { get; set; } = "";
     public string SelectedObject { get; set; } = "";
     public string Tab { get; set; } = "results";
-    public string ResultSql { get; set; } = "";
     public string Message { get; set; } = "";
     public string? Error { get; set; }
     public long ElapsedMilliseconds { get; set; }

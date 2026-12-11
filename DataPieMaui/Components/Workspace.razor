@@ -6,7 +6,7 @@
 <div class="workspace-shell" lang="@language">
     <div class="workspace-body @(navigationCollapsed ? "navigation-hidden" : "")" inert="@(Controller.Context.Dialogs.Current is not null)">
         <aside class="sidebar" id="workspace-navigation" hidden="@navigationCollapsed">
-            <div class="brand"><span class="brand-icon">D</span><div>DataPie V3.0.0<span>@L("DATABASE WORKSPACE", "数据库工作台")</span></div></div>
+            <div class="brand"><span class="brand-icon">D</span><div>@($"DataPie V{AboutPage.Version}")<span>@L("DATABASE WORKSPACE", "数据库工作台")</span></div></div>
             <nav aria-label="@L("Workspace sections", "工作台导航")">
                 @foreach (var item in navigation)
                 {
@@ -85,7 +85,7 @@
                         <ChildContent>
                             @if (tab.Preview is { } preview)
                             {
-                                <TableEditor Preview="preview" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
+                                <TableEditor Preview="preview" Desktop="Controller.Context.Desktop" ExportSnapshot="Controller.Context.Preview.ExportAsync" IsActive="@(Tabs.Active == tab)" />
                             }
                             else if (tab.Editor is { } editor)
                             {

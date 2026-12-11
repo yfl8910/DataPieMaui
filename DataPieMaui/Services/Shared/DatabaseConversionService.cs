@@ -6,8 +6,14 @@ namespace DataPieMaui.Services.Shared;
 /// <summary>Owns conversion progress and cancellation independently of the page lifetime.</summary>
 public sealed class DatabaseConversionService(WorkspaceContext context) : WorkspacePageActions(context)
 {
+    public string? OutputPath { get; private set; }
+    public string? Summary { get; private set; }
+    public string? ChineseSummary { get; private set; }
+
     internal async Task ConvertAsync(string path, Stopwatch watch)
     {
+        OutputPath = Path.GetFullPath(path);
+        Summary = ChineseSummary = null;
         watch.Start();
         SqlServerToSQLite._cancelled = false;
         SqlServerToSQLite.TotalCopyed = 0;
@@ -21,6 +27,12 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
         {
             result = await Task.Run(() => Database.ConvertToSqlite(path));
         }
+        catch
+        {
+            Summary = SqlServerToSQLite._cancelled ? "Conversion canceled. The output may be incomplete." : "Conversion failed. The output may be incomplete.";
+            ChineseSummary = SqlServerToSQLite._cancelled ? "转换已取消，输出可能不完整。" : "转换失败，输出可能不完整。";
+            throw;
+        }
         finally
         {
             progressCancellation.Cancel();
@@ -30,6 +42,8 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
         State.Converting = false;
         string english = $"Conversion completed in {watch.Elapsed.TotalSeconds:F1} s. " + result;
         string chinese = $"转换完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。 " + result;
+        Summary = english;
+        ChineseSummary = chinese;
         State.SetStatus(english, chinese);
         await Dialogs.AlertAsync("Conversion results", english, "转换结果", chinese);
         State.SetStatus(english + " · File: " + Path.GetFullPath(path), chinese + " · 文件：" + Path.GetFullPath(path));

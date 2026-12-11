@@ -40,20 +40,38 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         var connection = Database.Connection!;
         string sql = TableSelection.SelectAll(name, schema, connection.DatabaseType);
         string previewSql = TableSelection.SelectAll(name, schema, connection.DatabaseType, PreviewLimit + 1);
-        return LoadAsync(previewSql, source, watch, quick: true, loadFullResult: snapshot =>
-            RunAsync("Load full result", fullWatch =>
-            {
-                if (!ReferenceEquals(snapshot, Results.Current) || !ReferenceEquals(connection, Database.Connection))
-                    return Task.CompletedTask;
-                return LoadAsync(sql, source, fullWatch, openResults: false, loadFullResult: snapshot.LoadFullResult);
-            }));
+        return LoadAsync(previewSql, source, watch, quick: true, fullSql: sql);
     }
+
+    private Func<QueryResultSnapshot, Task> CreateFullResultAction(DatabaseConnectionInfo connection, string source, string sql)
+        => snapshot => Context.Operations.RunReadAsync("Load full result", async watch =>
+        {
+            bool IsCurrent() => ReferenceEquals(snapshot, Results.Current) && ReferenceEquals(connection, Database.Connection);
+            if (IsRunning || Dialogs.Current != null || !IsCurrent()) return;
+            string details = $"{snapshot.Connection} · {source}";
+            if (!await Dialogs.ConfirmAsync("Load full result",
+                "Run this query again? Source data may have changed.\n\n" + details, "Load",
+                "读取完整结果", "重新执行以下查询？源数据可能已变化。\n\n" + details, "读取", sql: sql) || !IsCurrent()) return;
+            await LoadAsync(sql, source, watch, openResults: false);
+        });
+
+    internal Task ExportAsync(QueryResultSnapshot snapshot, bool csv) => RunAsync("Export preview", async watch =>
+    {
+        if (!ReferenceEquals(snapshot, Results.Current) || !snapshot.HasArchive) return;
+        var path = await Desktop.SaveAsync("Query preview", csv ? ".csv" : ".xlsx");
+        if (path == null) return;
+        watch.Start();
+        await Task.Run(() => snapshot.Export(path, csv));
+        State.SetStatus($"Exported to {path}", $"已导出到 {path}");
+    });
 
     // Called inside the shared operation gate; do not acquire the gate a second time.
     internal async Task LoadAsync(string sql, string source, Stopwatch watch, bool openResults = true, bool quick = false,
-        Func<QueryResultSnapshot, Task>? loadFullResult = null)
+        string? fullSql = null)
     {
         if (activeCapture != null) return;
+        var connection = Database.Connection!;
+        var started = DateTimeOffset.Now;
         watch.Start();
         using var cancellation = new CancellationTokenSource();
         activeCapture = cancellation;
@@ -62,19 +80,22 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             Notify();
             if (quick)
             {
-                var info = Database.Connection!;
+                var info = connection;
                 var data = await Task.Run(() =>
                 {
                     using var access = DBUtil.DbAccessFactory.Create(info.ConnectionString, info.DatabaseType);
                     return QueryPreview.Load(access, sql, PreviewLimit, cancellation.Token);
                 });
-                Results.Set(new QueryResultSnapshot(data, State.Connection, source, loadFullResult: data.Truncated ? loadFullResult : null));
+                string sqlToReload = fullSql ?? sql;
+                var loadFullResult = CreateFullResultAction(connection, source, sqlToReload);
+                Results.Set(new QueryResultSnapshot(data, State.Connection, source, loadFullResult: loadFullResult, executedAt: started));
                 watch.Stop();
                 QuerySummary = data.Truncated ? "Showing the first 100 rows. Full result has not been loaded." : $"{data.RowCount:N0} rows";
                 State.SetStatus(QuerySummary, data.Truncated ? "已显示前 100 行，完整结果尚未读取。" : $"{data.RowCount:N0} 行");
                 if (openResults) await Desktop.ShowTablePreviewAsync(Results);
             }
-            else await CaptureAsync(sql, source, watch, cancellation, openResults, loadFullResult);
+            else await CaptureAsync(sql, source, watch, cancellation, openResults, started,
+                CreateFullResultAction(connection, source, sql));
         }
         finally
         {
@@ -83,7 +104,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         }
     }
 
-    private async Task CaptureAsync(string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults,
+    private async Task CaptureAsync(string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults, DateTimeOffset started,
         Func<QueryResultSnapshot, Task>? loadFullResult)
     {
         string connection = State.Connection;
@@ -101,7 +122,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         QueryResultSnapshot? pending = null;
         if (preview != null)
         {
-            pending = new QueryResultSnapshot(preview, connection, source, cancelCapture: Cancel);
+            pending = new QueryResultSnapshot(preview, connection, source, cancelCapture: Cancel, executedAt: started);
             QuerySummary = $"{source} · Showing the first 100 rows · Saving full result…";
             State.SetStatus(QuerySummary, $"{source} · 正在保存完整结果，已显示前 100 行…");
             try
@@ -114,7 +135,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
                 cancellation.Cancel();
                 try { (await capture).Archive.Dispose(); }
                 catch (Exception ex) { Trace.TraceError("Query capture failed: {0}", ex); }
-                if (ReferenceEquals(Results.Current, pending)) Results.Set(new QueryResultSnapshot(preview, connection, source));
+                if (ReferenceEquals(Results.Current, pending)) Results.Set(new QueryResultSnapshot(preview, connection, source, loadFullResult: loadFullResult, executedAt: started));
                 throw;
             }
         }
@@ -123,13 +144,13 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         try
         {
             var (data, archive) = await capture;
-            result = new QueryResultSnapshot(data, connection, source, archive: archive);
+            result = new QueryResultSnapshot(data, connection, source, archive: archive, executedAt: started);
         }
         catch
         {
             if (preview != null && ReferenceEquals(Results.Current, pending))
             {
-                Results.Set(new QueryResultSnapshot(preview, connection, source, loadFullResult: loadFullResult));
+                Results.Set(new QueryResultSnapshot(preview, connection, source, loadFullResult: loadFullResult, executedAt: started));
                 QuerySummary = $"{source} · Showing the first 100 rows · Full result unavailable";
             }
             throw;

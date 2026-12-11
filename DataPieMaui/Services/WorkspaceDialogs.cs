@@ -9,8 +9,8 @@ public sealed class WorkspaceDialogs
     public WorkspaceDialog? Current { get; private set; }
     public event Action? Changed;
 
-    public Task<bool> ConfirmAsync(string title, string message, string accept, string? chineseTitle = null, string? chineseMessage = null, string? chineseAccept = null)
-        => ShowAsync(new(title, message, accept, true, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: chineseAccept));
+    public Task<bool> ConfirmAsync(string title, string message, string accept, string? chineseTitle = null, string? chineseMessage = null, string? chineseAccept = null, string? sql = null)
+        => ShowAsync(new(title, message, accept, true, Sql: sql, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: chineseAccept));
     public Task<bool> ShowTableImportAsync(Shared.TableImportOptions options) => ShowAsync(new("Import file", "", "Import file", true, TableImport: options, ChineseTitle: "导入文件"));
     public Task<bool> AlertAsync(string title, string message, string? chineseTitle = null, string? chineseMessage = null)
         => ShowAsync(new(title, message, "OK", false, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: "确定"));

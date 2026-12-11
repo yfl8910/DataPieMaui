@@ -18,6 +18,7 @@ public sealed class QueryResultSnapshot : IDisposable
     public long TotalRows => archive?.RowCount ?? data.RowCount;
     public string Connection { get; }
     public string Source { get; }
+    public DateTimeOffset? ExecutedAt { get; }
     public string GetColumnName(int column) => data.GetColumnName(column);
     public Type GetColumnType(int column) => data.GetColumnType(column);
     public bool IsNull(int row, int column) => data.IsNull(row, column);
@@ -26,7 +27,7 @@ public sealed class QueryResultSnapshot : IDisposable
     public string FormatGridCell(int row, int column) => data.FormatGridCell(row, column);
 
     // The immutable result is shared, without copying rows or binary buffers.
-    public QueryResultSnapshot(QueryPreviewResult data, string connection, string source = "SQL query", QueryResultArchive? archive = null, Action? cancelCapture = null, Func<QueryResultSnapshot, Task>? loadFullResult = null)
+    public QueryResultSnapshot(QueryPreviewResult data, string connection, string source = "SQL query", QueryResultArchive? archive = null, Action? cancelCapture = null, Func<QueryResultSnapshot, Task>? loadFullResult = null, DateTimeOffset? executedAt = null)
     {
         this.data = data;
         this.archive = archive;
@@ -34,12 +35,13 @@ public sealed class QueryResultSnapshot : IDisposable
         LoadFullResult = loadFullResult;
         Connection = connection;
         Source = source;
+        ExecutedAt = executedAt;
     }
     public QueryResultSnapshot SearchFull(Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int>? matchColumns = null,
         CancellationToken cancellation = default)
     {
         if (archive == null) throw new InvalidOperationException("The full query result is not available. Run the query again to enable full-result search.");
-        return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, archive);
+        return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, archive, executedAt: ExecutedAt);
     }
     public bool HasArchive => archive != null;
     public void Export(string path, bool csv)

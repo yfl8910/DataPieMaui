@@ -18,12 +18,23 @@
     }
     else
     {
+        @if (Preview.Current is { } origin)
+        {
+            <div class="preview-origin">
+                <span title="@origin.Connection">@origin.Connection · @origin.Source</span>
+                @if (origin.ExecutedAt is { } executedAt) { <time datetime="@executedAt.ToString("O")">@executedAt.ToLocalTime().ToString("g")</time> }
+            </div>
+        }
         <div class="preview-summary">
+            @if (Preview.Current is { HasArchive: true } current && ExportSnapshot != null)
+            {
+                <button disabled="@previewBusy" @onclick="() => ExportSnapshot(current, false)" title="@L("Export the complete snapshot", "导出完整查询快照")">Excel</button>
+                <button disabled="@previewBusy" @onclick="() => ExportSnapshot(current, true)" title="@L("Export the complete snapshot", "导出完整查询快照")">CSV</button>
+            }
             <button type="button" @onclick="OpenAdvancedSearch" title="@L("Search the complete query result", "搜索全部查询结果")" disabled="@(previewBusy || previewSnapshot.IsCapturing || !previewSnapshot.HasFullResult)">@L("Search", "搜索")</button>
-            <span>@(previewSnapshot.Truncated ? L("First 100 rows", "前 100 行") : L($"{Math.Min(previewOrder.Length, PreviewPageSize):N0} rows", $"{Math.Min(previewOrder.Length, PreviewPageSize):N0} 行"))</span>
+            <span role="status">@PreviewRowSummary</span>
             @if (PreviewHasFilter)
             {
-                <span>@L("Search applied", "已应用搜索")</span>
                 <button type="button" @onclick="ClearAdvancedSearchAsync" disabled="@previewBusy">@L("Clear", "清除")</button>
             }
             @if (previewSnapshot.IsCapturing)
@@ -31,9 +42,8 @@
                 <span role="status">@L("Saving…", "保存中…")</span>
                 <button type="button" @onclick="previewSnapshot.CancelCapture">@L("Cancel", "取消")</button>
             }
-            else if (previewSnapshot.LoadFullResult is { } loadFullResult)
+            else if (Preview.Current is { LoadFullResult: { } loadFullResult } snapshot)
             {
-                var snapshot = previewSnapshot;
                 <button type="button" @onclick="() => loadFullResult(snapshot)">@L("Load full result", "加载完整结果")</button>
             }
             else if (!previewSnapshot.HasFullResult) { <span role="status">@L("Run again to search", "重新查询后可搜索")</span> }
@@ -58,14 +68,21 @@ else
         <button @onclick="BeginAdd" disabled="@(Session.IsBusy || DialogOpen || !Session.CanInsert)">@L("Add record", "新增记录")</button>
         <button @onclick="BeginImport" disabled="@(Session.IsBusy || DialogOpen || Desktop == null)">@L("Import file", "导入文件")</button>
         <button @onclick="BeginEdit" disabled="@(Session.IsBusy || DialogOpen || selected.Count != 1 || !Session.CanEdit)">@L("EDIT", "编辑")</button>
-        <button @onclick="ExportExcelAsync" disabled="@(Session.IsBusy || DialogOpen)" title="@L("Export all rows matching the applied search, across all pages", "导出所有匹配搜索条件的记录，覆盖全部页面")">@L("Export Excel", "导出 Excel")</button>
+        <button @onclick="ExportExcelAsync" disabled="@(Session.IsBusy || DialogOpen)">@L("Export all matching rows", "导出全部匹配记录")</button>
         <button @onclick="RequestDelete" disabled="@(Session.IsBusy || DialogOpen || selected.Count == 0 || !Session.CanEdit)">@L("Delete selected", "删除选中项")</button>
         <button @onclick="() => LoadAsync(Session.Page)" disabled="@(Session.IsBusy || DialogOpen)">@L("Refresh", "刷新")</button>
+        <span role="status">@L($"Selected on this page: {selected.Count:N0}", $"本页已选 {selected.Count:N0} 行")</span>
     </div>
     <SimpleSearch Fields="EditorSearchFields" Value="editorConditions" ValueChanged="SetEditorConditions" OnSearch="ApplyEditorConditionsAsync" OnClear="ClearAdvancedSearchAsync" Disabled="@(Session.IsBusy || DialogOpen)">
         <Actions><button type="button" @onclick="OpenAdvancedSearch">@L("Advanced filters", "高级筛选")</button></Actions>
     </SimpleSearch>
-    @if (Session.AdvancedFilters != null) { <p>@L("Advanced filters are applied. A simple search replaces them.", "已应用高级筛选。执行简单搜索会替换当前条件。")</p> }
+    @if (Session.AdvancedFilters is { } filters && filters.Groups.Any(group => group.Rules.Count > 0))
+    {
+        <p>@L("Active advanced filters:", "当前高级筛选：")
+            @string.Join(L(" AND ", " 且 "), filters.Groups.SelectMany(group => group.Rules).Select(rule =>
+                $"{(rule.Column.Length == 0 ? L("All text fields", "所有文本字段") : rule.Column)} {FilterOperation(rule.Operation)} {string.Join(", ", rule.Values)}".TrimEnd()))
+        </p>
+    }
     @if (!string.IsNullOrEmpty(dialogError)) { <p class="notice" role="alert">@dialogError</p> }
     @if (Session.Conditions.Count > 0) { <p>@L("Active conditions:", "当前条件：") @string.Join(L(" AND ", " 且 "), Session.Conditions.Select(c => c.Column + ": " + c.Text))</p> }
     @if (!Session.CanEdit) { <p class="notice">@L(Session.ReadOnlyReason, "没有可用于安全标识记录的受支持字段。")</p> }
@@ -73,7 +90,7 @@ else
     <TableDataGrid TRow="DataRow" Rows="@(Session.Data.Rows.Cast<DataRow>())" ColumnCount="Session.Data.Columns.Count"
                    CellText="EditorCellText" CellIsNull="EditorCellIsNull" IsSelected="selected.Contains"
                    EmptyText="@(Session.SearchColumn != null || Session.AdvancedFilters != null ? L("No matching records.", "没有匹配的记录。") : L("No records.", "没有记录。"))">
-        <LeadingHeader><label class="page-selection"><input type="checkbox" data-page-select-all data-partial="@(selected.Count > 0 && !AllPageSelected ? "true" : "false")" aria-label="@L("Select all records on this page", "选择本页所有记录")" checked="@AllPageSelected" @onchange="e => SelectPage(e.Value is true)" disabled="@(Session.IsBusy || DialogOpen || Session.Data.Rows.Count == 0)" /> @L("Select all", "全选")</label></LeadingHeader>
+        <LeadingHeader><label class="page-selection"><input type="checkbox" data-page-select-all data-partial="@(selected.Count > 0 && !AllPageSelected ? "true" : "false")" aria-label="@L("Select all records on this page", "选择本页所有记录")" checked="@AllPageSelected" @onchange="e => SelectPage(e.Value is true)" disabled="@(Session.IsBusy || DialogOpen || Session.Data.Rows.Count == 0)" /> @L("Select this page", "全选本页")</label></LeadingHeader>
         <ColumnHeader Context="column">@Session.Data.Columns[column].ColumnName</ColumnHeader>
         <LeadingCell Context="row"><input type="checkbox" aria-label="@L("Select record", "选择记录")" checked="@selected.Contains(row)" @onchange="e => Select(row, e.Value is true)" disabled="@(Session.IsBusy || DialogOpen)" /></LeadingCell>
     </TableDataGrid>
@@ -483,6 +500,21 @@ else if (DialogOpen)
 
 @code {
     [Parameter] public QueryResultSession? Preview { get; set; }
+    [Parameter] public Func<QueryResultSnapshot, bool, Task>? ExportSnapshot { get; set; }
+    private string PreviewRowSummary
+    {
+        get
+        {
+            int shown = Math.Min(previewOrder.Length, PreviewPageSize);
+            if (PreviewHasFilter)
+                return previewSnapshot?.Truncated == true
+                    ? L($"First {shown:N0} matches", $"前 {shown:N0} 条匹配")
+                    : L($"{shown:N0} matches", $"{shown:N0} 条匹配");
+            if (Preview?.Current is { HasArchive: true } result)
+                return L($"Showing {shown:N0} of {result.TotalRows:N0} rows", $"显示 {shown:N0} 行，共 {result.TotalRows:N0} 行");
+            return L($"Preview · {shown:N0} rows", $"预览 · {shown:N0} 行");
+        }
+    }
     [Parameter] public IDesktopServices Desktop { get; set; } = default!;
     [Parameter] public bool IsActive { get; set; } = true;
     protected override bool ShouldRender() => IsActive;

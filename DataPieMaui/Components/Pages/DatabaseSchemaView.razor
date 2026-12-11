@@ -38,10 +38,10 @@
     <section class="object-browser-detail">
         <div class="object-browser-heading">
             <div>
-                @if (selected != null) { <h2 title="@selected.DisplayName">@selected.DisplayName</h2> }
+                @if (selected != null) { <h2 title="@selected.DisplayName">@selected.DisplayName</h2><span class="muted">@ObjectKindLabel(selected.Kind)</span> }
             </div>
             <div class="object-browser-actions">
-                @if (selected is { Kind: "Table" or "View" }) { <button @onclick="OpenSql" title="@L("Open in SQL Workspace", "在 SQL 工作台打开")">SQL</button> }
+                @if (selected is { Kind: "Table" or "View" }) { <button @onclick="OpenSql" title="@L("Open in SQL Workspace", "在 SQL 工作台打开")">@L("Open in SQL Workspace", "在 SQL 工作台打开")</button> }
                 <button @onclick="RefreshAsync" title="@L("Refresh objects", "刷新对象列表")" aria-label="@L("Refresh objects", "刷新对象列表")">↻</button>
             </div>
         </div>
@@ -52,10 +52,10 @@
                 <button @onclick="ImportSelectedTableAsync" disabled="@awaitingPreview">@L("Import file", "导入文件")</button>
                 <button @onclick="ExportSelectedTableAsync" disabled="@awaitingPreview">@L("Export Excel", "导出 Excel")</button>
                 <button @onclick="EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
+                <button @onclick="ToggleStructureAsync" aria-expanded="@showStructure" aria-controls="table-structure" disabled="@State.Busy">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
                 <details class="object-browser-more">
-                    <summary>@L("More", "更多")</summary>
+                    <summary>@L("Dangerous actions", "危险操作")</summary>
                     <div>
-                        <button @onclick="ToggleStructureAsync" aria-expanded="@showStructure" aria-controls="table-structure" disabled="@State.Busy">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
                         <button class="danger" @onclick="ClearSelectedTableAsync">@L("Clear Data", "清空数据")</button>
                         <button class="danger" @onclick="DropSelectedTableAsync">@L("DROP TABLE", "删除表")</button>
                     </div>
@@ -106,6 +106,13 @@
     </section>
 </div>
 @code {
+    private string ObjectKindLabel(string kind) => kind switch
+    {
+        "Table" => L("Table", "表"),
+        "View" => L("View", "视图"),
+        _ => L("Procedure", "存储过程")
+    };
+
     private string search { get => Context.ObjectBrowser.Search; set => Context.ObjectBrowser.Search = value; }
     private bool sidebarHidden { get => Context.ObjectBrowser.SidebarHidden; set => Context.ObjectBrowser.SidebarHidden = value; }
     private QueryResultSnapshot? objectPreview;

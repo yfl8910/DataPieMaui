@@ -22,6 +22,16 @@
         <p class="muted">@L("Connect to SQL Server or SQLite to use database migration.", "连接 SQL Server 或 SQLite 后即可使用数据库迁移。")</p>
     }
 </section>
+@if (Workspace.Conversion.OutputPath is { } path)
+{
+    <section class="card" role="status">
+        <h2>@L("Migration progress", "迁移进度")</h2>
+        <p>@L("Output:", "输出：") @path</p>
+        <p style="white-space:pre-wrap">@(State.Converting
+            ? L(State.Status, State.ChineseStatus ?? State.Status)
+            : L(Workspace.Conversion.Summary ?? "", Workspace.Conversion.ChineseSummary ?? ""))</p>
+    </section>
+}
 @if (State.DatabaseType == "SQLSERVER")
 {
     <section class="card">

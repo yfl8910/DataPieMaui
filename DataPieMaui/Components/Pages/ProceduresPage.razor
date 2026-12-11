@@ -13,7 +13,15 @@
     <ObjectSelection Items="VisibleProcedures" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)
     {
-        <div class="actions"><button class="primary" @onclick="RunProceduresAsync">@L("Run selected procedures", "运行选中的存储过程")</button><button @onclick="ClearSelection">@L("Clear selection", "清除选择")</button></div>
+        var selected = VisibleProcedures.Where(item => item.Selected).ToArray();
+        @if (selected.Length > 0)
+        {
+            <details>
+                <summary>@L($"Review execution order ({selected.Length})", $"查看执行顺序（{selected.Length} 项）")</summary>
+                <ol>@foreach (var item in selected) { <li>@item.DisplayName</li> }</ol>
+            </details>
+        }
+        <div class="actions"><button class="primary" @onclick="RunProceduresAsync" disabled="@(selected.Length == 0 || IsOperationRunning)">@L("Run selected procedures", "运行选中的存储过程")</button><button @onclick="ClearSelection" disabled="@(selected.Length == 0 || IsOperationRunning)">@L("Clear selection", "清除选择")</button></div>
     }
 </section>
 

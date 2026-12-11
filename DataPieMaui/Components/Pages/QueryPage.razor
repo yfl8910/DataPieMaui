@@ -62,22 +62,13 @@
                 <button aria-pressed="@(Workbench.Tab == tab)" @onclick="() => Workbench.Tab = tab">@(tab == "results" ? L("Results", "结果") : tab == "messages" ? L("Messages", "消息") : L("History", "历史"))</button>
             }
             <span class="sql-toolbar-spacer"></span>
-            @if (Workbench.Tab == "results" && Results.Current is { HasArchive: false } && Workbench.ResultSql.Length > 0)
+            @if (QueryBusy)
             {
-                <button disabled="@QueryBusy" @onclick="LoadFullResultAsync" title="@L("Run again to enable full-result search and export", "重新执行查询，启用全量搜索和导出")">@L("Full result…", "完整结果…")</button>
-            }
-            @if (Workbench.Tab == "results" && Results.Current?.HasArchive == true)
-            {
-                <button disabled="@QueryBusy" title="@L("Export captured results to Excel", "将本次查询结果导出为 Excel")" @onclick="() => ExportCapturedAsync(false)">Excel</button>
-                <button disabled="@QueryBusy" title="@L("Export captured results to CSV", "将本次查询结果导出为 CSV")" @onclick="() => ExportCapturedAsync(true)">CSV</button>
-            }
-            @if (QueryBusy || Workbench.ElapsedMilliseconds > 0)
-            {
-                <span role="status">@(QueryBusy ? L("Running…", "运行中…") : Workbench.ElapsedMilliseconds + " ms")</span>
+                <span role="status">@L("Running…", "运行中…")</span>
             }
         </div>
         <div class="workspace-session sql-inline-results" hidden="@(!IsActive || Workbench.Tab != "results" || ExpandDesigner || ExpandEditor)">
-            <TableEditor Preview="Results" Desktop="Desktop" IsActive="@(IsActive && Workbench.Tab == "results")" />
+            <TableEditor Preview="Results" Desktop="Desktop" ExportSnapshot="Context.Preview.ExportAsync" IsActive="@(IsActive && Workbench.Tab == "results")" />
         </div>
         @if (Workbench.Tab == "messages")
         {
@@ -151,7 +142,6 @@
         Results.Set(null);
         Workbench.Error = null;
         Workbench.Message = "";
-        Workbench.ResultSql = "";
         Workbench.ElapsedMilliseconds = 0;
         Workbench.Tab = "results";
         QuerySummary = "Run a preview to open the query results.";
@@ -218,7 +208,6 @@
         try
         {
             await Context.Preview.LoadAsync(sql, "SQL designer", watch, openResults: false, quick: true);
-            Workbench.ResultSql = sql;
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
         }
@@ -254,7 +243,6 @@
         try
         {
             await Context.Preview.LoadAsync(sql, "SQL query", watch, openResults: false, quick: true);
-            Workbench.ResultSql = sql;
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Message = Context.QuerySummary;
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
@@ -270,15 +258,8 @@
             State.SetStatus("Query failed.", "查询失败，请查看消息。");
         }
     });
-    public Task LoadFullResultAsync() => Context.Operations.RunReadAsync("Load full result", async watch =>
-    {
-        if (Context.Preview.IsRunning || string.IsNullOrWhiteSpace(Workbench.ResultSql)) return;
-        var sql = Workbench.ResultSql;
-        if (!await Dialogs.ConfirmAsync("Load full result", "Run the preview SQL again and save every row for search and export? Source data may have changed.", "Load",
-            "读取完整结果", "将重新执行预览时的 SQL 并保存全部记录，用于搜索和导出。源数据可能已变化。", "读取")) return;
-        await Context.Preview.LoadAsync(sql, "SQL query", watch, openResults: false);
-        Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
-    });
+    public Task LoadFullResultAsync() => Results.Current is { LoadFullResult: { } load } snapshot
+        ? load(snapshot) : Task.CompletedTask;
 
     public Task OpenResultsAsync() => RunAsync("Open results", async watch =>
     {
@@ -331,12 +312,4 @@
             $"数据导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{Path.GetFullPath(path)}");
     });
 
-    public Task ExportCapturedAsync(bool csv) => RunAsync("Export preview", async watch =>
-    {
-        if (Results.Current is not { HasArchive: true } captured) return;
-        var path = await Desktop.SaveAsync("Query preview", csv ? ".csv" : ".xlsx");
-        if (path == null) return;
-        watch.Start();
-        await Task.Run(() => captured.Export(path, csv));
-    });
 }

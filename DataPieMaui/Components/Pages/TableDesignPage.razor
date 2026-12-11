@@ -22,6 +22,10 @@
 <div class="table-design-sql">
     <label>@L("SQL editor", "SQL 编辑器")<textarea class="sql-editor" @bind="Form.CreateTableSql" @bind:event="oninput" spellcheck="false" placeholder="@L("Generate CREATE TABLE SQL from an Excel worksheet", "根据 Excel 工作表生成 CREATE TABLE 语句")"></textarea></label>
     <details class="table-design-notes"><summary>@L("Type inference and creation notes", "类型推断和建表说明")</summary><p class="muted">@L("Types are inferred from the first 1,000 data rows after the header; blank cells and whitespace-only text are ignored. Later rows may require wider types or text lengths. Review the SQL before creating the table. Text stays text; mixed or empty columns use text. An Id column defaults to an auto-incrementing primary key (case-insensitive); edit the SQL to change this. Generated SQL does not replace existing tables. This operation creates the structure only.", "系统根据表头后的前 1,000 行推断类型，忽略空单元格和纯空白文本。后续行可能需要更大的数值范围或文本长度，请在建表前检查 SQL。文本列、混合类型列和空列均使用文本类型。Id 列默认设为自增主键（不区分大小写），可在 SQL 中调整。此操作仅创建表结构，已有表会保留。")</p></details>
+    @if (IsStaleDraft)
+    {
+        <p class="callout" role="status">@L("The current SQL was generated for another file or worksheet. Generate again, or review the draft before using it.", "当前 SQL 来自其他文件或工作表。请重新生成，或核对现有草稿后再使用。")</p>
+    }
     <div class="actions"><button class="primary" @onclick="CreateAsync" disabled="@(string.IsNullOrWhiteSpace(Form.CreateTableSql))">@L("Create table", "创建表")</button></div>
 </div>
 
@@ -42,6 +46,10 @@ else
         Notify();
     }
     public Task DropTableAsync() => Context.TableActions.DropAsync(Form.DropTable);
+    private bool IsStaleDraft => !string.IsNullOrWhiteSpace(Form.CreateTableSql)
+        && Form.GeneratedTableSql is { } source
+        && (source.File != Form.CreateTablePath || source.Sheet != Form.CreateTableSheet);
+
     public Task BrowseAsync() => RunAsync("Read Excel worksheets", async watch =>
     {
         var path = await Desktop.OpenAsync(".xlsx", ".xls");
@@ -51,22 +59,31 @@ else
         Form.CreateTablePath = path;
         Form.CreateTableSheets = sheets;
         Form.CreateTableSheet = sheets.FirstOrDefault() ?? "";
-        Form.CreateTableSql = "";
     });
     public Task GenerateAsync() => RunAsync("Generate table SQL", async watch =>
     {
         var path = Required(Form.CreateTablePath, L("Select an Excel file.", "请选择 Excel 文件。"));
         var sheet = Required(Form.CreateTableSheet, L("Select a worksheet.", "请选择工作表。"));
         var type = Type;
+        if (!string.IsNullOrWhiteSpace(Form.CreateTableSql) && Form.CreateTableSql != Form.GeneratedTableSql?.Sql
+            && !await Dialogs.ConfirmAsync("Replace SQL draft", "Generating again will replace your edited SQL.", "Replace",
+                "替换 SQL 草稿", "重新生成将替换你编辑过的 SQL。", "替换")) return;
         watch.Start();
         var sql = await Task.Run(() => ExcelTableSql.Generate(path, sheet, type));
         Form.CreateTableSql = sql;
+        Form.GeneratedTableSql = (path, sheet, sql);
     });
     public Task CreateAsync() => RunAsync("Create table", async watch =>
     {
         var sql = Required(Form.CreateTableSql, L("Generate and review the SQL first.", "请先生成并检查 SQL。"));
-        if (!await Dialogs.ConfirmAsync("Create table", "Execute the SQL currently shown in the editor against " + State.Connection + "? Review all changes before continuing.", "Create",
-            "创建表", $"将在 {State.Connection} 中执行编辑器显示的 SQL。请核对更改后继续。", "创建")) return;
+        bool stale = IsStaleDraft;
+        string source = stale && Form.GeneratedTableSql is { } generated ? $"{Path.GetFileName(generated.File)} / {generated.Sheet}" : "";
+        string english = (stale ? $"This draft was generated from {source}.\n\n" : "")
+            + $"Execute the SQL shown in the editor against {State.Connection}?";
+        string chinese = (stale ? $"当前草稿来自 {source}。\n\n" : "")
+            + $"将在 {State.Connection} 中执行编辑器显示的 SQL。是否继续？";
+        if (!await Dialogs.ConfirmAsync(stale ? "Use previous SQL draft" : "Create table", english, "Create",
+            stale ? "使用旧 SQL 草稿" : "创建表", chinese, "创建", sql: sql)) return;
         watch.Start();
         await Task.Run(() => { using var access = Database.OpenAccess(); access.ExecuteSql(sql); });
         watch.Stop();

@@ -16,7 +16,11 @@
             <label>@L("Username", "用户名")<input @bind="Model.Form.UserName" @bind:event="oninput" disabled="@(Model.Form.Authentication == "Windows")" autocomplete="off" /></label>
             <label>@L("Password", "密码")<input type="password" @bind="Model.Form.Password" @bind:event="oninput" disabled="@(Model.Form.Authentication == "Windows")" autocomplete="off" /></label>
         </div>
-        <div class="actions align-end"><button @onclick="LoadDatabasesAsync">@L("Load databases", "加载数据库列表")</button><label class="grow">@L("Database", "数据库")<select @bind="Model.Form.DatabaseName"><option value="">@L("Select a database", "选择数据库")</option>@foreach (var name in Model.Databases) { <option value="@name">@name</option> }</select></label><button class="primary" @onclick="ConnectServerAsync">@L("Connect and save", "连接并保存")</button></div>
+        <div class="actions align-end"><button @onclick="LoadDatabasesAsync">@L("Load databases", "加载数据库列表")</button><label class="grow">@L("Database", "数据库")<select @bind="Model.Form.DatabaseName"><option value="">@L("Select a database", "选择数据库")</option>@foreach (var name in Model.Databases) { <option value="@name">@name</option> }</select></label><button @onclick="ConnectServerOnceAsync" disabled="@(!CanConnectServer)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectServerAsync" disabled="@(!CanConnectServer)">@L("Connect and save", "连接并保存")</button></div>
+        @if (!CanConnectServer)
+        {
+            <p class="muted">@L("Enter a server, load its databases, then select a database.", "请输入服务器地址，加载并选择数据库。")</p>
+        }
     }
     else if (Model.Form.ConnectionTab == "Sqlite")
     {
@@ -24,12 +28,12 @@
         <div class="actions align-end"><label class="grow">@L("Database file", "数据库文件")<input @bind="Model.Form.SqlitePath" @bind:event="oninput" placeholder="@L("Path to a SQLite database", "SQLite 数据库文件路径")" /></label><button @onclick="BrowseSqliteAsync">@L("Browse file", "浏览文件")</button></div>
         <label>@L("Password (optional)", "密码（可选）")<input type="password" @bind="Model.Form.SqlitePassword" @bind:event="oninput" autocomplete="off" /></label>
         <p class="muted">@L("Supports SQLCipher 4 databases. Leave blank for unencrypted files. Passwords are used for this session only.", "支持 SQLCipher 4 数据库。未加密的文件可留空。密码仅用于当前会话。")</p>
-        <div class="actions"><button class="primary" @onclick="ConnectSqliteAsync">@L("Connect and save", "连接并保存")</button><button @onclick="CreateSqliteAsync" disabled="@(Model.Form.SqlitePassword.Length > 0)">@L("Create blank database and connect", "创建空数据库并连接")</button></div>
+        <div class="actions"><button @onclick="ConnectSqliteOnceAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectSqliteAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect and save", "连接并保存")</button><button @onclick="CreateSqliteAsync" disabled="@(Model.Form.SqlitePassword.Length > 0)">@L("Create blank database and connect", "创建空数据库并连接")</button></div>
     }
     else
     {
         <h2>@L("Saved connections", "已保存的连接")</h2>
-        <div class="actions align-end"><label class="grow">@L("Connection", "连接")<select value="@Model.Form.SelectedConnectionId" @onchange="Select"><option value="0">@L("Select a connection", "选择连接")</option>@foreach (var item in Model.Connections) { <option value="@item.Id">@item.Dbname · @item.Dbtype</option> }</select></label><button class="primary" @onclick="ConnectSavedAsync">@L("Connect", "连接")</button><button class="danger" @onclick="DeleteConnectionAsync">@L("Delete", "删除")</button></div>
+        <div class="actions align-end"><label class="grow">@L("Connection", "连接")<select value="@Model.Form.SelectedConnectionId" @onchange="Select"><option value="0">@L("Select a connection", "选择连接")</option>@foreach (var item in Model.Connections) { <option value="@item.Id">@item.Dbname · @item.Dbtype</option> }</select></label><button class="primary" @onclick="ConnectSavedAsync" disabled="@(Form.SelectedConnectionId == 0)">@L("Connect", "连接")</button><button class="danger" @onclick="DeleteConnectionAsync" disabled="@(Form.SelectedConnectionId == 0)">@L("Delete", "删除")</button></div>
         <hr /><h2>@L("Connection details", "连接详情")</h2>
         @if (Model.Connections.FirstOrDefault(c => c.Id == Model.Form.SelectedConnectionId)?.Dbtype == "SQLITE")
         {
@@ -90,6 +94,7 @@
         Form.QueryTable = Form.ImportTable;
         Form.Sql = Form.ImportPath = Form.ImportFolder = "";
         Form.CreateTableSql = "";
+        Form.GeneratedTableSql = null;
         Form.DropTable = "";
         Results.Set(null);
         QuerySummary = "Run a preview to open the query results.";
@@ -144,10 +149,13 @@
         Databases = await Task.Run(() => { using var access = DbAccessFactory.Create(connection, "SQLSERVER"); return access.GetDataBaseInfo().ToArray(); });
         Form.DatabaseName = Databases.FirstOrDefault() ?? "";
     });
-    public Task ConnectServerAsync() => RunAsync("Connect to SQL Server", async watch =>
+    private bool CanConnectServer => !string.IsNullOrWhiteSpace(Form.Server) && !string.IsNullOrWhiteSpace(Form.DatabaseName);
+    public Task ConnectServerAsync() => ConnectServerAsync(save: true);
+    private Task ConnectServerOnceAsync() => ConnectServerAsync(save: false);
+    private Task ConnectServerAsync(bool save) => RunAsync("Connect to SQL Server", async watch =>
     {
         var name = Required(Form.DatabaseName, L("Select a database.", "请选择数据库。")); watch.Start();
-        await ConnectAsync(new Dbinfo { Dbname = name, Dbtype = "SQLSERVER", ConnectionStrings = SqlConfig(name).GetConstring() }, true);
+        await ConnectAsync(new Dbinfo { Dbname = name, Dbtype = "SQLSERVER", ConnectionStrings = SqlConfig(name).GetConstring() }, save);
     });
     public Task BrowseSqliteAsync() => RunAsync("Select SQLite file", async watch =>
     {
@@ -155,11 +163,13 @@
         if (path == null) return;
         watch.Start(); Form.SqlitePath = path; Form.SqlitePassword = "";
     });
-    public Task ConnectSqliteAsync() => RunAsync("Connect to SQLite", async watch =>
+    public Task ConnectSqliteAsync() => ConnectSqliteAsync(save: true);
+    private Task ConnectSqliteOnceAsync() => ConnectSqliteAsync(save: false);
+    private Task ConnectSqliteAsync(bool save) => RunAsync("Connect to SQLite", async watch =>
     {
         if (!File.Exists(Form.SqlitePath)) throw new FileNotFoundException("Select an existing SQLite database.");
         var path = Path.GetFullPath(Form.SqlitePath); watch.Start();
-        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = "SQLITE", ConnectionStrings = new DBConfig { ProviderName = "SQLITE", DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring() }, true);
+        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = "SQLITE", ConnectionStrings = new DBConfig { ProviderName = "SQLITE", DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring() }, save);
     });
 
     public Task CreateSqliteAsync() => RunAsync("Create SQLite database", async watch =>
