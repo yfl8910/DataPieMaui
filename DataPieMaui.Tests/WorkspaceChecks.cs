@@ -343,6 +343,36 @@ internal static class WorkspaceChecks
             editor.Search("Name", "missing"); await editor.CountTask;
             Check(editor.CountKnown && editor.TotalRows == 0 && editor.Data.Rows.Count == 0, "Zero count was treated as unknown");
         });
+        await test("On-demand editor counts only when requested and follows the current filter", async () =>
+        {
+            string path = Path.Combine(root, "on-demand-count.db");
+            string countConnection = new SQLiteConnectionStringBuilder { DataSource = path }.ToString();
+            using (var database = new SQLiteConnection(countConnection))
+            {
+                database.Open();
+                using var command = new SQLiteCommand("""
+                    CREATE TABLE CountRows(Id INTEGER PRIMARY KEY, Label TEXT);
+                    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<301)
+                    INSERT INTO CountRows SELECT i, CASE WHEN i<=150 THEN 'first' ELSE 'second' END FROM n;
+                    """, database);
+                command.ExecuteNonQuery();
+            }
+            using var editor = DataPieCore.TableEditorSession.Open(countConnection, "SQLITE", "main", "CountRows", countOnDemand: true);
+            Check(editor.HasNext && !editor.CountKnown && !editor.CountPending && editor.CountTask.IsCompleted, "Opening a large table started an automatic count");
+            editor.NavigateToPage(1);
+            Check(editor.Page == 1 && editor.HasNext && !editor.CountKnown && !editor.CountPending, "Paging required an exact count");
+            await editor.RequestCountAsync();
+            Check(editor.CountKnown && editor.TotalRows == 301, "Requested count omitted rows outside the current page");
+            editor.Search("Label", "first");
+            Check(!editor.CountKnown && !editor.CountPending, "A new filter retained or automatically refreshed the count");
+            await editor.RequestCountAsync();
+            Check(editor.CountKnown && editor.TotalRows == 150, "Requested count ignored the active filter");
+            editor.Search("Label", "second");
+            var old = editor.RequestCountAsync();
+            editor.Search("Label", "missing");
+            await old;
+            Check(editor.CountKnown && editor.TotalRows == 0 && !editor.CountPending, "An empty first page did not provide its exact count");
+        });
         await test("Clearing SQL through the menu or typing clears preview data and stale query status", async () =>
         {
             var capture = queryPage.LoadFullResultAsync();

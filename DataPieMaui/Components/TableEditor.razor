@@ -96,8 +96,16 @@ else
     </TableDataGrid>
     <footer><span role="status" style="white-space:pre-wrap">@(message == InitialMessage ? L(InitialMessage, "选择一条记录进行编辑，或选择要删除的记录。可通过翻页查看整张表。") : message)</span><div class="pagination">
         <button @onclick="() => LoadAsync(Session.Page - 1, refreshCount: false)" disabled="@(Session.Page == 0 || Session.IsBusy || DialogOpen)">@L("Previous", "上一页")</button>
-        <span>@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else { <text> · @(Session.CountPending ? L("Counting…", "正在统计…") : L("Total unavailable", "总数暂不可用"))</text> }</span>
+        <span role="status">@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else if (Session.CountPending) { <text> · @L("Counting…", "正在统计…")</text> }</span>
         <button @onclick="() => LoadAsync(Session.Page + 1, refreshCount: false)" disabled="@(!Session.HasNext || Session.IsBusy || DialogOpen)">@L("Next", "下一页")</button>
+        @if (!Session.CountKnown && !Session.CountPending)
+        {
+            <button @onclick="Session.RequestCountAsync" disabled="@(Session.IsBusy || DialogOpen)">@L("Count matching rows", "统计匹配总行数")</button>
+        }
+        @if (Session.CountError is { } countError)
+        {
+            <span role="status" title="@countError">@L("Could not count rows.", "无法统计总行数。")</span>
+        }
     </div></footer>
 </main>
 

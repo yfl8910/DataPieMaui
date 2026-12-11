@@ -13,7 +13,9 @@ namespace DataPieCore;
 public sealed class TableEditorSession : IDisposable
 {
     private bool deferCount;
+    private bool countOnDemand;
     private readonly object countGate = new();
+    private SearchPredicate countPredicate;
     private System.Threading.CancellationTokenSource countCancellation;
     private int countVersion;
     private bool disposed;
@@ -83,13 +85,15 @@ public sealed class TableEditorSession : IDisposable
         destination = databaseType == "SQLSERVER" ? Quote(table.TableSchemaName) + "." + Quote(table.Name) : Quote(table.Name);
     }
 
-    public static TableEditorSession Open(string connectionString, string databaseType, string schema, string name, bool deferCount = false)
+    public static TableEditorSession Open(string connectionString, string databaseType, string schema, string name,
+        bool deferCount = false, bool countOnDemand = false)
     {
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         var table = (access is SqlServerDbAccess sqlServer ? sqlServer.ReadTable(schema, name) : ((SQLiteDbAccess)access).ReadTable(name))
             ?? throw new InvalidOperationException("The selected table is no longer available. Refresh the table list.");
         var editor = new TableEditorSession(connectionString, databaseType, table);
-        editor.deferCount = deferCount;
+        editor.deferCount = deferCount || countOnDemand;
+        editor.countOnDemand = countOnDemand;
         editor.FindLocator(table);
         editor.LoadPage(0);
         return editor;
@@ -375,65 +379,95 @@ public sealed class TableEditorSession : IDisposable
         SearchText = Conditions.FirstOrDefault()?.Text ?? "";
         if (refreshCount)
         {
-            if (deferCount) StartCount(predicate.Sql, predicate.Parameters);
+            if (deferCount) ResetCount(predicate, page == 0 && !hasNext ? next.Rows.Count : null);
             else CountKnown = true;
         }
     }
 
-    private void StartCount(string predicate, IReadOnlyList<SearchParameter> parameters)
+    private void ResetCount(SearchPredicate predicate, int? firstPageTotal)
     {
         lock (countGate)
         {
-            countCancellation?.Cancel();
-            var cancellation = new System.Threading.CancellationTokenSource();
-            countCancellation = cancellation;
-            int version = ++countVersion;
-            CountKnown = false; CountPending = true; CountError = null;
-            CountTask = Task.Run(() =>
+            if (disposed) return;
+            if (!countOnDemand)
             {
-                long? total = null; string error = null;
-                try
-                {
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    using var access = DbAccessFactory.Create(connectionString, databaseType);
-                    access.conn.Open();
-                    using var command = access.conn.CreateCommand();
-                    command.CommandTimeout = 30;
-                    command.CommandText = $"SELECT {(databaseType == "SQLSERVER" ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}"
-                        + (predicate.Length == 0 ? "" : " WHERE " + predicate);
-                    SearchConditions.Bind(command, parameters);
-                    using var registration = cancellation.Token.Register(() =>
-                    {
-                        try
-                        {
-                            if (command.Connection is Microsoft.Data.Sqlite.SqliteConnection sqlite) SQLitePCL.raw.sqlite3_interrupt(sqlite.Handle);
-                            else if (command.Connection is System.Data.SQLite.SQLiteConnection plain) plain.Cancel();
-                            else command.Cancel();
-                        }
-                        catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Count cancellation failed: {0}", ex.Message); }
-                    });
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    total = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-                }
-                catch (Exception ex) { if (!cancellation.IsCancellationRequested) error = ex.Message; }
-                finally
-                {
-                    bool publish;
-                    lock (countGate)
-                    {
-                        publish = !disposed && version == countVersion && !cancellation.IsCancellationRequested;
-                        if (publish)
-                        {
-                            CountPending = false; CountKnown = total.HasValue; CountError = error;
-                            if (total.HasValue) TotalRows = total.Value;
-                            countCancellation = null;
-                        }
-                    }
-                    cancellation.Dispose();
-                    if (publish) CountChanged?.Invoke();
-                }
-            });
+                StartCount(predicate.Sql, predicate.Parameters);
+                return;
+            }
+            countVersion++;
+            countCancellation?.Cancel();
+            countCancellation = null;
+            countPredicate = predicate;
+            CountTask = Task.CompletedTask;
+            CountPending = false;
+            CountKnown = firstPageTotal.HasValue;
+            CountError = null;
+            TotalRows = firstPageTotal.GetValueOrDefault();
         }
+    }
+
+    public Task RequestCountAsync()
+    {
+        lock (countGate)
+        {
+            if (!disposed && countOnDemand && !CountKnown && !CountPending && countPredicate != null)
+                StartCount(countPredicate.Sql, countPredicate.Parameters);
+            return CountTask;
+        }
+    }
+
+    // Called with countGate held so a request always uses the current filter.
+    private void StartCount(string predicate, IReadOnlyList<SearchParameter> parameters)
+    {
+        countCancellation?.Cancel();
+        var cancellation = new System.Threading.CancellationTokenSource();
+        countCancellation = cancellation;
+        int version = ++countVersion;
+        CountKnown = false; CountPending = true; CountError = null;
+        CountTask = Task.Run(() =>
+        {
+            long? total = null; string error = null;
+            try
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                using var access = DbAccessFactory.Create(connectionString, databaseType);
+                access.conn.Open();
+                using var command = access.conn.CreateCommand();
+                command.CommandTimeout = 30;
+                command.CommandText = $"SELECT {(databaseType == "SQLSERVER" ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}"
+                    + (predicate.Length == 0 ? "" : " WHERE " + predicate);
+                SearchConditions.Bind(command, parameters);
+                using var registration = cancellation.Token.Register(() =>
+                {
+                    try
+                    {
+                        if (command.Connection is Microsoft.Data.Sqlite.SqliteConnection sqlite) SQLitePCL.raw.sqlite3_interrupt(sqlite.Handle);
+                        else if (command.Connection is System.Data.SQLite.SQLiteConnection plain) plain.Cancel();
+                        else command.Cancel();
+                    }
+                    catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Count cancellation failed: {0}", ex.Message); }
+                });
+                cancellation.Token.ThrowIfCancellationRequested();
+                total = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+            }
+            catch (Exception ex) { if (!cancellation.IsCancellationRequested) error = ex.Message; }
+            finally
+            {
+                bool publish;
+                lock (countGate)
+                {
+                    publish = !disposed && version == countVersion && !cancellation.IsCancellationRequested;
+                    if (publish)
+                    {
+                        CountPending = false; CountKnown = total.HasValue; CountError = error;
+                        if (total.HasValue) TotalRows = total.Value;
+                        countCancellation = null;
+                    }
+                }
+                cancellation.Dispose();
+                if (publish) CountChanged?.Invoke();
+            }
+        });
     }
 
     public void Dispose()

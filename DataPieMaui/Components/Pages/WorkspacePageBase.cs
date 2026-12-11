@@ -36,7 +36,7 @@ public abstract class WorkspacePageBase : LocalizedComponent
         watch.Start();
         if (Workspace.Tabs.TryActivateEditor(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name)) return;
         string label = State.Connection;
-        var session = await Task.Run(() => DataPieCore.TableEditorSession.Open(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name, deferCount: true));
+        var session = await Task.Run(() => DataPieCore.TableEditorSession.Open(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name, countOnDemand: true));
         await Desktop.ShowTableEditorAsync(session, label);
     }
     private protected static string Required(string value, string message) =>
