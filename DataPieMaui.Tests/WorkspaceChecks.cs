@@ -36,7 +36,7 @@ internal static class WorkspaceChecks
             const string target = "[sales].[订单]";
             string selected = original;
             using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
-            using var renderer = new CalculationSortInteractionChecks.EventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
             await renderer.Dispatcher.InvokeAsync(async () =>
             {
                 var picker = new DataPieMaui.Components.Shared.ImportTargetPicker();
@@ -237,10 +237,6 @@ internal static class WorkspaceChecks
                 Check(!tabs.HasPendingEdits && tabs.Active == preview && tabs.Items.Count == 1, "Closing did not restore the remaining tab");
                 tabs.Close(preview, discardDraft: false);
                 Check(tabs.Active == null && tabs.Items.Count == 0, "Closing the last tab did not return to the workspace");
-                var analysis = new DataPieMaui.Services.Shared.DataAnalysisSession(DataPieCore.TableAnalysis.Open(connection, "SQLITE", "", "Items"), "SQLite");
-                tabs.ShowAnalysis(analysis);
-                tabs.ShowAnalysis(new(DataPieCore.TableAnalysis.Open(connection, "SQLITE", "main", "Items"), "Renamed connection"));
-                Check(tabs.Items.Count == 1 && tabs.Active?.Analysis == analysis, "Reopening analysis replaced its settings or duplicated its results");
             }
             finally { tabs.Release(); }
             return Task.CompletedTask;
@@ -604,7 +600,7 @@ internal static class WorkspaceChecks
             var names = workspace.Context.Exports.Single(x => x.Name == "ItemNames");
             var many = workspace.Context.Exports.Single(x => x.Name == "ManyRows");
             await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
-            using var renderer = new CalculationSortInteractionChecks.EventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
             try
             {
                 await renderer.Dispatcher.InvokeAsync(async () =>
@@ -1012,13 +1008,11 @@ internal static class WorkspaceChecks
             Check(desktop.TableEditor?.TableName == "Items" && desktop.TableEditor.Data.Rows.Count > 0, "Schema editor did not receive selected table");
             Check(workspace.Context.Tables.Contains("Items"), "Edit removed table");
             desktop.TableEditor!.Data.Dispose();
-            await page.AnalyzeSelectedTableAsync();
-            Check(desktop.Analysis?.Source.TableName == "Items" && desktop.Analysis.Result == null && desktop.Analysis.Source.TextColumns.Contains("Name"), "Schema analysis opened the wrong source or ran before Analyze");
         });
         await test("Schema table double-click loads the inline preview", async () =>
         {
             using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
-            using var renderer = new CalculationSortInteractionChecks.EventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
             await renderer.Dispatcher.InvokeAsync(async () =>
             {
                 var page = new DatabaseSchemaView { Workspace = workspace };
@@ -1240,8 +1234,6 @@ internal static class WorkspaceChecks
     {
         public int ResultWindows { get; private set; }
         public DataPieCore.TableEditorSession? TableEditor { get; private set; }
-        public DataPieMaui.Services.Shared.DataAnalysisSession? Analysis { get; private set; }
-        public Task ShowDataAnalysisAsync(DataPieMaui.Services.Shared.DataAnalysisSession session) { Analysis = session; return Task.CompletedTask; }
         public Task ShowTableEditorAsync(DataPieCore.TableEditorSession session, string connectionLabel) { TableEditor = session; return Task.CompletedTask; }
         public Func<Task<string?>> Save { get; set; } = () => Task.FromResult<string?>(null);
         public Func<Task<string?>> NewSave { get; set; } = () => Task.FromResult<string?>(null);

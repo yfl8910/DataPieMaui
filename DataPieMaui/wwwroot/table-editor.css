@@ -15,6 +15,8 @@
 .editor-dialog[data-maximized=true] .dialog-header { cursor: default; }
 .editor-dialog:has(.dialog-resize-handle) .dialog-actions { padding-right: 34px; }
 .dialog-body > p { margin-bottom: 16px; }
+.dialog-body input:not([type=checkbox]), .dialog-body select { min-width: 0; width: 100%; padding: 8px; font: inherit; border: 1px solid #cbd5df; border-radius: 6px; }
+.dialog-body h3 { font-size: 15px; }
 .workspace-session .dialog-actions { border-top: 1px solid #d8e0e9; justify-content: flex-end; }
 .edit-fields { display: grid; gap: 16px; }
 .edit-field { min-width: 0; }

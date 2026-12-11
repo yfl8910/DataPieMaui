@@ -29,13 +29,6 @@ long Count(string path, string table)
 }
 try
 {
-    if (args.Contains("--analysis-only"))
-    {
-        await DataAnalysisChecks.Run(root, Test);
-        await AnalysisTemplateChecks.Run(root, Test);
-        Console.WriteLine($"{passed} regression checks passed.");
-        return 0;
-    }
     await SqlCipherChecks.Run(root, Test);
     await Test("Import targets distinguish SQL Server schemas and quote qualified names", () =>
     {
@@ -632,11 +625,8 @@ try
     await QueryResultsChecks.Run(Test);
     await TableEditorChecks.Run(root, Test);
     await SqlServerScriptChecks.Run(root, Test);
-    await DataAnalysisChecks.Run(root, Test);
-    await ParameterAnalysisChecks.Run(root, Test);
     await UnifiedAdvancedSearchChecks.Run(root, Test);
     await ExcelExporterChecks.Run(root, Test);
-    await AnalysisTemplateChecks.Run(root, Test);
     await SearchConditionChecks.Run(root, Test);
     await WorkspaceChecks.Run(root, Test, args.Contains("--render-ui"));
     Console.WriteLine($"{passed} regression checks passed.");

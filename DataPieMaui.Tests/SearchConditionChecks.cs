@@ -39,23 +39,6 @@ internal static class SearchConditionChecks
             }
             finally { session.Data.Dispose(); }
         });
-        await test("Independent AND filters drive analysis groups totals and complete exports", () =>
-        {
-            var source = TableAnalysis.Open(cs, "SQLITE", "main", "Orders");
-            var request = new AnalysisRequest(new[] { "Customer", "Product" }, new[] { new AnalysisCalculation("Amount", "SUM") }, Conditions: conditions);
-            var result = source.AnalyzeWithTotals(request);
-            Check(result.Groups.RowCount == 1 && Convert.ToInt64(result.Totals.GetValue(0, 1)) == 167 && Convert.ToDouble(result.Totals.GetValue(0, 0)) == 84168, "Filters used OR or reused one keyword across fields");
-            var none = source.AnalyzeWithTotals(request with { Conditions = new[] { new SearchCondition("Customer", "A"), new("Customer", "B") } });
-            Check(none.Groups.RowCount == 0 && Convert.ToInt64(none.Totals.GetValue(0, 1)) == 0, "Repeated-field filters did not use AND");
-            var literal = source.AnalyzeWithTotals(request with { Conditions = new[] { new SearchCondition("Customer", "%_!['"), new("Product", "P") } });
-            Check(Convert.ToInt64(literal.Totals.GetValue(0, 1)) == 1, "Literal wildcard escaping failed");
-            var injection = source.AnalyzeWithTotals(request with { Conditions = new[] { new SearchCondition("Customer", "A' OR 1=1 --") } });
-            Check(injection.Groups.RowCount == 0, "Condition value was interpreted as SQL");
-            string output = Path.Combine(root, "and-analysis.xlsx"); source.Export(request, output);
-            using var exported = MiniExcelLibs.MiniExcel.QueryAsDataTable(output, useHeaderRow: true);
-            Check(exported.Rows.Count == 2 && Convert.ToInt64(exported.Rows[0]["Records"]) == 167, "Export did not reuse AND filters");
-            return Task.CompletedTask;
-        });
         await test("Table editor AND search persists across paging and retains typed search and failed-search state", () =>
         {
             var session = TableEditorSession.Open(cs, "SQLITE", "", "Orders");
@@ -138,6 +121,5 @@ internal static class SearchConditionChecks
         public Task<string?> FolderAsync() => Task.FromResult<string?>(null);
         public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
         public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;
-        public Task ShowDataAnalysisAsync(DataPieMaui.Services.Shared.DataAnalysisSession session) => Task.CompletedTask;
     }
 }

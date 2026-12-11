@@ -72,12 +72,8 @@ internal static class SqlCipherChecks
             editor.Search(null, ""); Check(editor.TotalRows == 1, "Delete failed");
             return Task.CompletedTask;
         });
-        await test("SQLCipher analysis and parameterized procedure scripts retain credentials", () =>
+        await test("SQLCipher parameterized procedure scripts retain credentials", () =>
         {
-            var analysis = TableAnalysis.Open(connectionString, "SQLITE", "main", "Items");
-            var request = new AnalysisRequest(new[] { "Label" }, new[] { new AnalysisCalculation("Amount", "SUM") });
-            var result = analysis.Analyze(request);
-            Check(result.RowCount == 1 && Convert.ToInt64(result.GetValue(0, 1)) == 10, "Encrypted analysis failed");
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(connectionString, "SQLITE");
             using (var connection = SQLiteConnections.Create(connectionString))
             {

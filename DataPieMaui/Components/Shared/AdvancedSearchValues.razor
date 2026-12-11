@@ -1,11 +1,11 @@
 @inherits LocalizedComponent
-<div class="analysis-filter-values">
+<div class="advanced-search-values">
     @if (Operation == "In")
     {
         @for (int index = 0; index < Values.Count; index++)
         {
             int slot = index;
-            <div class="analysis-filter-value"><input aria-label="@($"{Label} value {slot + 1}")" type="@InputType" step="any" value="@Values[slot]" @onchange="e => Change(slot, e.Value?.ToString() ?? string.Empty)" /><button type="button" @onclick="() => Remove(slot)" aria-label="@L("Remove value", "移除值")">×</button></div>
+            <div class="advanced-search-value"><input aria-label="@($"{Label} value {slot + 1}")" type="@InputType" step="any" value="@Values[slot]" @onchange="e => Change(slot, e.Value?.ToString() ?? string.Empty)" /><button type="button" @onclick="() => Remove(slot)" aria-label="@L("Remove value", "移除值")">×</button></div>
         }
         <button type="button" @onclick="Add">@L("Add value", "添加值")</button>
     }

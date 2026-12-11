@@ -162,7 +162,7 @@ else if (DialogOpen)
 }
 @if (searchDialogOpen)
 {
-    <AdvancedSearch Fields="AdvancedFields" Settings="AdvancedSettings" Validate="ValidateAdvanced" ExternalError="@dialogError" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
+    <AdvancedSearch Fields="AdvancedFields" Conditions="@(Preview == null ? Session.Conditions : previewConditions)" Filters="@(Preview == null ? Session.AdvancedFilters : previewAdvanced)" Validate="ValidateAdvanced" ExternalError="@dialogError" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
 }
 </div>
 </CascadingValue>
@@ -190,8 +190,7 @@ else if (DialogOpen)
     private static bool SupportedPreviewType(Type type) => type == typeof(string) || type == typeof(bool) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
     private IReadOnlyList<AnalysisFilterField> AdvancedFields => Preview == null ? Session.FilterFields : previewSnapshot == null ? [] : Enumerable.Range(0, previewSnapshot.ColumnCount).Where(i => SupportedPreviewType(previewSnapshot.GetColumnType(i)))
         .Select(i => new AnalysisFilterField(i.ToString(CultureInfo.InvariantCulture), TableEditorSession.FilterKind(previewSnapshot.GetColumnType(i)), previewSnapshot.GetColumnName(i))).ToArray();
-    private AnalysisRequest AdvancedSettings => new([], [], Conditions: Preview == null ? Session.Conditions : previewConditions, Filters: Preview == null ? Session.AdvancedFilters : previewAdvanced);
-    private bool PreviewHasFilter => previewConditions.Count > 0 || (previewAdvanced?.Groups.Any(g => g.Rules.Count > 0) ?? false) || (previewAdvanced?.CommonRules?.Count > 0);
+    private bool PreviewHasFilter => previewConditions.Count > 0 || (previewAdvanced?.Groups.Any(g => g.Rules.Count > 0) ?? false);
     private SearchColumn ResolvePreviewColumn(string name)
     {
         if (previewSnapshot == null || !int.TryParse(name, out int index) || index < 0 || index >= previewSnapshot.ColumnCount || !SupportedPreviewType(previewSnapshot.GetColumnType(index))) throw new ArgumentException("Select a supported preview column.");

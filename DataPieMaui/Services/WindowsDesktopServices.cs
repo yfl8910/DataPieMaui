@@ -14,7 +14,4 @@ internal sealed class WindowsDesktopServices(Func<Window?> owner, Shared.Workspa
 
     public Task ShowTableEditorAsync(DataPieCore.TableEditorSession session, string connectionLabel)
         => MainThread.InvokeOnMainThreadAsync(() => tabs.ShowEditor(session, connectionLabel));
-
-    public Task ShowDataAnalysisAsync(Shared.DataAnalysisSession session)
-        => MainThread.InvokeOnMainThreadAsync(() => tabs.ShowAnalysis(session));
 }

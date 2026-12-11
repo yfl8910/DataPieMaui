@@ -156,7 +156,7 @@ public sealed class TableEditorSession : IDisposable
     {
         if (config == null) return SearchConditions.BuildAnd(conditions, databaseType, ResolveSearchColumn);
         var text = Data.Columns.Cast<DataColumn>().Where(c => c.DataType == typeof(string) && IsSearchable(c.ColumnName)).Select(c => ResolveSearchColumn(c.ColumnName)).ToArray();
-        return AnalysisFilters.Build(config, null, databaseType, ResolveSearchColumn, text);
+        return AnalysisFilters.Build(config, databaseType, ResolveSearchColumn, text);
     }
 
     // Export every row matching the applied search, independently of the current page.

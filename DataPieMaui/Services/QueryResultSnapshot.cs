@@ -6,7 +6,6 @@ namespace DataPieMaui.Services;
 public sealed class QueryResultSnapshot : IDisposable
 {
     private readonly QueryPreviewResult data;
-    private readonly IReadOnlyList<AnalysisNumberFormat>? formats;
     private readonly QueryResultArchive? archive;
     private Action? cancelCapture;
     internal Func<QueryResultSnapshot, Task>? LoadFullResult { get; }
@@ -25,22 +24,11 @@ public sealed class QueryResultSnapshot : IDisposable
     public object GetValue(int row, int column) => data.GetValue(row, column);
     public string FormatCell(int row, int column) => data.FormatDisplayCell(row, column);
     public string FormatGridCell(int row, int column) => data.FormatGridCell(row, column);
-    public string FormatGroupedCell(int row, int column) => data.GetValue(row, column) switch
-    {
-        IFormattable number when number is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal
-            => formats != null && column < formats.Count && formats[column] is { Kind: not "Auto" } format
-                ? number.ToString(format.Code(), System.Globalization.CultureInfo.CurrentCulture)
-                : GetColumnName(column).Contains('%')
-                ? number.ToString("0.0%", System.Globalization.CultureInfo.CurrentCulture)
-                : number.ToString("N2", System.Globalization.CultureInfo.CurrentCulture),
-        _ => FormatCell(row, column)
-    };
 
     // The immutable result is shared, without copying rows or binary buffers.
-    public QueryResultSnapshot(QueryPreviewResult data, string connection, string source = "SQL query", IReadOnlyList<AnalysisNumberFormat>? formats = null, QueryResultArchive? archive = null, Action? cancelCapture = null, Func<QueryResultSnapshot, Task>? loadFullResult = null)
+    public QueryResultSnapshot(QueryPreviewResult data, string connection, string source = "SQL query", QueryResultArchive? archive = null, Action? cancelCapture = null, Func<QueryResultSnapshot, Task>? loadFullResult = null)
     {
         this.data = data;
-        this.formats = formats;
         this.archive = archive;
         this.cancelCapture = cancelCapture;
         LoadFullResult = loadFullResult;
@@ -51,7 +39,7 @@ public sealed class QueryResultSnapshot : IDisposable
         CancellationToken cancellation = default)
     {
         if (archive == null) throw new InvalidOperationException("The full query result is not available. Run the query again to enable full-result search.");
-        return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, formats, archive);
+        return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, archive);
     }
     public bool HasArchive => archive != null;
     public void Export(string path, bool csv)

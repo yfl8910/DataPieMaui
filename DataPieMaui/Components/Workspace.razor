@@ -91,10 +91,6 @@
                             {
                                 <TableEditor Session="editor" ConnectionLabel="@tab.ConnectionLabel" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
                             }
-                            else if (tab.Analysis is { } analysis)
-                            {
-                                <DataAnalysis Session="analysis" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
-                            }
                         </ChildContent>
                         <ErrorContent><div class="callout danger">@L("Close and reopen this page to try again.", "请关闭并重新打开此页面。")</div></ErrorContent>
                     </ErrorBoundary>
@@ -139,9 +135,7 @@
     private string L(string english, string chinese) => language == "zh-CN" ? chinese : english;
     private string TabTitle(WorkspaceTab tab) => tab.Editor is { } editor
         ? L("Edit", "编辑") + " · " + editor.TableName
-        : tab.Analysis is { } analysis
-            ? L("Analysis", "分析") + " · " + analysis.Source.TableName
-            : L("Query results", "查询结果");
+        : L("Query results", "查询结果");
 
     private async Task CloseTabAsync(WorkspaceTab tab)
     {

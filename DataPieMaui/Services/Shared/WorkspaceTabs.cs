@@ -6,9 +6,8 @@ internal sealed class WorkspaceTab
 {
     public QueryResultSession? Preview { get; init; }
     public TableEditorSession? Editor { get; init; }
-    public DataAnalysisSession? Analysis { get; init; }
     public string ConnectionLabel { get; init; } = "";
-    public bool IsBusy => Editor?.IsBusy == true || Analysis?.Busy == true;
+    public bool IsBusy => Editor?.IsBusy == true;
     public bool HasDraft => Editor?.HasDraft == true;
 
     public void Release()
@@ -47,15 +46,6 @@ internal sealed class WorkspaceTabs
             return;
         }
         var tab = new WorkspaceTab { Editor = session, ConnectionLabel = connectionLabel };
-        tabs.Add(tab);
-        Activate(tab);
-    }
-
-    public void ShowAnalysis(DataAnalysisSession session)
-    {
-        var existing = tabs.Find(tab => tab.Analysis?.Source.MatchesSource(session.Source) == true);
-        if (existing != null) { Activate(existing); return; }
-        var tab = new WorkspaceTab { Analysis = session };
         tabs.Add(tab);
         Activate(tab);
     }

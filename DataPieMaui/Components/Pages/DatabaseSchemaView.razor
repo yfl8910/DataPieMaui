@@ -52,7 +52,6 @@
                 <button @onclick="ImportSelectedTableAsync" disabled="@awaitingPreview">@L("Import file", "导入文件")</button>
                 <button @onclick="ExportSelectedTableAsync" disabled="@awaitingPreview">@L("Export Excel", "导出 Excel")</button>
                 <button @onclick="EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
-                <button @onclick="AnalyzeSelectedTableAsync">@L("Data analysis", "数据分析")</button>
                 <details class="object-browser-more">
                     <summary>@L("More", "更多")</summary>
                     <div>
@@ -77,7 +76,7 @@
         else
         {
             <div class="object-browser-actions">
-                @if (selected.Kind == "View") { <button @onclick="QuerySelectedViewAsync">@L("Query data", "查询数据")</button><button @onclick="AnalyzeSelectedViewAsync">@L("Data analysis", "数据分析")</button> }
+                @if (selected.Kind == "View") { <button @onclick="QuerySelectedViewAsync">@L("Query data", "查询数据")</button> }
                 @if (selected.Kind == "Procedure") { <button @onclick="RunSelectedProcedureAsync">@L("Run", "运行")</button> }
                 <button @onclick="ShowDefinitionAsync">@L("View definition", "查看定义")</button>
             </div>
@@ -163,7 +162,6 @@
     }
     private string YesNo(bool value) => value ? L("Yes", "是") : L("No", "否");
     public Task QuerySelectedViewAsync() => selected is { Kind: "View" } item ? Context.Preview.PreviewObjectAsync(item) : Task.CompletedTask;
-    public Task AnalyzeSelectedViewAsync() => selected is { Kind: "View" } item ? Context.TableActions.AnalyzeViewAsync(item) : Task.CompletedTask;
     public Task RunSelectedProcedureAsync() => selected is { Kind: "Procedure" } item ? Context.ProcedureActions.RunSingleAsync(item) : Task.CompletedTask;
     private TableStruct SelectedTable()
     {
@@ -204,7 +202,6 @@
         await SelectAsync(item, reload: true);
         if (!disposed && selected == item && previewError == null) State.SetStatus(status, chineseStatus);
     }
-    public Task AnalyzeSelectedTableAsync() => Context.TableActions.AnalyzeAsync(SelectedTable());
     public async Task DropSelectedTableAsync()
     {
         var table = SelectedTable();

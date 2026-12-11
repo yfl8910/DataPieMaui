@@ -22,7 +22,7 @@ internal static class UnifiedAdvancedSearchChecks
             db.Open(); using var cmd = new SQLiteCommand("CREATE TABLE Orders(Id INTEGER PRIMARY KEY, Customer TEXT, Qty INTEGER, SoldAt DATETIME); WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<205) INSERT INTO Orders SELECT x,CASE WHEN x%2=0 THEN 'A' ELSE 'B' END,x,'2026-01-31 12:00:00' FROM n", db); cmd.ExecuteNonQuery();
         }
         var config = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("a", "Customer", "In", "A", "B"), Rule("n", "Qty", "Range", "1", "105") }),
-            new AnalysisFilterGroup(new[] { Rule("m", "Qty", "Greater", "0") }) }, Array.Empty<AnalysisParameter>());
+            new AnalysisFilterGroup(new[] { Rule("m", "Qty", "Greater", "0") }) });
         await test("Table editor advanced AND search applies to all pages, refresh, edit and export", () =>
         {
             var session = TableEditorSession.Open(cs, "SQLITE", "", "Orders");
@@ -52,7 +52,7 @@ internal static class UnifiedAdvancedSearchChecks
             var previewSession = new QueryResultSession(); previewSession.Set(snapshot); var desktop = new Desktop();
             using var preview = new PreviewHarness { Preview = previewSession, Desktop = desktop }; preview.Initialize();
             var filter = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("a", "0", "In", "a", "B"), Rule("n", "1", "Range", "10", "99") }),
-                new AnalysisFilterGroup(new[] { Rule("d", "2", "Range", "2026-01-31", "2026-01-31") }) }, Array.Empty<AnalysisParameter>());
+                new AnalysisFilterGroup(new[] { Rule("d", "2", "Range", "2026-01-31", "2026-01-31") }) });
             await preview.ApplyAdvancedAsync(filter); await preview.CopyAsync(true);
             Check(desktop.Text == snapshot.CopyText(new[] { 1, 2 }), "Preview did not apply typed AND/date conditions");
             await preview.ApplyAdvancedAsync(filter with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("invalid", "1", "Range", "bad", "20") }) } });
@@ -78,18 +78,6 @@ internal static class UnifiedAdvancedSearchChecks
                 });
             }
             finally { session.Data.Dispose(); }
-        });
-        await test("Legacy search migrates without broadening optional conditions", () =>
-        {
-            var advanced = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("a", "Customer", "Equals", "A") }),
-                new AnalysisFilterGroup(new[] { Rule("b", "Customer", "Equals") with { ParameterId = "optional" } }) }, new[] { new AnalysisParameter("optional", "Customer", Array.Empty<string>()) });
-            var source = TableAnalysis.Open(cs, "SQLITE", "", "Orders");
-            var request = new AnalysisRequest(new[] { "Customer" }, Array.Empty<AnalysisCalculation>(), Conditions: new[] { new SearchCondition("Customer", "B") }, Filters: advanced);
-            var before = source.Analyze(request);
-            var merged = AnalysisFilters.MergeLegacy(advanced, request.Conditions, source.FilterFields);
-            var after = source.Analyze(request with { Filters = merged, Conditions = null });
-            Check(before.RowCount == 0 && after.RowCount == 0 && merged.CommonRules!.Count == 1, "Migrated search broadened an optional condition");
-            return Task.CompletedTask;
         });
         await test("Read-only search finds matches after row 1000 without rerunning the original query", async () =>
         {
@@ -143,7 +131,7 @@ internal static class UnifiedAdvancedSearchChecks
                 }
                 await preview.ApplyPreviewConditionsAsync(new[] { new SearchCondition("1", "row 1505") }); await preview.CopyAsync(true);
                 Check(desktop.Text!.Contains("1505\trow 1505") && desktop.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 2, "Simple search did not find rows beyond the initial preview");
-                var config = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("last", "0", "Greater", "1500") }) }, Array.Empty<AnalysisParameter>());
+                var config = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("last", "0", "Greater", "1500") }) });
                 await preview.ApplyAdvancedAsync(config); await preview.CopyAsync(true);
                 Check(desktop.Text!.Contains("1505\trow 1505") && desktop.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 6, "Search did not find matching rows beyond the initial preview");
                 await preview.ApplyAdvancedAsync(config with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("first", "0", "Equals", "1") }) } });
@@ -210,18 +198,6 @@ internal static class UnifiedAdvancedSearchChecks
             }
             catch (OperationCanceledException) { }
         });
-        await test("Data analysis single clear removes both legacy and advanced conditions", async () =>
-        {
-            var source = TableAnalysis.Open(cs, "SQLITE", "", "Orders");
-            var session = new DataAnalysisSession(source, "Test");
-            var component = new DataAnalysis { Session = session };
-            component.ApplyGroups(new[] { "Customer" }); component.ApplyFilters(config);
-            component.SetConditions(new[] { new SearchCondition("Customer", "A") });
-            await component.AnalyzeAsync();
-            Check(session.LastRequest!.Filters != null && session.LastRequest.Conditions!.Count == 1, "Test did not activate both condition types");
-            await component.ClearAllFiltersAsync();
-            Check(session.LastRequest!.Filters == null && session.LastRequest.Conditions!.Count == 0 && session.Result!.RowCount == 3, "Clear search did not remove all filters or rerun analysis");
-        });
     }
     private sealed class PreviewHarness : TableEditor { public void Initialize() => base.OnInitialized(); }
     public sealed class EditorHarness : TableEditor
@@ -245,6 +221,5 @@ internal static class UnifiedAdvancedSearchChecks
         public Task<string?> FolderAsync() => Task.FromResult<string?>(null);
         public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
         public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;
-        public Task ShowDataAnalysisAsync(DataAnalysisSession session) => Task.CompletedTask;
     }
 }

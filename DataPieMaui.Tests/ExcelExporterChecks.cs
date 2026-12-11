@@ -25,11 +25,7 @@ internal static class ExcelExporterChecks
             {
                 string path = Path.Combine(root, $"standard-{formatted}.xlsx");
                 using var reader = table.CreateDataReader();
-                ExcelExporter.Save(path, reader, "Data", new ExcelExportOptions
-                {
-                    Formatted = formatted, CalculationStartColumn = 1, PercentageColumns = [1],
-                    Totals = ["Total", 0.125m, DBNull.Value, DBNull.Value, DBNull.Value]
-                });
+                ExcelExporter.Save(path, reader, "Data", new ExcelExportOptions { Formatted = formatted });
                 Check(!reader.IsClosed, "Exporter disposed caller's reader");
                 using var zip = ZipFile.OpenRead(path);
                 var xml = Read(zip, "xl/worksheets/sheet1.xml");
@@ -37,12 +33,12 @@ internal static class ExcelExporterChecks
                 Check(!xml.Descendants(Ns + "f").Any() && Cell("A2").Descendants(Ns + "t").Single().Value == "=1+1", "Text became a formula");
                 Check(Cell("E2").Descendants(Ns + "t").Single().Value == "1234567890123456789", "Long ID precision was lost");
                 Check(Cell("B2").Element(Ns + "v")!.Value == "0.125" && (string?)Cell("D2").Attribute("t") == "b", "Typed values changed");
-                Check((string?)Cell("C2").Attribute("s") == "4", "Date lost its readable date format");
-                Check(xml.Descendants(Ns + "row").Count() == 4 && Cell("A4").Descendants(Ns + "t").Single().Value == "Total", "Totals were removed");
+                Check((string?)Cell("C2").Attribute("s") == "2", "Date lost its readable date format");
+                Check(xml.Descendants(Ns + "row").Count() == 3, "Worksheet row count changed");
                 Check(xml.Descendants(Ns + "pane").Any() == formatted && xml.Descendants(Ns + "cols").Any() == formatted && xml.Descendants(Ns + "autoFilter").Any() == formatted, "Formatting mode did not control layout");
-                Check((string?)Cell("B2").Attribute("s") == (formatted ? "3" : "0") && (string?)Cell("A1").Attribute("s") == (formatted ? "1" : "0"), "Plain export retained decorative formats");
+                Check((string?)Cell("B2").Attribute("s") == "0" && (string?)Cell("A1").Attribute("s") == (formatted ? "1" : "0"), "Plain export retained decorative formats");
                 using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
-                Check(loaded.Rows.Count == 3 && Convert.ToString(loaded.Rows[0]["Id"]) == "1234567890123456789", "Workbook could not be read back");
+                Check(loaded.Rows.Count == 2 && Convert.ToString(loaded.Rows[0]["Id"]) == "1234567890123456789", "Workbook could not be read back");
             }
             return Task.CompletedTask;
         });

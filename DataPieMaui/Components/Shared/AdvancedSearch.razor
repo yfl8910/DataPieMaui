@@ -1,16 +1,74 @@
+@inherits LocalizedComponent
 @using DataPieCore
-
-<AnalysisFilterDialog Source="Source" Settings="Settings" Fields="Fields"
-                      Validate="Validate" ExternalError="@ExternalError" Disabled="Disabled"
-                      OnApply="OnApply" OnCancel="OnCancel" ApplyLabel="Search" />
-
+<div class="modal-overlay">
+    <section class="editor-dialog advanced-search-dialog" role="dialog" aria-modal="true" aria-labelledby="filter-settings-title" tabindex="-1">
+        <div class="dialog-header"><h2 id="filter-settings-title">@L("Advanced search", "高级搜索")</h2><button data-dialog-close @onclick="OnCancel" aria-label="@L("Close filter settings", "关闭筛选设置")">×</button></div>
+        <div class="dialog-body">
+            <fieldset class="advanced-search-fields" disabled="@Disabled">
+            <p>@L("All conditions must match (AND).", "所有条件都必须匹配（且）。")</p>
+                <section class="advanced-search-conditions">
+                    @foreach (var rule in rules)
+                    {
+                        <div class="advanced-search-rule" @key="rule.Id">
+                            <span>@(rules.IndexOf(rule) == 0 ? "" : L("AND", "且"))</span>
+                            <label>@L("Field", "字段")<select value="@rule.Column" @onchange="e => ChangeField(rule, e.Value?.ToString() ?? string.Empty)"><option value="">@L("All text fields", "所有文本字段")</option>@foreach (var field in Fields) { <option value="@field.Name">@(string.IsNullOrEmpty(field.DisplayName) ? field.Name : field.DisplayName)</option> }</select></label>
+                            <label>@L("Operator", "运算符")<select value="@rule.Operation" @onchange="e => ChangeOperation(rule, e.Value?.ToString() ?? string.Empty)">@foreach (string operation in Choices(rule)) { <option value="@operation">@FilterOperation(operation)</option> }</select></label>
+                            <button @onclick="() => rules.Remove(rule)" aria-label="@L("Remove condition", "移除条件")">×</button>
+                            @if (rule.Operation is not ("IsNull" or "IsNotNull"))
+                            {
+                                <AdvancedSearchValues Kind="@Kind(rule)" Operation="@rule.Operation" Values="rule.Values" ValueChanged="v => ChangeValues(rule, v)" Label="@rule.Column" />
+                            }
+                        </div>
+                    }
+                    <button @onclick="AddRule">@L("Add condition", "添加条件")</button>
+                </section>
+            @if (error.Length > 0) { <p class="dialog-error" role="alert">@error</p> }
+            @if (!string.IsNullOrEmpty(ExternalError)) { <p class="dialog-error" role="alert">@ExternalError</p> }
+            </fieldset>
+        </div>
+        <div class="dialog-actions">
+            <button @onclick="OnCancel" disabled="@Disabled">@L("Cancel", "取消")</button>
+            <button class="primary" @onclick="ApplyAsync" disabled="@Disabled">@L("Search", "搜索")</button>
+        </div>
+    </section>
+</div>
 @code {
-    [Parameter] public TableAnalysis? Source { get; set; }
-    [Parameter, EditorRequired] public AnalysisRequest Settings { get; set; } = default!;
-    [Parameter] public IReadOnlyList<AnalysisFilterField>? Fields { get; set; }
+    [Parameter] public IReadOnlyList<SearchCondition>? Conditions { get; set; }
+    [Parameter] public AnalysisFilterConfig? Filters { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<AnalysisFilterField> Fields { get; set; } = [];
     [Parameter] public Action<AnalysisFilterConfig>? Validate { get; set; }
     [Parameter] public string? ExternalError { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback<AnalysisFilterConfig> OnApply { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
+    private readonly List<Rule> rules = [];
+    private string error = "";
+    private sealed class Rule { public string Id = Guid.NewGuid().ToString("N"), Column = "", Operation = "Contains"; public List<string> Values = []; }
+    protected override void OnInitialized()
+    {
+        var groups = (Filters?.Groups ?? []).Concat(AnalysisFilters.Migrate(Conditions, Fields).Groups);
+        rules.AddRange(groups.SelectMany(g => g.Rules).Select(r => new Rule { Id = r.Id, Column = r.Column, Operation = r.Operation, Values = r.Values.ToList() }));
+        if (rules.Count == 0) AddRule();
+    }
+    private string Kind(Rule rule) => Fields.FirstOrDefault(f => f.Name == rule.Column)?.Kind ?? "Text";
+    private IEnumerable<string> Choices(Rule rule) => string.IsNullOrEmpty(rule.Column) ? new[] { "Contains" } : AnalysisFilters.Operations.Where(o =>
+        (o != "Contains" || Kind(rule) == "Text") && (o != "Range" || Kind(rule) is "Number" or "Date"));
+    private void ChangeField(Rule rule, string field) { rule.Column = field; rule.Operation = Kind(rule) == "Text" ? "Contains" : "Equals"; rule.Values = []; }
+    private void ChangeOperation(Rule rule, string operation) { rule.Operation = operation; rule.Values = []; }
+    private void AddRule() => rules.Add(new Rule());
+    private void ChangeValues(Rule rule, IReadOnlyList<string> values) { rule.Values = values.ToList(); }
+    private async Task ApplyAsync()
+    {
+        if (Disabled) return;
+        error = "";
+        try
+        {
+            bool Active(Rule r) => r.Operation != "Contains" || r.Values.Any(v => !string.IsNullOrEmpty(v));
+            var active = rules.Where(Active).Select(r => new AnalysisFilterRule(r.Id, r.Column, r.Operation, r.Values.ToArray())).ToArray();
+            var config = new AnalysisFilterConfig(active.Length == 0 ? Array.Empty<AnalysisFilterGroup>() : new[] { new AnalysisFilterGroup(active) });
+            Validate?.Invoke(config);
+            await OnApply.InvokeAsync(config);
+        }
+        catch (ArgumentException ex) { error = ex.Message; }
+    }
 }
