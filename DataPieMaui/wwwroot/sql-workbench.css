@@ -130,7 +130,7 @@
 .sql-object-tabs { display:flex; padding:3px; gap:3px; border-radius:8px; background:#eaf0f2; }
 .sql-object-tabs > button { flex:1; border:0; border-radius:6px; background:transparent; color:#748390; font-size:12px; min-height:27px; padding:4px 8px; }
 .sql-object-tabs > button[aria-pressed=true] { background:white; color:#176b64; box-shadow:0 1px 3px #23304310; font-weight:600; }
-.sql-object-list { display:flex; flex-direction:column; gap:2px; padding:2px 0; }
-.sql-object-list .sql-object-name { flex:none; width:100%; min-height:32px; padding:7px 10px; border:0; border-radius:7px; background:transparent; text-align:left; color:#526576; font-size:12px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sql-object-list { display:block; padding:2px 0; }
+.sql-object-list .sql-object-name { display:block; box-sizing:border-box; width:100%; height:32px; min-height:32px; padding:7px 10px; border:0; border-radius:7px; background:transparent; text-align:left; color:#526576; font-size:12px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sql-object-list .sql-object-name:hover:not(:disabled) { background:#edf5f2; color:#176b64; }
 .sql-object-list .sql-object-name[aria-pressed=true] { background:#e1eee8; color:#176b64; font-weight:600; }

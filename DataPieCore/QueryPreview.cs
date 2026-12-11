@@ -44,13 +44,15 @@ public static class QueryPreview
         }
     }
     // Do not rewrite arbitrary SQL: it may contain CTEs, batches or procedures.
-    public static QueryPreviewResult Load(IDbAccess access, string sql, int limit, CancellationToken cancellation = default)
+    public static QueryPreviewResult Load(IDbAccess access, string sql, int limit, CancellationToken cancellation = default,
+        int commandTimeout = 1000)
     {
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
+        cancellation.ThrowIfCancellationRequested();
         if (access.conn.State != ConnectionState.Open) access.conn.Open();
         using var command = access.conn.CreateCommand();
         command.CommandText = sql;
-        command.CommandTimeout = 1000;
+        command.CommandTimeout = commandTimeout;
         using var registration = cancellation.Register(() =>
         {
             try

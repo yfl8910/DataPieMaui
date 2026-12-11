@@ -1035,6 +1035,52 @@ internal static class WorkspaceChecks
                     && renderer.HasElement(id, "class", "object-browser-preview"), "Double-click did not render the table preview");
             });
         });
+        await test("Large object lists defer rows to the viewport", async () =>
+        {
+            using var services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(new NoopJs()).BuildServiceProvider();
+            await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                RenderFragment<string> row = value => builder => builder.AddContent(0, value);
+                async Task<string> Render(string[] items)
+                {
+                    var component = await renderer.RenderComponentAsync<DataPieMaui.Components.Shared.ObjectListViewport<string>>(
+                        ParameterView.FromDictionary(new Dictionary<string, object?> { ["Items"] = items, ["Row"] = row }));
+                    return component.ToHtmlString();
+                }
+                Check((await Render(["SmallListItem"])).Contains("SmallListItem"), "A small list failed to render its rows");
+                var html = await Render(Enumerable.Range(1, 5000).Select(i => $"LargeListItem{i:D5}").ToArray());
+                Check(html.Split("LargeListItem", StringSplitOptions.None).Length <= 101
+                    && !html.Contains("LargeListItem05000"), "The large list rendered rows outside the initial viewport");
+            });
+        });
+        await test("Switching database objects interrupts a slow inline preview", async () =>
+        {
+            using (var db = new SQLiteConnection(connection))
+            {
+                db.Open();
+                using var create = new SQLiteCommand("CREATE VIEW SlowObjectPreview AS WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000000000) SELECT SUM(i) AS Total FROM n;", db);
+                create.ExecuteNonQuery();
+            }
+            await workspace.Context.RefreshSchemaAsync();
+            var slowView = workspace.Context.Database.Schema!.DefinitionObjects.Single(item => item.Name == "SlowObjectPreview");
+            using var page = new DatabaseSchemaView { Workspace = workspace };
+            var slow = page.SelectAsync(slowView);
+            await Task.Delay(150);
+            Check(!slow.IsCompleted, "The slow preview completed before it could be canceled");
+            var fast = new DBUtil.DefinitionObject("Table", "main", "Items");
+            await page.SelectAsync(fast).WaitAsync(TimeSpan.FromSeconds(5));
+            await slow.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(workspace.Context.ObjectBrowser.Selected == fast && !workspace.Context.Operations.IsReadRunning,
+                "The old preview retained the read reservation or replaced the current selection");
+            using (var db = new SQLiteConnection(connection))
+            {
+                db.Open();
+                using var drop = new SQLiteCommand("DROP VIEW SlowObjectPreview;", db);
+                drop.ExecuteNonQuery();
+            }
+            await workspace.Context.RefreshSchemaAsync();
+        });
         await test("Schema table actions import without length validation by default, export all rows and confirm deletion", async () =>
         {
             using (var db = new SQLiteConnection(connection))

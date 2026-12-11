@@ -15,11 +15,12 @@
                 }
             </div>
             <div class="sql-object-list">
-                @foreach (var item in QueryObjects.Where(o => o.Kind == Workbench.ObjectKind && o.Label.Contains(Workbench.Search, StringComparison.OrdinalIgnoreCase)))
-                {
+                <ObjectListViewport Items="VisibleQueryObjects" Context="item">
+                    <Row>
                     <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)"
                             @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.Name</button>
-                }
+                    </Row>
+                </ObjectListViewport>
             </div>
         }
     </aside>
@@ -96,11 +97,51 @@
     private bool QueryBusy => State.Busy || Context.Preview.IsRunning;
     private DBUtil.DbSchema? shownSchema;
     private sealed record QueryObject(string Key, string Name, string Label, string Kind, string SqlName, DBUtil.TableStruct? Table);
-    private IEnumerable<QueryObject> QueryObjects =>
-        Database.Schema!.Tables.Select(t => new QueryObject("table:" + TableSelection.Key(t, Type), t.Name, TableSelection.Label(t, Type), "Table",
-            Type == "SQLSERVER" ? TableSelection.Key(t, Type) : SqlQueryBuilder.QuoteIdentifier(t.Name, Type), t))
-        .Concat(Database.Schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new QueryObject("view:" + o.Schema + "." + o.Name, o.Name, o.DisplayName, "View",
-            Type == "SQLSERVER" ? SqlQueryBuilder.QuoteIdentifier(o.Schema, Type) + "." + SqlQueryBuilder.QuoteIdentifier(o.Name, Type) : SqlQueryBuilder.QuoteIdentifier(o.Name, Type), null)));
+    private DBUtil.DbSchema? indexedSchema;
+    private int indexedTableCount;
+    private IReadOnlyList<DBUtil.DefinitionObject>? indexedDefinitions;
+    private QueryObject[] objects = [], visibleObjects = [];
+    private (string Kind, string Search)? visibleFilter;
+    private QueryObject[] QueryObjects
+    {
+        get
+        {
+            var schema = Database.Schema!;
+            if (!ReferenceEquals(indexedSchema, schema) || indexedTableCount != schema.Tables.Count
+                || !ReferenceEquals(indexedDefinitions, schema.DefinitionObjects))
+            {
+                objects = schema.Tables.Select(table =>
+                {
+                    string key = TableSelection.Key(table, Type);
+                    return new QueryObject("table:" + key, table.Name, TableSelection.Label(table, Type), "Table",
+                        Type == "SQLSERVER" ? key : SqlQueryBuilder.QuoteIdentifier(table.Name, Type), table);
+                }).Concat(schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o =>
+                    new QueryObject("view:" + o.Schema + "." + o.Name, o.Name, o.DisplayName, "View",
+                        Type == "SQLSERVER" ? SqlQueryBuilder.QuoteIdentifier(o.Schema, Type) + "." + SqlQueryBuilder.QuoteIdentifier(o.Name, Type)
+                            : SqlQueryBuilder.QuoteIdentifier(o.Name, Type), null))).ToArray();
+                indexedSchema = schema;
+                indexedTableCount = schema.Tables.Count;
+                indexedDefinitions = schema.DefinitionObjects;
+                visibleFilter = null;
+            }
+            return objects;
+        }
+    }
+    private QueryObject[] VisibleQueryObjects
+    {
+        get
+        {
+            var all = QueryObjects;
+            var filter = (Kind: Workbench.ObjectKind, Search: Workbench.Search);
+            if (visibleFilter != filter)
+            {
+                visibleObjects = all.Where(item => item.Kind == filter.Kind
+                    && item.Label.Contains(filter.Search, StringComparison.OrdinalIgnoreCase)).ToArray();
+                visibleFilter = filter;
+            }
+            return visibleObjects;
+        }
+    }
     private QueryObject? SelectedObject => QueryObjects.FirstOrDefault(o => o.Key == Workbench.SelectedObject);
     protected override void OnInitialized() => Results.Changed += RefreshResults;
     protected override void OnParametersSet()

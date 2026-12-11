@@ -23,12 +23,13 @@
                     var items = FilteredObjects(category.Kind);
                     <details open>
                         <summary>@category.Label <span>@items.Length</span></summary>
-                        @foreach (var item in items)
-                        {
+                        <ObjectListViewport Items="items" Context="item">
+                            <Row>
                             <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)"
                                     @onclick="e => e.Detail > 1 ? Task.CompletedTask : SelectAsync(item)"
                                     @ondblclick="() => PreviewOnDoubleClickAsync(item)" title="@item.DisplayName">@item.DisplayName</button>
-                        }
+                            </Row>
+                        </ObjectListViewport>
                         @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
                     </details>
                 }
@@ -121,6 +122,7 @@
     private bool awaitingPreview;
     private bool disposed;
     private Task previewTask = Task.CompletedTask;
+    private CancellationTokenSource? previewCancellation;
     private DefinitionObject? selected { get => Context.ObjectBrowser.Selected; set => Context.ObjectBrowser.Selected = value; }
     private DbSchema? boundSchema;
     protected override async Task OnParametersSetAsync()
@@ -129,6 +131,7 @@
         boundSchema = Database.Schema;
         Context.ObjectBrowser.Bind(boundSchema);
         selectionVersion++;
+        previewCancellation?.Cancel();
         objectPreview = null; columns = []; showStructure = false; previewError = null;
         if (selected is { } item) await SelectAsync(item);
     }
@@ -150,6 +153,8 @@
     private int indexedTableCount = -1;
     private IReadOnlyList<DefinitionObject>? indexedDefinitions;
     private ILookup<string, DefinitionObject>? indexedObjects;
+    private readonly Dictionary<string, DefinitionObject[]> filteredObjects = new();
+    private string? filterText;
 
     private DefinitionObject[] FilteredObjects(string category)
     {
@@ -164,8 +169,17 @@
             indexedSchema = schema;
             indexedTableCount = tableCount;
             indexedDefinitions = definitions;
+            filteredObjects.Clear();
         }
-        return indexedObjects[category].Where(o => o.DisplayName.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+        string keyword = search.Trim();
+        if (keyword != filterText)
+        {
+            filterText = keyword;
+            filteredObjects.Clear();
+        }
+        if (!filteredObjects.TryGetValue(category, out var matches))
+            filteredObjects[category] = matches = indexedObjects[category].Where(o => o.DisplayName.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return matches;
     }
     private string YesNo(bool value) => value ? L("Yes", "是") : L("No", "否");
     public Task QuerySelectedViewAsync() => selected is { Kind: "View" } item ? Context.Preview.PreviewObjectAsync(item) : Task.CompletedTask;
@@ -233,49 +247,62 @@
     {
         if (State.Busy || disposed) return Task.CompletedTask;
         if (!reload && selected == item && !previewTask.IsCompleted) return previewTask;
+        previewCancellation?.Cancel();
         int version = ++selectionVersion;
         Context.ObjectBrowser.Bind(Database.Schema);
         selected = item; columns = []; showStructure = false;
         objectPreview = null; previewError = null;
         if (item.Kind is not ("Table" or "View")) return Task.CompletedTask;
         var connection = Database.Connection!;
-        return previewTask = LoadPreviewAsync(item, connection, version, previewTask);
+        var cancellation = new CancellationTokenSource();
+        previewCancellation = cancellation;
+        return previewTask = LoadPreviewAsync(item, connection, version, previewTask, cancellation);
     }
-    private async Task LoadPreviewAsync(DefinitionObject item, DatabaseConnectionInfo connection, int version, Task previous)
+    private async Task LoadPreviewAsync(DefinitionObject item, DatabaseConnectionInfo connection, int version, Task previous,
+        CancellationTokenSource cancellation)
     {
-        await previous;
-        if (disposed || version != selectionVersion || !ReferenceEquals(connection, Database.Connection)) return;
-        await Context.Operations.RunReadAsync("Select object", async watch =>
+        try
         {
-            watch.Start();
-            try
+            await previous;
+            if (cancellation.IsCancellationRequested || disposed || version != selectionVersion || !ReferenceEquals(connection, Database.Connection)) return;
+            await Context.Operations.RunReadAsync("Select object", async watch =>
             {
-                var result = await Task.Run(() =>
+                watch.Start();
+                try
                 {
-                    using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
-                    access.conn.Open();
-                    using var command = access.conn.CreateCommand();
-                    string name = ObjectSqlName(item, connection.DatabaseType);
-                    command.CommandText = connection.DatabaseType == "SQLSERVER" ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
-                    command.CommandTimeout = 30;
-                    using var reader = command.ExecuteReader();
-                    return QueryPreviewResult.Read(reader, 100);
-                });
-                if (!disposed && version == selectionVersion && selected == item)
-                    objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
-            }
-            catch (Exception ex) when (!disposed && version == selectionVersion)
-            {
-                previewError = ex.Message;
-                State.SetStatus("Object preview failed.", "对象预览失败。");
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Trace.TraceWarning("Superseded object preview failed: {0}", ex.Message);
-            }
-        });
+                    var result = await Task.Run(() =>
+                    {
+                        using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+                        string name = ObjectSqlName(item, connection.DatabaseType);
+                        string sql = connection.DatabaseType == "SQLSERVER" ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
+                        return QueryPreview.Load(access, sql, 100, cancellation.Token, commandTimeout: 30);
+                    });
+                    if (!disposed && version == selectionVersion && selected == item)
+                        objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+                catch (Exception ex) when (!disposed && version == selectionVersion)
+                {
+                    previewError = ex.Message;
+                    State.SetStatus("Object preview failed.", "对象预览失败。");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Superseded object preview failed: {0}", ex.Message);
+                }
+            });
+        }
+        finally
+        {
+            if (ReferenceEquals(previewCancellation, cancellation)) previewCancellation = null;
+            cancellation.Dispose();
+        }
     }
-    public void Dispose() => disposed = true;
+    public void Dispose()
+    {
+        disposed = true;
+        previewCancellation?.Cancel();
+    }
     private static string ObjectSqlName(DefinitionObject item, string type) => type == "SQLSERVER"
         ? SqlQueryBuilder.QuoteIdentifier(item.Schema, type) + "." + SqlQueryBuilder.QuoteIdentifier(item.Name, type)
         : SqlQueryBuilder.QuoteIdentifier(item.Name, type);
