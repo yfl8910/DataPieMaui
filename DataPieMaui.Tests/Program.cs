@@ -464,14 +464,13 @@ try
     await Test("SQLite procedure conversion and execution", () =>
     {
         var converted = Path.Combine(root, "converted.db");
-        SqlServerToSQLite._cancelled = false;
-        SqlServerToSQLite.dbs = new DbSchema
+        var schema = new DbSchema
         {
             Name = "Converted",
             Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo", Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true }, new Column { Name = "Name", Type = "nvarchar", Default = "", MaxLength = 100, IsNullable = true } } } },
             Procedures = new() { new Proc { Name = "AddItem", SchemaName = "dbo", CreateSql = "CREATE PROCEDURE dbo.AddItem AS BEGIN INSERT INTO dbo.Items (Id, Name) VALUES (1, N'created'); END" } }
         };
-        var result = SqlServerToSQLite.CreateSQLiteDatabase(converted, null, true);
+        var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, converted, null, true);
         Check(result.ProcedureErrors.Count == 0, "Procedure conversion warnings: " + string.Join(";", result.ProcedureErrors));
         using var access = DbAccessFactory.Create(Connection(converted), "SQLITE");
         var proc = access.GetProcs().Single();
@@ -608,13 +607,36 @@ try
         catch (InvalidOperationException) { }
         return Task.CompletedTask;
     });
-    await Test("Conversion cancellation remains effective", () =>
+    await Test("Independent conversions keep their schemas and cancellation separate", async () =>
     {
-        SqlServerToSQLite._cancelled = true;
-        try { SqlServerToSQLite.CreateSQLiteDatabase(Path.Combine(root, "cancelled.db"), null, true); throw new Exception("Expected cancellation"); }
-        catch (ApplicationException ex) when (ex.Message == "User cancelled the conversion") { }
-        finally { SqlServerToSQLite._cancelled = false; }
-        return Task.CompletedTask;
+        DbSchema Schema(string name) => new()
+        {
+            Tables = new() { new TableStruct { Name = name, TableSchemaName = "dbo",
+                Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true } } } }
+        };
+        string FileIn(string folder) => Path.Combine(Directory.CreateDirectory(Path.Combine(root, folder)).FullName, "output.db");
+        string first = FileIn("migration-one"), second = FileIn("migration-two"), canceled = FileIn("migration-canceled");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Task.WhenAll(Task.Run(() => SqlServerToSQLite.CreateSQLiteDatabase(Schema("First"), first, null, true)),
+            Task.Run(() => SqlServerToSQLite.CreateSQLiteDatabase(Schema("Second"), second, null, true)),
+            Task.Run(() =>
+            {
+                try
+                {
+                    SqlServerToSQLite.CreateSQLiteDatabase(Schema("Canceled"), canceled, null, true, cancellation.Token);
+                    throw new Exception("Expected cancellation");
+                }
+                catch (OperationCanceledException ex) when (ex.CancellationToken == cancellation.Token) { }
+            }));
+        string[] TableNames(string path)
+        {
+            using var access = DbAccessFactory.Create(Connection(path), "SQLITE");
+            return access.ShowTables().Select(table => table.Name).ToArray();
+        }
+        Check(TableNames(first).SequenceEqual(new[] { "First" }) && TableNames(second).SequenceEqual(new[] { "Second" }),
+            "Parallel conversions mixed source schemas");
+        Check(!File.Exists(canceled), "A canceled migration created an output file");
     });
     await DefinitionEditChecks.Run(Test);
     await DialogLifecycleChecks.Run(Test);

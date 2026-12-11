@@ -46,7 +46,7 @@ public sealed class WorkspaceController
             Context.Notify();
             return;
         }
-        if (Context.State.Converting) Conversion.CancelConversion();
+        if (Context.State.Converting) _ = Conversion.CancelConversion();
         else Context.State.Status = "An operation is running. Please wait until it finishes before closing the window.";
     }
 }

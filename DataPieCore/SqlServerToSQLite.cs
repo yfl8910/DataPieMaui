@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Diagnostics;
+using System.Threading;
 
 namespace DataPieCore
 {
@@ -18,21 +19,10 @@ namespace DataPieCore
         public List<string> ProcedureErrors { get; } = new List<string>();
     }
 
-   public class SqlServerToSQLite
+    public sealed record SQLiteMigrationProgress(string Table, long RowsCopied);
+
+    public static class SqlServerToSQLite
     {
-
-        public static string sqlConnString;
-
-        public static DbSchema dbs;
-
-        public static volatile bool _cancelled = false;
-
-        public static volatile bool Done = false;
-
-        public static volatile string currentProcessTable;
-
-        public static volatile int TotalCopyed;
-
         /// <summary>
         /// Copies table rows from the SQL Server database to the SQLite database.
         /// </summary>
@@ -41,31 +31,43 @@ namespace DataPieCore
         /// <param name="schema">The schema of the SQL Server database.</param>
         /// <param name="password">The password to use for encrypting the file</param> 
         /// <param name="commandTimeoutSeconds">SQL Server query timeout in seconds; zero disables the timeout.</param>
-        public static void CopySqlServerRowsToSQLiteDB(string sqlConnString, string sqlitePath, string password, int commandTimeoutSeconds = 600,
-            int rowsPerTransaction = 1000)
+        /// <param name="rowsPerTransaction">Maximum rows committed per transaction.</param>
+        /// <param name="cancellation">Cancellation for this copy.</param>
+        /// <param name="progress">Receives committed row counts for this copy.</param>
+        public static long CopySqlServerRowsToSQLiteDB(DbSchema schema, string sqlConnString, string sqlitePath, string password,
+            int commandTimeoutSeconds = 600, int rowsPerTransaction = 1000, CancellationToken cancellation = default,
+            Action<SQLiteMigrationProgress> progress = null)
         {
             if (commandTimeoutSeconds < 0) throw new ArgumentOutOfRangeException(nameof(commandTimeoutSeconds));
             if (rowsPerTransaction < 1) throw new ArgumentOutOfRangeException(nameof(rowsPerTransaction));
-            Done = false;
-            TotalCopyed = 0;
-            currentProcessTable = null;
+            ArgumentNullException.ThrowIfNull(schema);
+            long rowsCopied = 0;
+            string currentTable = null;
             try
             {
-                CheckCancelled();
+                cancellation.ThrowIfCancellationRequested();
                 using var source = new SqlConnection(sqlConnString);
                 source.Open();
                 using var destination = SQLiteConnections.Create(CreateSQLiteConnectionString(sqlitePath, password));
                 destination.Open();
-                foreach (var table in dbs.Tables)
+                foreach (var table in schema.Tables)
                 {
                     long tableStarted = Stopwatch.GetTimestamp();
                     long readTicks = 0, commitTicks = 0;
-                    int initialRows = TotalCopyed;
-                    currentProcessTable = table.TableSchemaName + "." + table.Name;
+                    long initialRows = rowsCopied;
+                    cancellation.ThrowIfCancellationRequested();
+                    currentTable = table.TableSchemaName + "." + table.Name;
+                    progress?.Invoke(new(currentTable, rowsCopied));
                     using var query = new SqlCommand(BuildSqlServerTableQuery(table), source)
                     {
                         CommandTimeout = commandTimeoutSeconds
                     };
+                    using var registration = cancellation.Register(() =>
+                    {
+                        try { query.Cancel(); }
+                        catch (Exception ex) { Trace.TraceWarning("Migration query cancellation failed: {0}", ex.Message); }
+                    });
+                    cancellation.ThrowIfCancellationRequested();
                     using var reader = query.ExecuteReader(CommandBehavior.SequentialAccess);
                     readTicks += Stopwatch.GetTimestamp() - tableStarted;
                     using var insert = BuildSQLiteInsert(table, destination);
@@ -86,7 +88,7 @@ namespace DataPieCore
                                 readTicks += Stopwatch.GetTimestamp() - readStarted;
                                 break;
                             }
-                            CheckCancelled();
+                            cancellation.ThrowIfCancellationRequested();
                             for (int j = 0; j < parameters.Length; j++)
                                 parameters[j].Value = CastValueForColumn(reader[j], types[j]) ?? DBNull.Value;
                             readTicks += Stopwatch.GetTimestamp() - readStarted;
@@ -97,37 +99,43 @@ namespace DataPieCore
                                 long commitStarted = Stopwatch.GetTimestamp();
                                 transaction.Commit();
                                 commitTicks += Stopwatch.GetTimestamp() - commitStarted;
-                                TotalCopyed += batchRows;
+                                rowsCopied += batchRows;
+                                progress?.Invoke(new(currentTable, rowsCopied));
                                 batchRows = 0;
                                 transaction.Dispose();
                                 transaction = destination.BeginTransaction();
                                 insert.Transaction = transaction;
                             }
                         }
-                        CheckCancelled();
+                        cancellation.ThrowIfCancellationRequested();
                         long finalCommit = Stopwatch.GetTimestamp();
                         transaction.Commit();
                         commitTicks += Stopwatch.GetTimestamp() - finalCommit;
-                        TotalCopyed += batchRows;
+                        rowsCopied += batchRows;
+                        progress?.Invoke(new(currentTable, rowsCopied));
                     }
                     finally { transaction.Dispose(); }
                     double elapsed = Stopwatch.GetElapsedTime(tableStarted).TotalSeconds;
                     double read = (double)readTicks / Stopwatch.Frequency;
                     double commit = (double)commitTicks / Stopwatch.Frequency;
                     Trace.TraceInformation("Migration {0}: {1:N0} rows, source read and conversion {2:F3}s, destination work {3:F3}s, commit {4:F3}s.",
-                        currentProcessTable, TotalCopyed - initialRows, read, Math.Max(0, elapsed - read - commit), commit);
+                        currentTable, rowsCopied - initialRows, read, Math.Max(0, elapsed - read - commit), commit);
                 }
+            }
+            catch (SqlException ex) when (cancellation.IsCancellationRequested)
+            {
+                throw new OperationCanceledException("Migration canceled.", ex, cancellation);
             }
             catch (SqlException ex) when (ex.Number == -2)
             {
-                string operation = currentProcessTable == null
+                string operation = currentTable == null
                     ? "opening the SQL Server connection"
-                    : $"reading table '{currentProcessTable}' (query timeout: {commandTimeoutSeconds}s)";
+                    : $"reading table '{currentTable}' (query timeout: {commandTimeoutSeconds}s)";
                 throw new TimeoutException($"Migration timed out while {operation}. " +
-                    $"Rows committed across all tables: {TotalCopyed}. The SQLite file is incomplete; " +
+                    $"Rows committed across all tables: {rowsCopied}. The SQLite file is incomplete; " +
                     "previous batches remain committed. Restart the full migration after resolving the timeout.", ex);
             }
-            finally { Done = true; }
+            return rowsCopied;
         }
         /// <summary>
         /// Used in order to adjust the value received from SQL Servr for the SQLite database.
@@ -398,10 +406,14 @@ namespace DataPieCore
         /// <param name="sqlitePath">The path to the generated DB file.</param>
         /// <param name="schema">The schema of the SQL server database.</param>
         /// <param name="password">The password to use for encrypting the DB or null if non is needed.</param>
-        /// <param name="handler">A handle for progress notifications.</param>
-        public static SQLiteMigrationResult CreateSQLiteDatabase(string sqlitePath, string password, bool createViews)
+        /// <param name="createViews">Whether to translate and create supported views.</param>
+        /// <param name="cancellation">Cancellation for this schema conversion.</param>
+        public static SQLiteMigrationResult CreateSQLiteDatabase(DbSchema schema, string sqlitePath, string password, bool createViews,
+            CancellationToken cancellation = default)
         {
-            var duplicate = dbs.Tables.GroupBy(table => table.Name, StringComparer.OrdinalIgnoreCase)
+            ArgumentNullException.ThrowIfNull(schema);
+            cancellation.ThrowIfCancellationRequested();
+            var duplicate = schema.Tables.GroupBy(table => table.Name, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault(group => group.Count() > 1);
             if (duplicate != null)
                 throw new InvalidOperationException($"Multiple source tables map to SQLite table '{duplicate.Key}'.");
@@ -409,17 +421,18 @@ namespace DataPieCore
             SQLiteConnection.CreateFile(sqlitePath);
             using var connection = SQLiteConnections.Create(CreateSQLiteConnectionString(sqlitePath, password));
             connection.Open();
-            foreach (var table in dbs.Tables)
+            foreach (var table in schema.Tables)
             {
-                CheckCancelled();
+                cancellation.ThrowIfCancellationRequested();
                 AddSQLiteTable(connection, table);
             }
             // SQL Server foreign keys may reference a unique key instead of the primary key.
             int index = 0;
             var indexedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var tablesByName = dbs.Tables.ToDictionary(table => table.Name, StringComparer.OrdinalIgnoreCase);
-            foreach (var key in dbs.Tables.SelectMany(table => table.ForeignKeys))
+            var tablesByName = schema.Tables.ToDictionary(table => table.Name, StringComparer.OrdinalIgnoreCase);
+            foreach (var key in schema.Tables.SelectMany(table => table.ForeignKeys))
             {
+                cancellation.ThrowIfCancellationRequested();
                 var parent = tablesByName[key.ReferencedTableName];
                 if (parent.Columns.Where(column => column.IsPrimaryKey).Select(column => column.Name)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(key.ReferencedColumnNames))
@@ -430,8 +443,11 @@ namespace DataPieCore
                 command.ExecuteNonQuery();
             }
             var result = new SQLiteMigrationResult();
-            if (createViews) result.ViewErrors.AddRange(SQLiteViewMigration.Create(connection, dbs));
-            result.ProcedureErrors.AddRange(SQLiteProcedureScripts.Export(connection, sqlitePath, dbs));
+            cancellation.ThrowIfCancellationRequested();
+            if (createViews) result.ViewErrors.AddRange(SQLiteViewMigration.Create(connection, schema));
+            cancellation.ThrowIfCancellationRequested();
+            result.ProcedureErrors.AddRange(SQLiteProcedureScripts.Export(connection, sqlitePath, schema));
+            cancellation.ThrowIfCancellationRequested();
             return result;
         }
 
@@ -635,16 +651,6 @@ namespace DataPieCore
                 return true;
             return false;
         }
-
-        private static void CheckCancelled()
-        {
-            if (_cancelled)
-                throw new ApplicationException("User cancelled the conversion");
-        }
-
-
-
-
 
     }
 }

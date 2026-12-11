@@ -68,10 +68,6 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
             if (State.Converting) SetConversionCanceled();
             else State.SetStatus(title + " canceled.", "操作已取消。");
         }
-        catch (ApplicationException ex) when (ex.Message == "User cancelled the conversion")
-        {
-            SetConversionCanceled();
-        }
         catch (Exception ex)
         {
             watch.Stop();

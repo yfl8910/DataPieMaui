@@ -103,21 +103,25 @@ internal sealed class DatabaseOperations
         access.ExecuteSql(SqlQueryBuilder.BuildDropTable(table, Connection!.DatabaseType));
     });
 
-    public string ConvertToSqlite(string path)
+    public string ConvertToSqlite(string path, CancellationToken cancellation, Action<SQLiteMigrationProgress> progress)
     {
-        if (Connection?.DatabaseType != "SQLSERVER" || Schema == null)
+        if (Connection is not { DatabaseType: "SQLSERVER" } connection || Schema == null)
             throw new InvalidOperationException("Connect to SQL Server first.");
-        using var access = (SqlServerDbAccess)OpenAccess();
-        // The existing converter has process-wide state. The UI serializes all operations.
-        var fullTables = access.ShowTables();
-        access.LoadForeignKeys(fullTables);
-        Schema.ViewDefinitions = access.ReadViewDefinitions();
-        Schema.Procedures = access.ReadProcedureDefinitions();
-        SqlServerToSQLite.dbs = new DbSchema { Name = Schema.Name, Tables = fullTables, ViewDefinitions = Schema.ViewDefinitions, Procedures = Schema.Procedures };
-        var migration = SqlServerToSQLite.CreateSQLiteDatabase(path, null, true);
-        SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(access.ConnectionString, path, null);
+        var schema = new DbSchema { Name = Schema.Name };
+        cancellation.ThrowIfCancellationRequested();
+        using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+        schema.Tables = access.ShowTables();
+        cancellation.ThrowIfCancellationRequested();
+        access.LoadForeignKeys(schema.Tables);
+        cancellation.ThrowIfCancellationRequested();
+        schema.ViewDefinitions = access.ReadViewDefinitions();
+        cancellation.ThrowIfCancellationRequested();
+        schema.Procedures = access.ReadProcedureDefinitions();
+        var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true, cancellation);
+        long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, path, null,
+            cancellation: cancellation, progress: progress);
         var warnings = migration.ViewErrors.Concat(migration.ProcedureErrors).ToArray();
-        return $"Copied {SqlServerToSQLite.TotalCopyed:N0} rows. View conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
+        return $"Copied {rows:N0} rows. View conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
             + (warnings.Length == 0 ? "" : Environment.NewLine + string.Join(Environment.NewLine, warnings));
     }
 }
