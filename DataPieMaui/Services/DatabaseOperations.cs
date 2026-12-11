@@ -117,9 +117,11 @@ internal sealed class DatabaseOperations
         schema.ViewDefinitions = access.ReadViewDefinitions();
         cancellation.ThrowIfCancellationRequested();
         schema.Procedures = access.ReadProcedureDefinitions();
-        var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true, cancellation);
-        long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, path, null,
+        using var output = new SQLiteMigrationOutput(path);
+        var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, output.DatabasePath, null, true, cancellation);
+        long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, output.DatabasePath, null,
             cancellation: cancellation, progress: progress);
+        output.Publish(cancellation);
         var warnings = migration.ViewErrors.Concat(migration.ProcedureErrors).ToArray();
         return $"Copied {rows:N0} rows. View conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
             + (warnings.Length == 0 ? "" : Environment.NewLine + string.Join(Environment.NewLine, warnings));

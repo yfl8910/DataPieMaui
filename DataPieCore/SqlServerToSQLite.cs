@@ -132,8 +132,7 @@ namespace DataPieCore
                     ? "opening the SQL Server connection"
                     : $"reading table '{currentTable}' (query timeout: {commandTimeoutSeconds}s)";
                 throw new TimeoutException($"Migration timed out while {operation}. " +
-                    $"Rows committed across all tables: {rowsCopied}. The SQLite file is incomplete; " +
-                    "previous batches remain committed. Restart the full migration after resolving the timeout.", ex);
+                    $"Rows committed across all tables: {rowsCopied}. Restart the migration after resolving the timeout.", ex);
             }
             return rowsCopied;
         }
@@ -461,6 +460,7 @@ namespace DataPieCore
         {
             SQLiteConnectionStringBuilder builder = new SQLiteConnectionStringBuilder();
             builder.DataSource = sqlitePath;
+            builder.Pooling = false;
             if (password != null)
                 builder.Password = password;
             builder.PageSize = 4096;

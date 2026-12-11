@@ -632,8 +632,30 @@ namespace DataPieCore
             return new Script { Metadata = JsonSerializer.Deserialize<Metadata>(header.Substring(Header.Length)), Sql = reader.ReadToEnd() };
         }
 
-        private static string Folder(string database)
+        private static string LegacyFolder(string database)
             => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(database)), "StoredProcedures");
+
+        internal static string MigrationFolder(string database)
+            => Path.Combine(LegacyFolder(database), Path.GetFileName(database));
+
+        private static string Folder(string database)
+        {
+            string scoped = MigrationFolder(database);
+            return Directory.Exists(scoped) ? scoped : LegacyFolder(database);
+        }
+
+        internal static void ValidateMigrationExport(string database)
+        {
+            string folder = MigrationFolder(database);
+            if (!Directory.Exists(folder) || !File.Exists(IndexPath(database)))
+                throw new IOException("The migrated procedure index is missing.");
+            foreach (string name in ActiveNames(database))
+            {
+                var script = Read(Path.Combine(folder, name + ".txt"));
+                if (!string.Equals(script.Metadata?.DatabaseFile, Path.GetFileName(database), StringComparison.OrdinalIgnoreCase))
+                    throw new IOException($"The migrated procedure '{name}' belongs to another database.");
+            }
+        }
 
         private static string IndexPath(string database)
             => Path.Combine(Folder(database), ".datapie-" + Hash(Path.GetFileName(database).ToUpperInvariant()) + ".json");

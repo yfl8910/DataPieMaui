@@ -224,7 +224,7 @@ SUBSTRING conversion uses compact `substr` when the start is a positive integer 
 
 YEAR/MONTH/DAY convert directly to integer casts of SQLite strftime. NULL or unparseable dates return NULL using SQLite behavior rather than forcing an overflow error; this differs from SQL Server error handling for invalid date text. LEFT with a nonnegative integer literal length uses compact substr.
 
-When distributing a converted SQLite database, keep its generated `StoredProcedures` folder alongside it. SQLite procedures are handled as converted scripts; unsupported SQL is reported in warnings. A canceled or failed conversion may leave an incomplete output database, which should be regenerated before use.
+When distributing a converted SQLite database, keep its generated `StoredProcedures` folder alongside it. New migrations store scripts in a subfolder named after the database file. Existing shared-folder exports remain readable. The application validates the staged database and script index before publishing, and cancellation before publishing preserves the previous output. Unsupported SQL is reported in the conversion results.
 
 ### Database migration: SQL Server object script
 

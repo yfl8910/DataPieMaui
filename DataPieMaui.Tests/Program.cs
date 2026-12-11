@@ -638,6 +638,56 @@ try
             "Parallel conversions mixed source schemas");
         Check(!File.Exists(canceled), "A canceled migration created an output file");
     });
+    await Test("Migration publication isolates scripts and preserves old output on cancellation and replacement failure", () =>
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(root, "migration-publication")).FullName;
+        string first = Path.Combine(directory, "first.db"), second = Path.Combine(directory, "second.db");
+        DbSchema Schema(int value) => new()
+        {
+            Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo",
+                Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true } } } },
+            Procedures = new() { new Proc { Name = "AddItem", SchemaName = "dbo",
+                CreateSql = $"CREATE PROCEDURE dbo.AddItem AS BEGIN INSERT INTO dbo.Items (Id) VALUES ({value}); END" } }
+        };
+        SQLiteMigrationOutput Stage(string path, int value)
+        {
+            var output = new SQLiteMigrationOutput(path);
+            SqlServerToSQLite.CreateSQLiteDatabase(Schema(value), output.DatabasePath, null, true);
+            Sql(output.DatabasePath, $"INSERT INTO Items VALUES({value * 10})");
+            SQLiteConnection.ClearAllPools();
+            return output;
+        }
+        using (var output = Stage(first, 1)) output.Publish(default);
+        using (var output = Stage(second, 2)) output.Publish(default);
+        File.WriteAllText(Path.Combine(directory, "StoredProcedures", "legacy.txt"), "legacy");
+        using (var output = Stage(first, 3))
+        using (var cancellation = new CancellationTokenSource())
+        {
+            cancellation.Cancel();
+            try { output.Publish(cancellation.Token); throw new Exception("Expected cancellation"); }
+            catch (OperationCanceledException) { }
+        }
+        using (var output = Stage(first, 3))
+        using (var lockedTarget = new FileStream(first, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try { output.Publish(default); throw new Exception("Expected locked database replacement to fail"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        using (var db = DbAccessFactory.Create(Connection(first), "SQLITE"))
+        {
+            Check(Convert.ToInt64(db.GetDataTable("SELECT Id FROM Items").Rows[0][0]) == 10, "The original database was replaced");
+            db.RunProcedure("AddItem");
+            Check(Convert.ToInt64(db.GetDataTable("SELECT MIN(Id) FROM Items").Rows[0][0]) == 1, "The original procedures were not restored");
+        }
+        using (var db = DbAccessFactory.Create(Connection(second), "SQLITE"))
+        {
+            db.RunProcedure("AddItem");
+            Check(Convert.ToInt64(db.GetDataTable("SELECT MIN(Id) FROM Items").Rows[0][0]) == 2, "Another database's procedure was overwritten");
+        }
+        Check(File.Exists(Path.Combine(directory, "StoredProcedures", "legacy.txt"))
+            && !Directory.EnumerateDirectories(directory, ".dp-*").Any(), "Publication affected unrelated files or left a staging directory");
+        return Task.CompletedTask;
+    });
     await DefinitionEditChecks.Run(Test);
     await DialogLifecycleChecks.Run(Test);
     await ProcedureExecutionChecks.Run(Test);

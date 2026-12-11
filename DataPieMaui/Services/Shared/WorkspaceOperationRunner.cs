@@ -85,6 +85,6 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     }
 
     private void SetConversionCanceled() => State.SetStatus(
-        "Conversion canceled. The output database may be incomplete. Export it again before use.",
-        "转换已取消。输出数据库可能不完整，请重新导出后再使用。");
+        "Conversion canceled before publishing.",
+        "转换已取消，尚未发布输出。");
 }

@@ -5,8 +5,8 @@
     {
         <div class="migration-mark">SQL Server <span>→</span> SQLite</div><h2>@L("Create a SQLite database", "创建 SQLite 数据库")</h2>
         <p>@L("Export tables, supported views, and procedure scripts from the current SQL Server database.", "导出当前 SQL Server 数据库中的表、受支持的视图和存储过程脚本。")</p>
-        <div class="callout">@L("Keep the generated", "请将生成的") <strong>StoredProcedures</strong> @L("folder alongside the output database. Unsupported SQL is reported in the conversion results.", "文件夹与输出数据库放在同一目录。转换结果会列出不支持的 SQL。")</div>
-        <p class="muted">@L("Progress appears in the status bar. You can request cancellation while conversion is running. A canceled or failed conversion may leave an incomplete database.", "进度显示在状态栏，转换期间可以取消。转换取消或失败时，输出数据库可能不完整。")</p>
+        <div class="callout">@L("Keep the generated", "请将生成的") <strong>StoredProcedures</strong> @L("folder alongside the output database. Each database has its own script subfolder. Unsupported SQL is reported in the conversion results.", "文件夹与输出数据库放在同一目录。每个数据库都有自己的脚本子文件夹。转换结果会列出不支持的 SQL。")</div>
+        <p class="muted">@L("You can cancel before publishing. The database and scripts are checked before the destination is replaced.", "可以在发布前取消。数据库和脚本会先通过校验，再替换目标输出。")</p>
         <div class="actions"><button class="primary" disabled="@(Model.State.DatabaseType != "SQLSERVER")" @onclick="ConvertSqliteAsync">@L("Choose destination and convert", "选择保存位置并转换")</button></div>
     }
     else if (State.DatabaseType == "SQLITE")
