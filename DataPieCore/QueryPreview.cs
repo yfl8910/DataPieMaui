@@ -7,52 +7,81 @@ namespace DataPieCore;
 
 public static class QueryPreview
 {
+    internal static QueryPreviewResult Load(string connectionString, string databaseType, string sql, int limit,
+        CancellationToken cancellation = default, int commandTimeout = 1000)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        using var access = DbAccessFactory.Create(connectionString, databaseType);
+        return Load(access, sql, limit, cancellation, commandTimeout);
+    }
+
+    internal static (QueryPreviewResult Preview, QueryResultArchive Archive) LoadFull(string connectionString, string databaseType,
+        string sql, int limit, Action<QueryPreviewResult> previewReady, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        using var access = DbAccessFactory.Create(connectionString, databaseType);
+        return LoadFull(access, sql, limit, previewReady, cancellation);
+    }
+
     public static (QueryPreviewResult Preview, QueryResultArchive Archive) LoadFull(IDbAccess access, string sql, int limit,
         Action<QueryPreviewResult> previewReady = null, CancellationToken cancellation = default)
     {
-        if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
-        cancellation.ThrowIfCancellationRequested();
-        if (access.conn.State != ConnectionState.Open) access.conn.Open();
-        using var command = access.conn.CreateCommand(); command.CommandText = sql; command.CommandTimeout = 1000;
-        using var registration = DbCommandCancellation.Register(command, cancellation);
+        ValidateLimit(limit);
+        QueryResultArchive archive = null;
         try
         {
-            cancellation.ThrowIfCancellationRequested();
-            using var reader = command.ExecuteReader();
-            var archive = QueryResultArchive.Capture(reader, limit, previewReady, cancellation, out var first);
-            try
+            var preview = Execute(access.conn, sql, 1000, cancellation, (_, reader) =>
             {
-                cancellation.ThrowIfCancellationRequested();
-                return (first, archive);
-            }
-            catch { archive.Dispose(); throw; }
+                archive = QueryResultArchive.Capture(reader, limit, previewReady, cancellation, out var first);
+                return first;
+            });
+            return (preview, archive);
         }
-        catch (System.Data.Common.DbException ex) when (cancellation.IsCancellationRequested)
+        catch
         {
-            throw new OperationCanceledException("Query canceled.", ex, cancellation);
+            archive?.Dispose();
+            throw;
         }
     }
     // Do not rewrite arbitrary SQL: it may contain CTEs, batches or procedures.
     public static QueryPreviewResult Load(IDbAccess access, string sql, int limit, CancellationToken cancellation = default,
         int commandTimeout = 1000)
     {
+        ValidateLimit(limit);
+        return Execute(access.conn, sql, commandTimeout, cancellation, (command, reader) =>
+        {
+            var result = QueryPreviewResult.Read(reader, limit);
+            if (result.Truncated) command.Cancel();
+            return result;
+        });
+    }
+
+    private static void ValidateLimit(int limit)
+    {
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
-        cancellation.ThrowIfCancellationRequested();
-        if (access.conn.State != ConnectionState.Open) access.conn.Open();
-        using var command = access.conn.CreateCommand();
-        command.CommandText = sql;
-        command.CommandTimeout = commandTimeout;
-        using var registration = DbCommandCancellation.Register(command, cancellation);
+    }
+
+    private static T Execute<T>(IDbConnection connection, string sql, int timeout, CancellationToken cancellation,
+        Func<IDbCommand, IDataReader, T> read)
+    {
+        if (timeout < 0) throw new ArgumentOutOfRangeException(nameof(timeout));
         cancellation.ThrowIfCancellationRequested();
         try
         {
-        using var reader = command.ExecuteReader();
-        var result = QueryPreviewResult.Read(reader, limit);
-        if (result.Truncated) command.Cancel();
-        cancellation.ThrowIfCancellationRequested();
-        return result;
+            if (connection.State != ConnectionState.Open) connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.CommandTimeout = timeout;
+            using var registration = DbCommandCancellation.Register(command, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            using var reader = command.ExecuteReader();
+            T result = read(command, reader);
+            cancellation.ThrowIfCancellationRequested();
+            return result;
         }
         catch (System.Data.Common.DbException ex) when (cancellation.IsCancellationRequested)
-        { throw new OperationCanceledException("Preview canceled.", ex, cancellation); }
+        {
+            throw new OperationCanceledException("Query canceled.", ex, cancellation);
+        }
     }
 }

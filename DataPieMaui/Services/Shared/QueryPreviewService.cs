@@ -80,12 +80,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             Notify();
             if (quick)
             {
-                var info = connection;
-                var data = await Task.Run(() =>
-                {
-                    using var access = DBUtil.DbAccessFactory.Create(info.ConnectionString, info.DatabaseType);
-                    return QueryPreview.Load(access, sql, PreviewLimit, cancellation.Token);
-                });
+                var data = await Task.Run(() => QueryPreview.Load(connection.ConnectionString, connection.DatabaseType,
+                    sql, PreviewLimit, cancellation.Token));
                 string sqlToReload = fullSql ?? sql;
                 var loadFullResult = CreateFullResultAction(results, connection, source, sqlToReload);
                 results.Set(new QueryResultSnapshot(data, State.Connection, source, loadFullResult: loadFullResult, executedAt: started));
@@ -95,7 +91,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
                 State.SetStatus(summary, data.Truncated ? "已显示前 100 行，完整结果尚未读取。" : $"{data.RowCount:N0} 行");
                 if (openResults) await Desktop.ShowTablePreviewAsync(results);
             }
-            else await CaptureAsync(results, sql, source, watch, cancellation, openResults, started,
+            else await CaptureAsync(results, connection, sql, source, watch, cancellation, openResults, started,
                 CreateFullResultAction(results, connection, source, sql));
         }
         finally
@@ -105,7 +101,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         }
     }
 
-    private async Task CaptureAsync(QueryResultSession results, string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults, DateTimeOffset started,
+    private async Task CaptureAsync(QueryResultSession results, DatabaseConnectionInfo info, string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults, DateTimeOffset started,
         Func<QueryResultSnapshot, Task>? loadFullResult)
     {
         string connection = State.Connection;
@@ -114,7 +110,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         {
             try
             {
-                return Database.CaptureQuery(sql, PreviewLimit, data => firstPage.TrySetResult(data), cancellation.Token);
+                return QueryPreview.LoadFull(info.ConnectionString, info.DatabaseType, sql, PreviewLimit,
+                    data => firstPage.TrySetResult(data), cancellation.Token);
             }
             finally { firstPage.TrySetResult(null); }
         });

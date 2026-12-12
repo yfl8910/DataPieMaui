@@ -272,10 +272,10 @@
                 {
                     var result = await Task.Run(() =>
                     {
-                        using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
                         string name = ObjectSqlName(item, connection.DatabaseType);
                         string sql = connection.DatabaseType == "SQLSERVER" ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
-                        return QueryPreview.Load(access, sql, 100, cancellation.Token, commandTimeout: 30);
+                        return QueryPreview.Load(connection.ConnectionString, connection.DatabaseType,
+                            sql, 100, cancellation.Token, commandTimeout: 30);
                     });
                     if (!disposed && version == selectionVersion && selected == item)
                         objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
