@@ -10,7 +10,7 @@
         </div>
     }
     else { <h2>@L("Available procedures", "可用存储过程")</h2> }
-    <ObjectSelection Items="VisibleProcedures" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
+    <ObjectSelection Items="VisibleProcedures" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)
     {
         var selected = VisibleProcedures.Where(item => item.Selected).ToArray();

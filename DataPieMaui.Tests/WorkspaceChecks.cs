@@ -797,6 +797,19 @@ internal static class WorkspaceChecks
             await using var provider = services.BuildServiceProvider();
             try
             {
+                using (var events = new ComponentEventRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
+                {
+                    await events.Dispatcher.InvokeAsync(async () =>
+                    {
+                        proceduresPage.ChangeTab("WithoutParameters");
+                        int id = await events.Mount(new ProceduresPage { Workspace = workspace }, []);
+                        Check(events.HasElement(id, "disabled", "True"), "Batch controls should start disabled");
+                        await events.Fire(id, "type", "checkbox", "onchange", new ChangeEventArgs { Value = true });
+                        Check(plain.Selected && !events.HasElement(id, "disabled", "True"), "Checking a procedure did not enable the batch controls");
+                        await events.Fire(id, "type", "checkbox", "onchange", new ChangeEventArgs { Value = false });
+                        Check(!plain.Selected && events.HasElement(id, "disabled", "True"), "Unchecking the last procedure did not disable the batch controls");
+                    });
+                }
                 foreach (bool withParameters in new[] { false, true })
                 {
                     proceduresPage.ChangeTab(withParameters ? "WithParameters" : "WithoutParameters");
