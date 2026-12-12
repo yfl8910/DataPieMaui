@@ -10,18 +10,31 @@
         </div>
     }
     else { <h2>@L("Available procedures", "可用存储过程")</h2> }
-    <ObjectSelection Items="VisibleProcedures" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
+    @{ var items = VisibleProcedures; }
+    <ObjectSelection Items="items" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)
     {
-        var selected = VisibleProcedures.Where(item => item.Selected).ToArray();
-        @if (selected.Length > 0)
-        {
-            <details>
-                <summary>@L($"Review execution order ({selected.Length})", $"查看执行顺序（{selected.Length} 项）")</summary>
-                <ol>@foreach (var item in selected) { <li>@item.DisplayName</li> }</ol>
-            </details>
-        }
-        <div class="actions"><button class="primary" @onclick="RunProceduresAsync" disabled="@(selected.Length == 0 || IsOperationRunning)">@L("Run selected procedures", "运行选中的存储过程")</button><button @onclick="ClearSelection" disabled="@(selected.Length == 0 || IsOperationRunning)">@L("Clear selection", "清除选择")</button></div>
+        var selected = items.Where(item => item.Selected).ToArray();
+        <div class="selection-toolbar">
+            <div class="selection-details">
+                <strong role="status">@L($"Selected: {selected.Length:N0}", $"已选 {selected.Length:N0} 项")</strong>
+                @if (selected.Length == 0)
+                {
+                    <span class="muted">@L("Check a procedure to run it.", "请先勾选存储过程。")</span>
+                }
+                else
+                {
+                    <details>
+                        <summary>@L("Review execution order", "查看执行顺序")</summary>
+                        <ol>@foreach (var item in selected) { <li>@item.DisplayName</li> }</ol>
+                    </details>
+                }
+            </div>
+            <div class="actions">
+                <button @onclick="ClearSelection" disabled="@(selected.Length == 0 || IsOperationRunning)">@L("Clear selection", "清除选择")</button>
+                <button class="primary" @onclick="RunProceduresAsync" disabled="@(selected.Length == 0 || IsOperationRunning)">@L("Run selected procedures", "运行选中的存储过程")</button>
+            </div>
+        </div>
     }
 </section>
 

@@ -16,7 +16,7 @@ public sealed class WorkspaceForm
 
     public string ProcedureTab { get; set; } = "WithoutParameters";
     public string ExportTab { get; set; } = "Table";
-    public string ExcelExportMode { get; set; } = "mini";
+    public string ExcelExportMode { get; set; } = "standard";
     public string ExportSearch { get; set; } = "";
     public string ConnectionTab { get; set; } = "SqlServer";
     public string Server { get; set; } = "(local)";

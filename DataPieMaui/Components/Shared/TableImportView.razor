@@ -31,7 +31,11 @@ else
 @if (!string.IsNullOrEmpty(error)) { <p role="alert">@error</p> }
 <div class="actions dialog-actions">
     @if (!Embedded) { <button data-dismiss @onclick="() => OnComplete.InvokeAsync(false)" disabled="@Busy">@L("Cancel", "取消")</button> }
-    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !(Options.Batch ? System.IO.Directory.Exists(Options.Folder) : System.IO.File.Exists(Options.Path)))">@(Options.Batch ? ResumeBatch ? L("Resume import", "继续导入") : L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
+    @if (OnReview.HasDelegate)
+    {
+        <button @onclick="OnReview" disabled="@(Busy || !CanImport || !SourceExists)">@L("Review files and fields", "检查文件和字段")</button>
+    }
+    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !SourceExists)">@(Options.Batch ? ResumeBatch ? L("Resume import", "继续导入") : L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
 </div>
 @code {
     [Parameter, EditorRequired] public TableImportOptions Options { get; set; } = default!;
@@ -41,6 +45,8 @@ else
     [Parameter] public bool CanImport { get; set; } = true;
     [Parameter] public bool ResumeBatch { get; set; }
     [Parameter] public EventCallback OnBrowse { get; set; }
+    [Parameter] public EventCallback OnReview { get; set; }
+    private bool SourceExists => Options.Batch ? System.IO.Directory.Exists(Options.Folder) : System.IO.File.Exists(Options.Path);
     private bool Busy => browsing || Disabled;
     private bool browsing;
     private string error = "";

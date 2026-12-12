@@ -4,21 +4,16 @@
 @using DBUtil
 @inherits WorkspacePageBase
 
-<section class="card">
-    <div class="actions align-end">
+<section class="card import-workflow">
+    <div class="import-target-row">
         <ImportTargetPicker Tables="Database.Schema!.Tables" Provider="@Type" @bind-SelectedKey="Form.ImportTable" Disabled="IsOperationRunning" />
-        <button @onclick="EditImportTableAsync" disabled="@(!HasTarget)">@L("Query&Edit", "查询并编辑")</button>
-        <button @onclick="ExportTemplateAsync" disabled="@(!HasTarget)">@L("Export template", "导出模板")</button>
-        <button class="danger" @onclick="ClearTableAsync" disabled="@(!HasTarget)">@L("Clear data", "清空数据")</button>
+        <div class="import-target-actions">
+            <button @onclick="EditImportTableAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Query&Edit", "查询并编辑")</button>
+            <button @onclick="ExportTemplateAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Export template", "导出模板")</button>
+            <button class="danger" @onclick="ClearTableAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Clear data", "清空数据")</button>
+        </div>
     </div>
-</section>
-<section class="card">
-    @if (HasTarget)
-    {
-        <p>@L("Target table:", "目标表：") <strong>@Form.ImportTable</strong></p>
-    }
-    <TableImportView Options="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnComplete="ImportAsync" />
-    <button disabled="@(!HasTarget || IsOperationRunning || string.IsNullOrWhiteSpace(Form.ImportOptions.Batch ? Form.ImportFolder : Form.ImportPath))" @onclick="ReviewImportAsync">@L("Review files and fields", "检查文件和字段")</button>
+    <TableImportView Options="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnReview="ReviewImportAsync" OnComplete="ImportAsync" />
 </section>
 
 @code {

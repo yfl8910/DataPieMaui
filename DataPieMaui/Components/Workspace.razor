@@ -11,7 +11,7 @@
                 @foreach (var item in navigation)
                 {
                     bool enabled = item.Id is "Connections" or "About" || Controller.Context.State.IsConnected;
-                    <button class="nav-item @(Tabs.Active == null && Controller.Context.Section == item.Id ? "active" : "")" disabled="@(!enabled || Controller.Context.State.Busy)" aria-current="@(Tabs.Active == null && Controller.Context.Section == item.Id ? "page" : null)" @onclick="() => Controller.Navigate(item.Id)"><span class="nav-symbol" aria-hidden="true">
+                    <button class="nav-item @(Tabs.Active == null && Controller.Context.Section == item.Id ? "active" : "")" title="@L(item.Label, item.ChineseLabel)" aria-label="@L(item.Label, item.ChineseLabel)" disabled="@(!enabled || Controller.Context.State.Busy)" aria-current="@(Tabs.Active == null && Controller.Context.Section == item.Id ? "page" : null)" @onclick="() => Controller.Navigate(item.Id)"><span class="nav-symbol" aria-hidden="true">
                         @if (item.Id == "TableDesign")
                         {
                             <svg class="nav-table-design-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">
@@ -20,7 +20,7 @@
                             </svg>
                         }
                         else { @item.Icon }
-                    </span>@L(item.Label, item.ChineseLabel)</button>
+                    </span><span class="nav-label">@L(item.Label, item.ChineseLabel)</span></button>
                 }
             </nav>
             <div class="sidebar-note">@L("Local desktop workspace", "本地桌面工作台")<br />SQL Server &amp; SQLite</div>
@@ -32,9 +32,9 @@
                             aria-controls="workspace-navigation" aria-expanded="@(!navigationCollapsed)"
                             aria-label="@(navigationCollapsed ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))"
                             title="@(navigationCollapsed ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))">☰</button>
-                    <span>@L("Workspace", "工作台") / <strong>@(Tabs.Active is { } active ? TabTitle(active) : Title)</strong></span>
+                    <strong>@(Tabs.Active is { } active ? TabTitle(active) : Title)</strong>
                 </div>
-                <span class="connection-pill"><i class="@(Controller.Context.State.IsConnected ? "connected" : "")"></i>@(Controller.Context.State.IsConnected ? Controller.Context.State.Connection : L("Not connected", "未连接"))</span>
+                <span class="connection-pill" title="@ConnectionLabel"><i class="@(Controller.Context.State.IsConnected ? "connected" : "")"></i><span>@ConnectionLabel</span></span>
                 <select class="language-picker" aria-label="@L("Language", "界面语言")" value="@language" @onchange="ChangeLanguage" disabled="@Controller.Context.State.Busy">
                     <option value="en" lang="en">English</option>
                     <option value="zh-CN" lang="zh-CN">简体中文</option>
@@ -55,7 +55,6 @@
                 </div>
             }
             <main class="page-content @(Controller.Context.Section == "Query" ? "sql-workspace-content" : Controller.Context.Section == "DatabaseSchema" ? "object-workspace-content" : "")" hidden="@(Tabs.Active != null)">
-                <div class="page-heading"><p>@Description</p></div>
                 <CascadingValue Value="Controller" IsFixed="true">
                     <ErrorBoundary @ref="boundary">
                         <ChildContent>
@@ -118,20 +117,22 @@
     private bool hasRenderedTabs;
     private ErrorBoundary? boundary;
     private WorkspaceTabs Tabs => Controller.Tabs;
-    private readonly (string Id, string Label, string ChineseLabel, string Icon, string Description, string ChineseDescription)[] navigation =
+    private readonly (string Id, string Label, string ChineseLabel, string Icon)[] navigation =
     [
-        ("Connections", "Database connection", "数据库连接", "◎", "Connect to a database or manage your saved connections.", "连接数据库或管理已保存的连接。"),
-        ("DatabaseSchema", "Database objects", "数据库对象", "▤", "Browse tables, views and stored procedures.", "浏览表、视图和存储过程。"),
-        ("Query", "SQL query", "SQL 查询", "⌘", "Write SQL, preview results, and export your data.", "编写 SQL、预览查询结果并导出数据。"),
-        ("Import", "Import data", "导入数据", "↓", "Bring files into an existing database table.", "将文件导入现有数据库表。"),
-        ("Export", "Batch export", "批量导出", "↑", "Export selected tables and views to Excel or CSV.", "将选中的表和视图导出为 Excel 或 CSV。"),
-        ("Procedures", "Stored procedures", "存储过程", "▷", "Run selected procedures in sequence.", "按顺序运行选中的存储过程。"),
-        ("Migration", "Database migration", "数据库迁移", "⇄", "Convert SQL Server to SQLite or generate SQL Server object scripts from the connected database.", "将 SQL Server 转换为 SQLite，或为当前数据库生成 SQL Server 对象脚本。"),
-        ("TableDesign", "Table design", "表设计", "", "Create table structure from Excel or drop a table.", "根据 Excel 创建表结构，或删除表。"),
-        ("About", "About", "关于", "ⓘ", "A local workspace for your database tasks.", "在本地桌面上处理数据库任务。")
+        ("Connections", "Database connection", "数据库连接", "◎"),
+        ("DatabaseSchema", "Database objects", "数据库对象", "▤"),
+        ("Query", "SQL query", "SQL 查询", "⌘"),
+        ("Import", "Import data", "导入数据", "↓"),
+        ("Export", "Batch export", "批量导出", "↑"),
+        ("Procedures", "Stored procedures", "存储过程", "▷"),
+        ("Migration", "Database migration", "数据库迁移", "⇄"),
+        ("TableDesign", "Table design", "表设计", ""),
+        ("About", "About", "关于", "ⓘ")
     ];
     private string Title => L(navigation.First(x => x.Id == Controller.Context.Section).Label, navigation.First(x => x.Id == Controller.Context.Section).ChineseLabel);
-    private string Description => L(navigation.First(x => x.Id == Controller.Context.Section).Description, navigation.First(x => x.Id == Controller.Context.Section).ChineseDescription);
+    private string ConnectionLabel => Tabs.Active is { Editor: not null } editorTab ? editorTab.ConnectionLabel
+        : Tabs.Active?.Preview?.Current is { } result ? result.Connection
+        : Controller.Context.State.IsConnected ? Controller.Context.State.Connection : L("Not connected", "未连接");
     private string L(string english, string chinese) => language == "zh-CN" ? chinese : english;
     private string TabTitle(WorkspaceTab tab) => tab.Editor is { } editor
         ? L("Edit", "编辑") + " · " + editor.TableName
