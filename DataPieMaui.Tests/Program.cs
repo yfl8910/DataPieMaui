@@ -273,11 +273,11 @@ try
         Sql(destination, "CREATE TABLE Destination(Id INTEGER, Name TEXT)");
         using var target = DbAccessFactory.Create(Connection(destination), "SQLITE");
         DatabaseOperations.Import(workbook, "Destination", target, sourceTableName: "Items");
-        Check(Count(destination, "Destination") == 2, "MiniExcel used destination name as source worksheet");
-        var options = new ImportReadOptions(SampleCsv: false, LowMemoryXlsx: true);
-        Check(ExcelIO.ReadImportHeaders(workbook, "Items", options).SequenceEqual(new[] { "Id", "Name" }), "Low-memory review selected the wrong worksheet");
+        Check(Count(destination, "Destination") == 2, "ExcelDataReader used destination name as source worksheet");
+        var options = new ImportReadOptions(SampleCsv: false, UseMiniExcel: true);
+        Check(ExcelIO.ReadImportHeaders(workbook, "Items", default).SequenceEqual(new[] { "Id", "Name" }), "Low-memory review selected the wrong worksheet");
         DatabaseOperations.Import(workbook, "Destination", target, sourceTableName: "Items", options: options);
-        Check(Count(destination, "Destination") == 4, "ExcelDataReader used destination name as source worksheet");
+        Check(Count(destination, "Destination") == 4, "MiniExcel used destination name as source worksheet");
         DatabaseOperations.Import(path, "Destination", target, sourceTableName: "Items");
         Check(Count(destination, "Destination") == 6, "SQLite source table mapping failed");
         return Task.CompletedTask;

@@ -1348,21 +1348,16 @@ internal static class WorkspaceChecks
         await test("Low-memory XLSX import preserves text IDs alongside CSV files in a batch", async () =>
         {
             var options = workspace.Context.Form.ImportOptions;
-            Check(!options.LowMemoryXlsx, "The default XLSX reader changed");
+            Check(options.LowMemoryXlsx && !options.ReadOptions.UseMiniExcel, "Low-memory XLSX import must be enabled by default");
             string folder = Directory.CreateDirectory(Path.Combine(root, "mixed-import")).FullName;
             File.WriteAllText(Path.Combine(folder, "a.csv"), "Id,Name\n21,CSV\n");
             MiniExcelLibs.MiniExcel.SaveAs(Path.Combine(folder, "b.xlsx"), new[] { new { Id = 22, Name = "00123" } });
             workspace.Context.Form.ImportFolder = folder;
-            options.LowMemoryXlsx = true;
-            try
-            {
-                await importPage.ImportDirectoryAsync().WaitAsync(TimeSpan.FromSeconds(10));
-                using var db = new SQLiteConnection(connection);
-                db.Open();
-                using var check = new SQLiteCommand("SELECT COUNT(*) FROM Items WHERE (Id=21 AND Name='CSV') OR (Id=22 AND Name='00123')", db);
-                Check(Convert.ToInt64(check.ExecuteScalar()) == 2, "Mixed import changed text or skipped a file");
-            }
-            finally { options.LowMemoryXlsx = false; }
+            await importPage.ImportDirectoryAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            using var db = new SQLiteConnection(connection);
+            db.Open();
+            using var check = new SQLiteCommand("SELECT COUNT(*) FROM Items WHERE (Id=21 AND Name='CSV') OR (Id=22 AND Name='00123')", db);
+            Check(Convert.ToInt64(check.ExecuteScalar()) == 2, "Mixed import changed text or skipped a file");
         });
         await test("Workspace procedure execution waits for confirmation", async () =>
         {

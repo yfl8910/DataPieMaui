@@ -12,8 +12,8 @@ public sealed class TableImportOptions(string table, Func<Task<string?>> browse,
     public bool Batch { get; set; }
     public bool ValidateLengths { get; set; }
     public bool SampleCsv { get; set; }
-    public bool LowMemoryXlsx { get; set; }
-    internal ImportReadOptions ReadOptions => new(SampleCsv, LowMemoryXlsx);
+    public bool LowMemoryXlsx { get; set; } = true;
+    internal ImportReadOptions ReadOptions => new(SampleCsv, UseMiniExcel: !LowMemoryXlsx);
     public async Task BrowseAsync()
     {
         bool batch = Batch;

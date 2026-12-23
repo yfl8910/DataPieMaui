@@ -63,7 +63,7 @@ internal sealed class DatabaseOperations
     {
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
-            case ".xlsx" when !options.LowMemoryXlsx: ExcelIO.MiniExcelReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
+            case ".xlsx" when options.UseMiniExcel: ExcelIO.MiniExcelReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
             case ".xls" or ".xlsx": ExcelIO.ExcelDataReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
             case ".csv": ExcelIO.CsvImport(path, table, access, validateFieldLengths, options.SampleCsv); break;
             case ".db":

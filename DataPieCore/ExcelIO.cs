@@ -12,7 +12,7 @@ using System.Text;
 
 namespace DataPieCore
 {
-    internal readonly record struct ImportReadOptions(bool SampleCsv, bool LowMemoryXlsx);
+    internal readonly record struct ImportReadOptions(bool SampleCsv, bool UseMiniExcel);
 
     public static class ExcelIO
     {
@@ -45,7 +45,7 @@ namespace DataPieCore
             switch (Path.GetExtension(path).ToLowerInvariant())
             {
                 case ".csv": ReadCsv(path, options.SampleCsv, ReadNames); break;
-                case ".xlsx" when !options.LowMemoryXlsx: ReadXlsx(path, worksheet, ReadNames); break;
+                case ".xlsx" when options.UseMiniExcel: ReadXlsx(path, worksheet, ReadNames); break;
                 case ".xls" or ".xlsx": ReadExcel(path, worksheet, ReadNames); break;
                 default: throw new NotSupportedException("Unsupported file format: " + path);
             }
