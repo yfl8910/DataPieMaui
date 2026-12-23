@@ -1,4 +1,5 @@
 @using DBUtil
+@using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
 @if (Form.ConnectionTab == "")
 {
@@ -20,14 +21,42 @@ else if (Form.ConnectionTab == "Saved")
                     <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == "SQLITE" ? "SQLite" : "SQL Server")</span></div>
                     <div class="connection-location" title="@location">@location</div>
                 </div>
-                <button class="primary" aria-label="@(L("Connect", "连接") + " " + item.Dbname)" @onclick="() => ConnectRowAsync(item.Id)">@L("Connect", "连接")</button>
-                <details class="object-browser-more">
-                    <summary aria-label="@(L("More actions", "更多操作") + " " + item.Dbname)">@L("More", "更多")</summary>
-                    <div>
-                        <button @onclick="() => ToggleDetails(item.Id)">@(detailsId == item.Id ? L("Hide details", "收起详情") : L("Connection details", "连接详情"))</button>
-                        <button class="danger" @onclick="() => DeleteRowAsync(item.Id)">@L("Delete", "删除")</button>
-                    </div>
-                </details>
+                @if (draft?.Id != item.Id)
+                {
+                    <button class="primary" aria-label="@(L("Connect", "连接") + " " + item.Dbname)" @onclick="() => ConnectRowAsync(item.Id)">@L("Connect", "连接")</button>
+                    <details class="object-browser-more">
+                        <summary aria-label="@(L("More actions", "更多操作") + " " + item.Dbname)">@L("More", "更多")</summary>
+                        <div>
+                            <button data-edit-connection="@item.Dbname" @onclick="() => BeginEdit(item)">@L("Edit", "编辑")</button>
+                            <button @onclick="() => ToggleDetails(item.Id)">@(detailsId == item.Id ? L("Hide details", "收起详情") : L("Connection details", "连接详情"))</button>
+                            <button class="danger" @onclick="() => DeleteRowAsync(item.Id)">@L("Delete", "删除")</button>
+                        </div>
+                    </details>
+                }
+                @if (draft is { } edit && edit.Id == item.Id)
+                {
+                    <form class="connection-details" @onsubmit="SaveDraftAsync">
+                        <label>@L("Connection name", "连接名称")<input aria-label="@L("Connection name", "连接名称")" @bind="edit.Name" @bind:event="oninput" maxlength="50" /></label>
+                        @if (edit.IsSqlite)
+                        {
+                            <div class="connection-file"><label>@L("Database file", "数据库文件")<input @bind="edit.Path" @bind:event="oninput" /></label><button type="button" @onclick="BrowseDraftAsync">@L("Browse file", "浏览文件")</button></div>
+                        }
+                        else
+                        {
+                            <div class="form-grid">
+                                <label>@L("Server", "服务器")<input @bind="edit.Server" @bind:event="oninput" /></label>
+                                <label>@L("Database", "数据库")<input @bind="edit.Database" @bind:event="oninput" /></label>
+                                <label>@L("Authentication", "身份验证")<select @bind="edit.Authentication"><option value="Windows">@L("Windows", "Windows 身份验证")</option><option value="SQL Server">@L("SQL Server", "SQL Server 身份验证")</option></select></label>
+                                @if (edit.Authentication != "Windows")
+                                {
+                                    <label>@L("Username", "用户名")<input @bind="edit.UserName" @bind:event="oninput" autocomplete="off" /></label>
+                                    <label>@L("Password", "密码")<input type="password" @bind="edit.Password" @bind:event="oninput" autocomplete="new-password" placeholder="@L("Leave blank to keep the saved password", "留空则保留已保存的密码")" /></label>
+                                }
+                            </div>
+                        }
+                        <div class="actions"><button type="submit" class="primary">@L("Save", "保存")</button><button type="button" @onclick="() => draft = null">@L("Cancel", "取消")</button></div>
+                    </form>
+                }
                 @if (detailsId == item.Id)
                 {
                     <div class="connection-details">
@@ -130,9 +159,49 @@ else
         Form.SqlitePassword = "";
         Notify();
     }
+    private ConnectionDraft? draft;
+    private void BeginEdit(Dbinfo item)
+    {
+        if (IsOperationRunning) return;
+        detailsId = 0;
+        draft = new ConnectionDraft(item);
+    }
+    private Task BrowseDraftAsync() => RunAsync("Select SQLite file", async watch =>
+    {
+        var path = await Desktop.OpenAsync(".db", ".sqlite", ".sqlite3");
+        if (path == null || draft == null) return;
+        watch.Start(); draft.Path = path;
+    });
+    private Task SaveDraftAsync() => RunAsync("Save connection", async watch =>
+    {
+        if (draft is not { } edit) return;
+        Required(edit.Name, L("Enter a connection name.", "请输入连接名称。"));
+        if (edit.IsSqlite)
+        {
+            Required(edit.Path, L("Select a database file.", "请选择数据库文件。"));
+            // An unchanged path may be on a drive that is currently disconnected.
+            if (edit.PathChanged && !File.Exists(edit.Path.Trim())) throw new FileNotFoundException(L("Select an existing SQLite database.", "请选择已存在的 SQLite 数据库文件。"));
+        }
+        else
+        {
+            Required(edit.Server, L("Enter a server address.", "请输入服务器地址。"));
+            Required(edit.Database, L("Enter a database name.", "请输入数据库名称。"));
+            if (edit.Authentication != "Windows") Required(edit.UserName, L("Enter a username.", "请输入用户名。"));
+        }
+        watch.Start();
+        var record = edit.ToRecord();
+        await Task.Run(() => Store.Save(record));
+        await ReloadConnectionsAsync();
+        draft = null;
+        // Forget the previous selection, including a password typed for the old settings.
+        Form.SelectedConnectionId = 0;
+        Form.ConnectionString = Form.SqlitePassword = "";
+        State.SetStatus($"Connection saved: {record.Dbname}", $"已保存连接：{record.Dbname}");
+    });
     private void ToggleDetails(int id)
     {
         if (detailsId == id) { detailsId = 0; return; }
+        draft = null;
         SelectConnection(id);
         detailsId = id;
     }

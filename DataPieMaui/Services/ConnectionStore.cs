@@ -45,7 +45,7 @@ namespace DataPieMaui.Services
                 ? "UPDATE Dbinfo SET Dbname=@name, ConnectionStrings=@connection, Dbtype=@type WHERE Id=@id"
                 : "INSERT INTO Dbinfo(Dbname, ConnectionStrings, Dbtype) SELECT @name, @connection, @type";
             if (record.Id == 0 && onlyIfMissing)
-                sql += " WHERE NOT EXISTS (SELECT 1 FROM Dbinfo WHERE Dbname=@name AND ConnectionStrings=@connection AND UPPER(Dbtype)=@type)";
+                sql += " WHERE NOT EXISTS (SELECT 1 FROM Dbinfo WHERE ConnectionStrings=@connection AND UPPER(Dbtype)=@type)";
             using var command = new SQLiteCommand(sql, connection);
             command.Parameters.AddWithValue("@id", record.Id);
             command.Parameters.AddWithValue("@name", record.Dbname);

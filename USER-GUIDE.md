@@ -11,7 +11,7 @@ This guide covers the Windows desktop application. Switch between English and ç®
 1. Open **Database connection â†’ SQL Server** and enter the server, for example `server\instance`.
 2. Choose **Windows** or **SQL Server** authentication. For SQL Server authentication, enter the username and password.
 3. Click **Load databases**, select a database, and click **Connect and save**.
-4. Later, the page opens on the **Saved connections** list; click **Connect** on a row. Use **New connection** to return to the forms and **More** to view details or delete an entry. Deleting an entry removes only its local configuration.
+4. Later, the page opens on the **Saved connections** list; click **Connect** on a row. Use **New connection** to return to the forms and **More** to edit, view details, or delete an entry. When editing, leave the password blank to keep the saved one. Deleting an entry removes only its local configuration.
 
 Connection loads an object list first; a table's fields are loaded when needed. The status bar reports connection, object-list, and workspace setup times. SQL Server connections are encrypted and trust the server certificate by default. Saved connection strings can contain passwords, so protect the local user configuration.
 

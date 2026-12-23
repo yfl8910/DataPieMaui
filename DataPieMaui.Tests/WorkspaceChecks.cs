@@ -317,6 +317,51 @@ internal static class WorkspaceChecks
                 Check(controller.Context.Form.ConnectionTab == "Saved", "Returning after connecting did not show the list");
             });
         });
+        await test("Editing a saved connection keeps its identity, settings and stored password", async () =>
+        {
+            string storePath = Path.Combine(root, "edit-connections.db");
+            var store = new ConnectionStore(storePath);
+            store.Save(new Dbinfo { Dbname = "Sales", Dbtype = "SQLSERVER", ConnectionStrings = "Data Source=one;Initial Catalog=db;User ID=reader;Password=\"p;w\";Connect Timeout=77" });
+            var record = store.Load().Single();
+            var draft = new DataPieMaui.Services.Shared.ConnectionDraft(record) { Name = " Renamed " };
+            Check(draft.Server == "one" && draft.Database == "db" && draft.UserName == "reader" && draft.Password == "", "Draft lost its settings or exposed the password");
+            var renamed = draft.ToRecord();
+            Check(renamed.Id == record.Id && renamed.Dbname == "Renamed" && renamed.ConnectionStrings == record.ConnectionStrings, "Renaming rewrote the connection");
+            draft.Server = "two";
+            var moved = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(draft.ToRecord().ConnectionStrings);
+            Check(moved.DataSource == "two" && moved.Password == "p;w" && moved.ConnectTimeout == 77, "Blank password or unrelated settings were not kept");
+            draft.Password = "new;pw";
+            Check(new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(draft.ToRecord().ConnectionStrings).Password == "new;pw", "Password was not replaced");
+            draft.Authentication = "Windows";
+            var windows = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(draft.ToRecord().ConnectionStrings);
+            Check(windows.IntegratedSecurity && windows.UserID == "" && windows.Password == "", "Windows authentication kept the old credentials");
+            store.Save(renamed);
+            store.Save(new Dbinfo { Dbname = "db", Dbtype = "SQLSERVER", ConnectionStrings = record.ConnectionStrings }, true);
+            Check(store.Load().Single().Dbname == "Renamed", "Saving a renamed connection again created a duplicate");
+            var damaged = new DataPieMaui.Services.Shared.ConnectionDraft(new Dbinfo { Id = 5, Dbname = "Broken", Dbtype = "SQLSERVER", ConnectionStrings = "not a connection" }) { Server = "s", Database = "d" };
+            Check(new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(damaged.ToRecord().ConnectionStrings).DataSource == "s", "Damaged entry could not be repaired");
+
+            store.Save(new Dbinfo { Dbname = "Local", Dbtype = "SQLITE", ConnectionStrings = connection });
+            var controller = new WorkspaceController(desktop, storePath);
+            using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                int id = await renderer.Mount(new ConnectionsPage { Workspace = controller }, []);
+                await renderer.Fire(id, "data-edit-connection", "Local", "onclick", new MouseEventArgs());
+                await renderer.Fire(id, "aria-label", "Connection name", "oninput", new ChangeEventArgs { Value = "" });
+                var invalid = renderer.Fire(id, "class", "connection-details", "onsubmit", EventArgs.Empty);
+                Check(controller.Context.Dialogs.Current != null, "Blank name was accepted");
+                controller.Context.Dialogs.Complete(true); await invalid;
+                Check(renderer.HasElement(id, "aria-label", "Connection name"), "Validation discarded the draft");
+                await renderer.Fire(id, "aria-label", "Connection name", "oninput", new ChangeEventArgs { Value = "Local copy" });
+                await renderer.Fire(id, "class", "connection-details", "onsubmit", EventArgs.Empty);
+                Check(!renderer.HasElement(id, "aria-label", "Connection name") && controller.Context.Connections.Any(c => c.Dbname == "Local copy"), "Saved name was not shown");
+                await renderer.Fire(id, "aria-label", "Connect Local copy", "onclick", new MouseEventArgs());
+                Check(controller.Context.State.IsConnected && controller.Context.State.Connection.StartsWith("Local copy"), "Renamed connection did not open");
+            });
+            Check(store.Load().Count == 2, "Editing added or removed an entry");
+        });
         await test("Blank SQLite creation connects without saving configuration and never overwrites files", async () =>
         {
             var blankPath = Path.Combine(root, "new-blank.db");
