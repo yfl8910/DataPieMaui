@@ -33,7 +33,7 @@ Open **Database objects**, enter an object name in the search box, and choose fr
 
 ### Back up a SQLite database
 
-Click **Back up** beside the data source name to create a timestamped copy in the same folder as the database, for example `shop.backup-20260102-030405.db`. The copy is checked before it is kept. When you clear or drop a table, or change or delete a column, **Back up the database first** is selected by default. It is also offered, but not selected, when you execute SQL. If the backup fails, the action does not continue.
+Click **Back up** beside the data source name to create a timestamped copy in the same folder as the database, for example `shop.backup-20260102-030405.db`. The copy is checked before it is kept. When you clear or drop a table, change or delete a column, or execute SQL, the confirmation offers **Back up the database first**. It is not selected by default; select it when you need a backup. If the backup fails, the action does not continue.
 
 To restore, open the backup from **Database connection**. A backup of an encrypted database uses the same password. Old backups are not removed automatically. Stored procedure scripts are separate files and are not included. For SQL Server, use the server's own backup features.
 

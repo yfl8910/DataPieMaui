@@ -185,7 +185,8 @@ internal static class TableStructureChecks
                 var form = (await Dialog()).Structure!;
                 form.Type = "INTEGER"; context.Dialogs.Complete(true);
                 var confirm = await Dialog();
-                Check(confirm.Sql!.Contains("CREATE TABLE") && confirm.Backup is { Enabled: true }, "SQL or backup was not offered");
+                Check(confirm.Sql!.Contains("CREATE TABLE") && confirm.Backup is { Enabled: false }, "SQL or an unselected backup was not offered");
+                confirm.Backup!.Enabled = true;
                 context.Dialogs.Complete(true);
                 var again = await Dialog();
                 Check(ReferenceEquals(again.Structure, form) && form.Error!.Contains("not numbers") && form.ChineseError!.Contains("不是数字") && Backups() == before + 1, "Rejected input was lost or the backup was skipped");
@@ -205,7 +206,7 @@ internal static class TableStructureChecks
                 Check(context.State.Status.EndsWith("canceled."), "Cancellation was not reported");
 
                 var clear = context.TableActions.ClearAsync(context.Database.Schema!.Tables.Single(t => t.Name == "Ui"));
-                (await Dialog()).Backup!.Enabled = false; int count = Backups();
+                Check((await Dialog()).Backup is { Enabled: false }, "Backup was selected by default"); int count = Backups();
                 context.Dialogs.Complete(true); await clear.WaitAsync(TimeSpan.FromSeconds(10));
                 Check(Backups() == count && Convert.ToInt64(Query("SELECT COUNT(*) FROM Ui")) == 0, "Declined backup was created or the table was not cleared");
                 await context.Structure.BackupDatabaseAsync();

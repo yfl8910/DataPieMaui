@@ -121,7 +121,7 @@ internal static class SqlProtectionChecks
             {
                 context.Form.Sql = "DELETE FROM T";
                 var run = page.PreviewAsync();
-                Check((await Dialog()) is { Danger: true, Backup.Enabled: true } dialog && dialog.Message.Contains("DELETE T has no WHERE") && dialog.ChineseMessage!.Contains("会删除所有行"), "Run query did not warn");
+                Check((await Dialog()) is { Danger: true, Backup.Enabled: false } dialog && dialog.Message.Contains("DELETE T has no WHERE") && dialog.ChineseMessage!.Contains("会删除所有行"), "Run query did not warn");
                 context.Dialogs.Complete(false); await run;
                 Check(Scalar("SELECT COUNT(*) FROM T") == 2 && context.State.Status.EndsWith("canceled."), "Canceled statement ran");
 
@@ -129,7 +129,7 @@ internal static class SqlProtectionChecks
                 Check(context.Dialogs.Current == null && context.Results.Current!.RowCount == 2, "Reading asked for confirmation");
 
                 int before = Backups(); context.Form.Sql = "UPDATE T SET A='z'";
-                run = page.ExecuteSqlAsync(); await Dialog(); context.Dialogs.Complete(true); await run;
+                run = page.ExecuteSqlAsync(); (await Dialog()).Backup!.Enabled = true; context.Dialogs.Complete(true); await run;
                 Check(Scalar("SELECT COUNT(*) FROM T WHERE A='z'") == 2 && Backups() == before + 1, "Confirmed statement did not run after a backup");
                 context.Form.Sql = "UPDATE T SET A='y' WHERE Id=1";
                 run = page.ExecuteSqlAsync();

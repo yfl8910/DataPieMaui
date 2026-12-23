@@ -9,8 +9,8 @@ public sealed class TableStructureService(WorkspaceContext context)
     private bool SQLite => context.Database.Connection?.DatabaseType == "SQLITE";
     internal Func<TableStruct, bool> IsEditing { get; set; } = _ => false;
 
-    internal BackupOption? OfferBackup(bool enabled = true)
-        => SQLite ? new BackupOption(SQLiteBackup.SizeOf(context.Database.Connection!.ConnectionString), enabled) : null;
+    internal BackupOption? OfferBackup()
+        => SQLite ? new BackupOption(SQLiteBackup.SizeOf(context.Database.Connection!.ConnectionString)) : null;
 
     internal async Task<string?> BackupAsync(BackupOption? option)
     {
@@ -23,6 +23,7 @@ public sealed class TableStructureService(WorkspaceContext context)
     public Task BackupDatabaseAsync() => context.Operations.RunAsync("Back up database", async watch =>
     {
         if (OfferBackup() is not { } option) return;
+        option.Enabled = true;
         watch.Start();
         string? path = await BackupAsync(option);
         context.State.SetStatus("Database backed up to " + path, "数据库已备份到 " + path);

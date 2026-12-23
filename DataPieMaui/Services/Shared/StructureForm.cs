@@ -4,9 +4,9 @@ using DBUtil;
 namespace DataPieMaui.Services.Shared;
 
 /// <summary>Offers a database copy before a risky action. Only file-based databases have one.</summary>
-public sealed class BackupOption(long size, bool enabled)
+public sealed class BackupOption(long size)
 {
-    public bool Enabled { get; set; } = enabled;
+    public bool Enabled { get; set; }
     public string Size { get; } = size >= 1L << 30 ? $"{size / (double)(1L << 30):0.0} GB" : size >= 1L << 20 ? $"{size / (double)(1L << 20):0.0} MB" : $"{Math.Max(1, size / 1024)} KB";
 }
 

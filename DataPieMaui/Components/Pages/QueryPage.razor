@@ -369,7 +369,7 @@
         var sql = Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
         Database.EnsureWritable();
         var warnings = SqlRisk.Analyze(sql, Type);
-        var backup = Context.Structure.OfferBackup(enabled: warnings.Count > 0);
+        var backup = Context.Structure.OfferBackup();
         if (warnings.Count > 0 ? !await ConfirmRiskAsync(warnings, backup) : !await Dialogs.ConfirmAsync("Run SQL", "Run the SQL in the editor against the current database?", "Run",
             "执行 SQL", "在当前数据库执行编辑器中的 SQL 吗？", "执行", backup: backup)) return;
         watch.Start();
