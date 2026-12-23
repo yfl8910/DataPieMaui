@@ -5,8 +5,8 @@
     @if (IsSqlServer)
     {
         <div class="tabs" aria-label="@L("Procedure types", "存储过程类型")">
-            <button class="@(!ParameterizedTab ? "active" : "")" aria-pressed="@(!ParameterizedTab)" @onclick='() => ChangeTab("WithoutParameters")'>@L("Without parameters", "无参数")</button>
-            <button class="@(ParameterizedTab ? "active" : "")" aria-pressed="@ParameterizedTab" @onclick='() => ChangeTab("WithParameters")'>@L("With parameters", "有参数")</button>
+            <button class="@(!ParameterizedTab ? "active" : "")" aria-pressed="@Aria(!ParameterizedTab)" @onclick='() => ChangeTab("WithoutParameters")'>@L("Without parameters", "无参数")</button>
+            <button class="@(ParameterizedTab ? "active" : "")" aria-pressed="@Aria(ParameterizedTab)" @onclick='() => ChangeTab("WithParameters")'>@L("With parameters", "有参数")</button>
         </div>
     }
     else { <h2>@L("Available procedures", "可用存储过程")</h2> }

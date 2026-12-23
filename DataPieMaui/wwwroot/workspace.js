@@ -85,3 +85,36 @@ document.addEventListener("keydown", event => {
     else if (index === 0) search.focus();
     else options[index < 0 ? options.length - 1 : index - 1].focus();
 });
+
+// Drag the bar between the SQL editor and its results. The height lives on the root element,
+// so it survives page switches and Blazor re-renders.
+(() => {
+    const root = document.documentElement;
+    const name = "--sql-editor-height";
+    const setHeight = (bar, height) => {
+        const available = bar.parentElement.clientHeight;
+        root.style.setProperty(name, `${Math.round(Math.max(80, Math.min(height, available - 220)))}px`);
+    };
+    const editorHeight = bar => bar.previousElementSibling.getBoundingClientRect().height;
+    let drag = null;
+    document.addEventListener("pointerdown", event => {
+        const bar = event.target.closest?.(".sql-splitter");
+        if (!bar || event.button !== 0) return;
+        drag = { bar, id: event.pointerId, y: event.clientY, height: editorHeight(bar) };
+        bar.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    });
+    document.addEventListener("pointermove", event => {
+        if (drag?.id === event.pointerId) setHeight(drag.bar, drag.height + event.clientY - drag.y);
+    });
+    for (const type of ["pointerup", "pointercancel"])
+        document.addEventListener(type, event => { if (drag?.id === event.pointerId) drag = null; });
+    document.addEventListener("dblclick", event => {
+        if (event.target.closest?.(".sql-splitter")) root.style.removeProperty(name);
+    });
+    document.addEventListener("keydown", event => {
+        if (!event.target.matches?.(".sql-splitter") || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+        event.preventDefault();
+        setHeight(event.target, editorHeight(event.target) + (event.key === "ArrowDown" ? 24 : -24));
+    });
+})();

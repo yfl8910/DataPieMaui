@@ -121,7 +121,7 @@ On **SQL query**, **Query&Edit** beside the table selector opens the selected ta
 
 ### Import data layout and validation
 
-The top card contains **Target table**, **Query&Edit**, **Export template**, and **Clear data**. The selected SQL Server schema/table identity is used consistently for editing, file/folder import, template export and clearing data. Excel worksheets and SQLite source tables still match the original unqualified table name. Below it, **Import a file** and **Batch import** switch the content inside one shared white card. The target table and file/folder paths remain available when switching tabs or navigating away.
+The top card contains **Target table**, **Query&Edit**, **Export template**, and a **More** menu with **Clear data**. The selected SQL Server schema/table identity is used consistently for editing, file/folder import, template export and clearing data. Excel worksheets and SQLite source tables still match the original unqualified table name. Below it, **Import a file** and **Batch import** switch the content inside one shared white card. The target table and file/folder paths remain available when switching tabs or navigating away.
 
 SQL Server bulk import uses a 600-second timeout, including when field-length validation is enabled.
 
@@ -187,7 +187,7 @@ Click **Add record** to open a new-record dialog. Auto-generated identities, com
 
 #### Edit records
 
-Select one record and click **EDIT** to open a field-editing dialog. Primary keys, selected unique-index keys, generated fields, binary fields and unsupported fields remain read-only. Fields scroll while **Save** and **Cancel** stay visible. Both Edit record and New record dialogs support dragging the title bar, resizing from the lower-right corner, and maximize/restore. Position and size are remembered within the current editor tab and clamped when the window shrinks; dialogs cannot move outside it. Focus the title bar or resize handle and use arrow keys for keyboard movement/resizing (Shift uses larger steps). Saving disables these controls. Delete confirmation remains centered and compact. Dates use yyyy-MM-dd and decimals use a dot. Save failures retain input and display the error in the dialog.
+Select one record and click **Edit** to open a field-editing dialog. Primary keys, selected unique-index keys, generated fields, binary fields and unsupported fields remain read-only. Fields scroll while **Save** and **Cancel** stay visible. Both Edit record and New record dialogs support dragging the title bar, resizing from the lower-right corner, and maximize/restore. Position and size are remembered within the current editor tab and clamped when the window shrinks; dialogs cannot move outside it. Focus the title bar or resize handle and use arrow keys for keyboard movement/resizing (Shift uses larger steps). Saving disables these controls. Delete confirmation remains centered and compact. Dates use yyyy-MM-dd and decimals use a dot. Save failures retain input and display the error in the dialog.
 
 There is no **Set to NULL** checkbox. An untouched NULL field stays NULL, and entering a value replaces it. Clearing an existing text value saves an empty string; clearing numeric/date fields does not automatically set NULL and may fail validation. Existing non-NULL fields cannot explicitly be set to NULL through this editor.
 

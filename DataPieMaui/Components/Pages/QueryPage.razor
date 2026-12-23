@@ -4,20 +4,20 @@
 @implements IDisposable
 <div class="sql-workbench @(ExpandDesigner ? "sql-designer-expanded" : "") @(ExpandEditor ? "sql-editor-expanded" : "")">
     <aside class="sql-object-panel @(Workbench.Collapsed ? "collapsed" : "")">
-        <div class="sql-object-heading"><strong hidden="@Workbench.Collapsed">@L("Tables and views", "表与视图")</strong><button @onclick="() => Workbench.Collapsed = !Workbench.Collapsed" aria-label="@L("Toggle objects", "展开或收起对象")" aria-expanded="@(!Workbench.Collapsed)">☰</button></div>
+        <div class="sql-object-heading"><strong hidden="@Workbench.Collapsed">@L("Tables and views", "表与视图")</strong><button @onclick="() => Workbench.Collapsed = !Workbench.Collapsed" aria-label="@L("Toggle objects", "展开或收起对象")" aria-expanded="@Aria(!Workbench.Collapsed)"><Icon Name="Panel" /></button></div>
         @if (!Workbench.Collapsed)
         {
             <input type="search" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search tables and views", "搜索表与视图")" @bind="Workbench.Search" @bind:event="oninput" />
             <div class="sql-object-tabs">
                 @foreach (var kind in new[] { "Table", "View" })
                 {
-                    <button aria-pressed="@(Workbench.ObjectKind == kind)" @onclick="() => Workbench.ObjectKind = kind">@ObjectKind(kind)</button>
+                    <button aria-pressed="@Aria(Workbench.ObjectKind == kind)" @onclick="() => Workbench.ObjectKind = kind">@ObjectKind(kind)</button>
                 }
             </div>
             <div class="sql-object-list">
                 <ObjectListViewport Items="VisibleQueryObjects" Context="item">
                     <Row>
-                    <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@(Workbench.SelectedObject == item.Key)"
+                    <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@Aria(Workbench.SelectedObject == item.Key)"
                             @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.Name</button>
                     </Row>
                 </ObjectListViewport>
@@ -25,11 +25,10 @@
         }
     </aside>
     <section class="sql-workbench-main">
+        @if (Workbench.DesignerOpen && Context.Preview.CanCancel) { <div class="sql-workbench-toolbar"><button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button></div> }
+        @if (!Workbench.DesignerOpen)
+        {
         <div class="sql-workbench-toolbar" role="toolbar" aria-label="@L("SQL tools", "SQL 工具")">
-            <button disabled="@QueryBusy" aria-pressed="@Workbench.DesignerOpen" @onclick="ToggleDesigner">@L(Workbench.DesignerOpen ? "Back to editor" : "SQL designer", Workbench.DesignerOpen ? "返回编辑器" : "SQL 设计器")</button>
-            @if (Workbench.DesignerOpen && Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
-            @if (!Workbench.DesignerOpen)
-            {
             <button class="primary" disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="PreviewAsync" title="Ctrl+Enter">▷ @L("Run query", "运行查询")</button>
             @if (Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
             <button disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
@@ -45,22 +44,29 @@
                     <button disabled="@(QueryBusy || (string.IsNullOrWhiteSpace(Form.Sql) && Results.Current == null))" @onclick="ClearSql">@L("Clear editor", "清空编辑器")</button>
                 </div>
             </div></details>
-            }
+            <span class="sql-toolbar-spacer"></span>
+            <button disabled="@QueryBusy" @onclick="ToggleDesigner">@L("SQL designer", "SQL 设计器")</button>
         </div>
+        }
         @if (Workbench.DesignerOpen)
         {
             <SqlDesigner Design="Workbench.Design" Provider="@Type" Objects="@QueryObjects.Select(o => new SqlDesignObject(o.Key, o.Label)).ToArray()"
-                         Busy="QueryBusy" OnAdd="AddDesignTableAsync" OnApply="ApplyDesignAsync" OnPreview="PreviewDesignAsync" />
+                         Busy="QueryBusy" OnAdd="AddDesignTableAsync" OnApply="ApplyDesignAsync" OnPreview="PreviewDesignAsync" OnClose="ToggleDesigner" />
             @if (Workbench.Error != null) { <p class="callout danger">@Workbench.Error</p> }
         }
         else
         {
-        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveSql" Busy="QueryBusy" OnRun="PreviewAsync" />
+        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveEditorSql" Busy="QueryBusy" OnRun="PreviewAsync" />
+        }
+        @if (!Workbench.DesignerOpen && !ExpandEditor)
+        {
+            <div class="sql-splitter" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="@L("Resize editor", "调整编辑器高度")"
+                 title="@L("Drag to resize; double-click to reset", "拖动调整高度，双击恢复默认")"></div>
         }
         <div class="sql-result-tabs">
             @foreach (var tab in new[] { "results", "messages", "history" })
             {
-                <button aria-pressed="@(Workbench.Tab == tab)" @onclick="() => Workbench.Tab = tab">@(tab == "results" ? L("Results", "结果") : tab == "messages" ? L("Messages", "消息") : L("History", "历史"))</button>
+                <button aria-pressed="@Aria(Workbench.Tab == tab)" @onclick="() => Workbench.Tab = tab">@(tab == "results" ? L("Results", "结果") : tab == "messages" ? L("Messages", "消息") : L("History", "历史"))</button>
             }
             <span class="sql-toolbar-spacer"></span>
             @if (QueryBusy)
@@ -162,6 +168,13 @@
     {
         Workbench.SelectedObject = item.Key;
         if (item.Table != null) Form.QueryTable = TableSelection.Key(item.Table, Type);
+    }
+    // The parent re-render skips this page because its parameters are unchanged, so refresh the toolbar here.
+    private void SaveEditorSql(string value)
+    {
+        bool wasEmpty = string.IsNullOrWhiteSpace(Form.Sql);
+        SaveSql(value);
+        if (wasEmpty != string.IsNullOrWhiteSpace(Form.Sql)) StateHasChanged();
     }
     public void SaveSql(string value)
     {

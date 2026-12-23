@@ -46,7 +46,7 @@ Open **Database objects**, enter an object name in the search box, and choose fr
 Select a table on SQL query, Import data, or Database objects, and click **Query&Edit**. The editor displays 100 records per page and can browse the whole table. Search, paging, refresh, and **Export Excel** use the currently applied conditions.
 
 1. **Add record**: enter editable values and save. The database supplies defaults or NULL for omitted optional fields; generated fields cannot be entered.
-2. **EDIT**: select one record, edit it in the dialog, and save. Primary keys, generated fields, and unsupported fields are read-only. An unchanged NULL remains NULL; clearing text saves an empty string.
+2. **Edit**: select one record, edit it in the dialog, and save. Primary keys, generated fields, and unsupported fields are read-only. An unchanged NULL remains NULL; clearing text saves an empty string.
 3. **Delete selected**: select one or more rows, optionally use **Select all** for the current page, then review and confirm deletion.
 4. Closing a modified draft requires confirmation. Record dialogs support dragging, resizing, and maximizing.
 
@@ -57,8 +57,8 @@ Tables without primary keys can be edited when records can be located safely. Wr
 1. On **Import data**, choose the target table. Optionally click **Export template** for an empty Excel workbook with column headers.
 2. **Import a file** supports `.xlsx`, `.xls`, `.csv`, and `.db`. Choose a file and click **Import file**. Multi-sheet workbooks or SQLite sources need a matching worksheet/source-table name.
 3. **Batch import** processes the folder's CSV and XLSX files sequentially. Source data is appended; generated IDs are supplied by the database.
-4. To check SQL Server `nvarchar` / `nchar` lengths, select **Validate field lengths before importing**. An overlength error identifies the file, data-row number, column, actual length, and allowed length. Leave it unchecked for normal import.
-5. **Low-memory XLSX import** is enabled by default. Field review and import use ExcelDataReader. Clear the checkbox to use MiniExcel. Check headers and dates before importing unfamiliar files. In batch mode this setting affects only XLSX files.
+4. To check SQL Server `nvarchar` / `nchar` lengths, open **Advanced options** and select **Validate field lengths before importing**. An overlength error identifies the file, data-row number, column, actual length, and allowed length. Leave it unchecked for normal import.
+5. **Low-memory XLSX import** (under **Advanced options**) is enabled by default. Field review and import use ExcelDataReader. Clear the checkbox to use MiniExcel. Check headers and dates before importing unfamiliar files. In batch mode this setting affects only XLSX files.
 
 For a SQLite destination, shared columns are matched case-insensitively and extra source columns are ignored. Missing destination columns use database defaults or NULL; a required field with no usable value causes failure. SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
 

@@ -9,15 +9,16 @@
 }
 <fieldset class="sql-designer" disabled="@Busy" @onkeydown='e => { if (e.Key == "Escape") ClosePanel(); }'>
     <div class="sql-design-actions">
+        @if (OnClose.HasDelegate) { <button disabled="@Busy" @onclick="OnClose">← @L("Back to editor", "返回编辑器")</button> }
         <select aria-label="@L("Add table or view", "添加表或视图")" @bind="selectedObject">
             <option value="">@L("Select a table or view", "选择表或视图")</option>
             @foreach (var item in Objects) { <option value="@item.Key">@item.Label</option> }
         </select>
         <button disabled="@(Busy || selectedObject.Length == 0)" @onclick="() => OnAdd.InvokeAsync(selectedObject)">@L("Add table", "添加表")</button>
         <button disabled="@(Busy || Design.Tables.Count < 2)" @onclick="ArrangeAsync">@L("Arrange", "自动排列")</button>
-        <button @ref="outputsButton" disabled="@(Busy || Design.Outputs.Count == 0)" aria-expanded="@(panel == "outputs")" @onclick='() => OpenPanel("outputs")'>@L("Output fields", "输出字段") (@Design.Outputs.Count)</button>
-        <button @ref="joinsButton" disabled="@(Busy || Design.Tables.Count < 2)" aria-expanded="@(panel == "joins")" @onclick='() => OpenPanel("joins")'>@L("Joins", "表关联")</button>
-        <button @ref="filtersButton" disabled="@(Busy || Design.Tables.Count == 0)" aria-expanded="@(panel == "filters")" @onclick='() => OpenPanel("filters")'>@L("Filters", "筛选条件")</button>
+        <button @ref="outputsButton" disabled="@(Busy || Design.Outputs.Count == 0)" aria-expanded="@Aria(panel == "outputs")" @onclick='() => OpenPanel("outputs")'>@L("Output fields", "输出字段") (@Design.Outputs.Count)</button>
+        <button @ref="joinsButton" disabled="@(Busy || Design.Tables.Count < 2)" aria-expanded="@Aria(panel == "joins")" @onclick='() => OpenPanel("joins")'>@L("Joins", "表关联")</button>
+        <button @ref="filtersButton" disabled="@(Busy || Design.Tables.Count == 0)" aria-expanded="@Aria(panel == "filters")" @onclick='() => OpenPanel("filters")'>@L("Filters", "筛选条件")</button>
         @if (Design.Tables.Any(t => t.Joins.Any(j => j.Suggested)))
         {
             <span class="muted" title="@L("Blue lines are suggested joins. Select a line to review or change its fields.", "蓝色连线为自动匹配的关联，点击连线可检查或修改字段。")">@L("Auto-joined", "已自动关联")</span>
@@ -48,7 +49,7 @@
                 <div class="sql-design-field-search">
                     <input type="search" aria-label="@(L("Search fields", "搜索字段") + " " + TableLabel(table.Id))" placeholder="@L("Search fields", "搜索字段")"
                            value="@fieldSearch.GetValueOrDefault(table.Id, "")" @oninput="e => SetFieldSearch(table.Id, e.Value?.ToString() ?? string.Empty)" />
-                    <button type="button" aria-pressed="@compactTables.Contains(table.Id)" title="@L("Show selected and joined fields", "仅显示已选及关联字段")" @onclick="() => ToggleCompact(table.Id)">@L("Selected", "已选")</button>
+                    <button type="button" aria-pressed="@Aria(compactTables.Contains(table.Id))" title="@L("Show selected and joined fields", "仅显示已选及关联字段")" @onclick="() => ToggleCompact(table.Id)">@L("Selected", "已选")</button>
                 </div>
                 <div class="sql-design-columns">
                     @foreach (var column in VisibleColumns(table, selected))
@@ -56,7 +57,7 @@
                         <div class="sql-design-column" @key="column.Name">
                             <label><input type="checkbox" disabled="@Busy" checked="@selected.Contains(column.Name)" @onchange="e => ToggleOutput(table, column, e.Value is true)" />@column.Name</label>
                             <button class="sql-design-port @(connecting == (table.Id, column.Name) ? "selected" : "")" data-table="@table.Id" data-field="@column.Name"
-                                    disabled="@Busy" aria-pressed="@(connecting == (table.Id, column.Name))" aria-label="@(L("Connect field", "连接字段") + " " + table.Label + "." + column.Name)"
+                                    disabled="@Busy" aria-pressed="@Aria(connecting == (table.Id, column.Name))" aria-label="@(L("Connect field", "连接字段") + " " + table.Label + "." + column.Name)"
                                     title="@L("Drag to another field, or click two fields to connect", "拖到另一字段，或依次点击两个字段以建立关联")"
                                     @onclick="() => Connect(table.Id, column.Name)">○</button>
                         </div>
@@ -149,15 +150,29 @@
     }
     </aside>
     }
-    @if (validation != null && Design.Tables.Count > 0) { <p class="notice" role="status">@validation</p> }
+    @if (validation != null && Design.Tables.Count > 0) { <p class="notice" role="status">@ValidationText(validation)</p> }
     <details class="sql-design-section"><summary>@L("Generated SQL", "生成的 SQL")</summary><pre>@sql</pre></details>
     </div>
 </fieldset>
 @code {
+    private string ValidationText(string message) => L(message, message switch
+    {
+        "Add a table and select output fields." => "请添加表并勾选输出字段。",
+        "Select valid fields for each join and condition." => "请为每个关联和筛选条件选择有效字段。",
+        "Output names must be unique. Enter aliases for repeated fields." => "输出名称不能重复，请为重名字段填写别名。",
+        "Join each added table to an earlier table." => "请将新增的表与前面的表建立关联。",
+        "Select a supported filter operator." => "请选择受支持的筛选运算符。",
+        "Enter a numeric filter value using a decimal point." => "请输入数字筛选值，小数使用点号。",
+        "Enter true, false, 1 or 0 for a boolean filter." => "布尔筛选值请输入 true、false、1 或 0。",
+        "Binary fields cannot be used in filters." => "二进制字段不能用于筛选。",
+        "Select an ascending or descending sort." => "请选择升序或降序。",
+        _ => message
+    });
     [Parameter, EditorRequired] public SqlQueryDesign Design { get; set; } = default!;
     [Parameter] public string Provider { get; set; } = "SQLITE";
     [Parameter] public IReadOnlyList<SqlDesignObject> Objects { get; set; } = [];
     [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<string> OnAdd { get; set; }
     [Parameter] public EventCallback<string> OnApply { get; set; }
     [Parameter] public EventCallback<string> OnPreview { get; set; }

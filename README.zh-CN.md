@@ -90,7 +90,7 @@ SQL 工作台左侧显示可搜索的表与视图名称列表，完整架构名�
 
 **Batch import** 顺序导入文件夹中的 CSV 和 XLSX，可选择是否进行字段长度校验。如果某个文件失败，已导入的数据会保留，状态信息指出失败文件。
 
-**Query&Edit** 打开目标表的数据编辑标签页，**Export template** 导出只包含列结构的空白 Excel 模板。**Clear data** 经确认后清空数据，保留表结构。永久删除表位于 Table design 页面。
+**Query&Edit** 打开目标表的数据编辑标签页，**Export template** 导出只包含列结构的空白 Excel 模板。**更多** 菜单中的 **Clear data** 经确认后清空数据，保留表结构。永久删除表位于 Table design 页面。
 
 ### Batch export：批量导出
 

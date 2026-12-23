@@ -4,7 +4,7 @@
     <div class="tabs" aria-label="@L("Table design actions", "表设计操作")">
         @foreach (var tab in new[] { ("Create", L("Create table", "创建表")), ("Drop", L("Drop table", "删除表")) })
         {
-            <button class="@(Form.TableDesignTab == tab.Item1 ? "active" : "")" aria-pressed="@(Form.TableDesignTab == tab.Item1)" @onclick="() => ChangeTab(tab.Item1)">@tab.Item2</button>
+            <button class="@(Form.TableDesignTab == tab.Item1 ? "active" : "")" aria-pressed="@Aria(Form.TableDesignTab == tab.Item1)" @onclick="() => ChangeTab(tab.Item1)">@tab.Item2</button>
         }
     </div>
 @if (Form.TableDesignTab == "Create")

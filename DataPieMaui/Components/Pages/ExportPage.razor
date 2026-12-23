@@ -12,34 +12,42 @@
     var tables = Form.ExportTab == "Table";
     var tabCount = Exports.Count(x => x.Kind == Form.ExportTab);
 }
-<section class="card">
+<section class="card export-card">
     <div class="tabs" aria-label="@L("Export object types", "导出对象类型")">
         @foreach (var tab in new[] { ("Table", L("Tables", "表")), ("View", L("Views", "视图")) })
         {
-            <button class="@(Model.Form.ExportTab == tab.Item1 ? "active" : "")" aria-pressed="@(Model.Form.ExportTab == tab.Item1)" @onclick="() => ChangeTab(tab.Item1)">@tab.Item2</button>
+            <button class="@(Model.Form.ExportTab == tab.Item1 ? "active" : "")" aria-pressed="@Aria(Model.Form.ExportTab == tab.Item1)" @onclick="() => ChangeTab(tab.Item1)">@tab.Item2</button>
         }
     </div>
-    <div class="export-search">
-        <label>
-            @(tables ? L("Search tables", "搜索表") : L("Search views", "搜索视图"))
-            <input type="search" aria-label="@(tables ? L("Search tables", "搜索表") : L("Search views", "搜索视图"))"
-                   placeholder="@(tables ? L("Table or schema name", "输入表名或架构名") : L("View or schema name", "输入视图名或架构名"))"
-                   @bind="Form.ExportSearch" @bind:event="oninput" />
-        </label>
-        <button type="button" disabled="@(Form.ExportSearch.Length == 0)" @onclick='() => Form.ExportSearch = ""'>@L("Clear search", "清空搜索")</button>
-    </div>
-    <div class="section-heading">
+    <div class="export-toolbar">
+        <input type="search" aria-label="@(tables ? L("Search tables", "搜索表") : L("Search views", "搜索视图"))"
+               placeholder="@(tables ? L("Search by table or schema name", "搜索表名或架构名") : L("Search by view or schema name", "搜索视图名或架构名"))"
+               @bind="Form.ExportSearch" @bind:event="oninput" />
         <span class="muted" role="status">@(searching
-            ? L($"Matching {visibleItems.Count:N0} of {tabCount:N0}", $"匹配 {visibleItems.Count:N0} 项，共 {tabCount:N0} 项")
+            ? L($"{visibleItems.Count:N0} of {tabCount:N0}", $"匹配 {visibleItems.Count:N0} / {tabCount:N0} 项")
             : L($"{tabCount:N0} objects", $"共 {tabCount:N0} 项"))</span>
-        <div class="actions">
-            <button disabled="@(IsOperationRunning || visibleSelected == visibleItems.Count)" @onclick="() => SelectAll(true)">@(searching ? L("Select matches", "全选匹配项") : L("Select all in tab", "全选当前页签"))</button>
-            <button disabled="@(IsOperationRunning || visibleSelected == 0)" @onclick="() => SelectAll(false)">@(searching ? L("Deselect matches", "取消匹配项") : L("Clear tab selection", "清除当前页签选择"))</button>
-        </div>
+        <button disabled="@(IsOperationRunning || visibleSelected == visibleItems.Count)" @onclick="() => SelectAll(true)">@(searching ? L("Select matches", "全选匹配项") : L("Select all", "全选"))</button>
+        <button disabled="@(IsOperationRunning || visibleSelected == 0)" @onclick="() => SelectAll(false)">@(searching ? L("Deselect matches", "取消匹配项") : L("Deselect all", "取消全选"))</button>
     </div>
     <ObjectSelection Items="visibleItems" Label="@(tables ? L("Tables", "表") : L("Views", "视图"))"
                      EmptyMessage="@(searching ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : L("No objects in this tab.", "当前页签没有可导出的对象。"))"
                      OnPreviewItem="PreviewItemAsync" OnDefinition="Context.Definitions.ShowAsync" OnSelectionChanged="SelectionChanged" />
+    @if (selectedCount > 0)
+    {
+        <details class="export-details">
+            <summary>@L("Review all selected objects", "查看全部已选对象")</summary>
+            <ul>@foreach (var item in Exports.Where(item => item.Selected)) { <li>@(item.Kind == "Table" ? L("Table", "表") : L("View", "视图")) · @item.DisplayName</li> }</ul>
+        </details>
+    }
+    <details class="export-details">
+        <summary>@L("Advanced export options", "高级导出选项")</summary>
+        <label>@L("Excel writer", "Excel 导出引擎")
+            <select @bind="Form.ExcelExportMode">
+                <option value="mini">MiniExcel</option>
+                <option value="standard">@L("Standard (plain workbook)", "标准（无额外样式）")</option>
+            </select>
+        </label>
+    </details>
     <div class="actions export-footer">
         <div role="status">
             <strong>@L($"Selected: {selectedTables:N0} tables, {selectedViews:N0} views", $"已选 {selectedTables:N0} 张表、{selectedViews:N0} 个视图")</strong>
@@ -53,22 +61,6 @@
             <button disabled="@(selectedCount == 0 || IsOperationRunning)" @onclick='() => ExportBatchAsync("csv")'>@L("CSV folder", "导出到 CSV 文件夹")</button>
         </div>
     </div>
-    @if (selectedCount > 0)
-    {
-        <details>
-            <summary>@L("Review all selected objects", "查看全部已选对象")</summary>
-            <ul>@foreach (var item in Exports.Where(item => item.Selected)) { <li>@(item.Kind == "Table" ? L("Table", "表") : L("View", "视图")) · @item.DisplayName</li> }</ul>
-        </details>
-    }
-    <details>
-        <summary>@L("Advanced export options", "高级导出选项")</summary>
-        <label>@L("Excel writer", "Excel 导出引擎")
-            <select @bind="Form.ExcelExportMode">
-                <option value="mini">MiniExcel</option>
-                <option value="standard">@L("Standard (plain workbook)", "标准（无额外样式）")</option>
-            </select>
-        </label>
-    </details>
 </section>
 
 @code {

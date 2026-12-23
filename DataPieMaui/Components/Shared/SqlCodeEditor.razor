@@ -1,6 +1,6 @@
 @inherits LocalizedComponent
 @{
-    int lines = Math.Max(12, Value.Count(c => c == '\n') + 1);
+    int lines = Value.Count(c => c == '\n') + 1;
 }
 <div class="sql-code-box">
     <div class="sql-line-numbers" aria-hidden="true">@for (int i = 1; i <= lines; i++) { <span>@i</span> }</div>

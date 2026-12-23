@@ -1,7 +1,7 @@
 .modal-overlay { position: fixed; inset: 0; z-index: 20; background: #13233388; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .editor-dialog { width: min(760px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; background: white; border-radius: 12px; box-shadow: 0 16px 60px #13233355; overflow: hidden; }
 .workspace-session .dialog-header, .workspace-session .dialog-actions { display: flex; align-items: center; gap: 12px; padding: 16px 20px; flex-shrink: 0; }
-.dialog-header { border-bottom: 1px solid #d8e0e9; justify-content: space-between; }
+.dialog-header { border-bottom: 1px solid var(--border); justify-content: space-between; }
 .dialog-header h2 { font-size: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog-body { overflow: auto; padding: 20px; min-height: 0; container-type: inline-size; }
 .editor-dialog[data-movable=true] { position: fixed; max-height: none; max-width: none; }
@@ -9,13 +9,13 @@
 .editor-dialog[data-movable=true] .dialog-header { cursor: move; touch-action: none; user-select: none; }
 .editor-dialog[data-busy=true] .dialog-header, .editor-dialog[data-maximized=true] .dialog-header { cursor: default; }
 .dialog-window-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.dialog-resize-handle { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: #748390; cursor: nwse-resize; touch-action: none; }
+.dialog-resize-handle { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: nwse-resize; touch-action: none; }
 .editor-dialog[data-maximized=true] .dialog-resize-handle { display: none; }
 .editor-dialog:has(.dialog-resize-handle) .dialog-actions { padding-right: 34px; }
 .dialog-body > p { margin-bottom: 16px; }
-.dialog-body input:not([type=checkbox]), .dialog-body select { min-width: 0; width: 100%; padding: 8px; font: inherit; border: 1px solid #cbd5df; border-radius: 6px; }
+.dialog-body input:not([type=checkbox]), .dialog-body select { min-width: 0; width: 100%; padding: 8px; font: inherit; border: 1px solid var(--border-strong); border-radius: 6px; }
 .dialog-body h3 { font-size: 15px; }
-.workspace-session .dialog-actions { border-top: 1px solid #d8e0e9; justify-content: flex-end; }
+.workspace-session .dialog-actions { border-top: 1px solid var(--border); justify-content: flex-end; }
 .edit-fields { display: grid; gap: 16px; }
 .edit-field { min-width: 0; }
 .editor-dialog[data-wide=true] .edit-fields { gap: 12px 20px; }
@@ -30,21 +30,32 @@
 }
 .editor-dialog[data-wide=true][data-maximized=true] .edit-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
 .edit-field > label:first-child { display: grid; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
-.edit-field input:not([type=checkbox]), .edit-field textarea { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #cbd5df; border-radius: 6px; font: inherit; }
+.edit-field input:not([type=checkbox]), .edit-field textarea { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--border-strong); border-radius: 6px; font: inherit; }
 .edit-field textarea { min-height: 64px; resize: vertical; }
-.edit-field input[readonly], .edit-field textarea:disabled { background: #f0f3f6; color: #68778c; }
-.page-selection { display: flex; align-items: center; gap: 6px; padding: 10px 12px; font-size: 13px; }
-.dialog-error { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff0ed; color: #9b3022; padding: 12px; margin-top: 16px; border-radius: 6px; }
+.edit-field input[readonly], .edit-field textarea:disabled { background: var(--bg); color: var(--muted); }
+.page-selection { display: flex; align-items: center; gap: 6px; }
+.dialog-error { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--danger-soft); color: var(--danger); padding: 12px; margin-top: 16px; border-radius: 6px; }
 .dialog-body li { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .modal-overlay { padding: 12px; } .editor-dialog { max-height: calc(100dvh - 24px); } }
 .workspace-session .import-source-row { display: flex; align-items: flex-end; gap: 10px; margin: 16px 0; }
 .workspace-session .import-source-row > label { flex: 1; min-width: 0; }
 .workspace-session .import-source-row input { width: 100%; padding: 8px; font: inherit; }
 .workspace-session .tabs { display: flex; gap: 8px; margin: 12px 0; }
-.workspace-session .tabs .active { background: #e1f1ec; border-color: #176b64; }
+.workspace-session .tabs .active { background: var(--green-soft); border-color: var(--green); }
 .workspace-session .preview-page { gap: 8px; padding: 12px 16px; }
 .workspace-session .preview-page .notice { padding: 5px 8px; }
-.workspace-session .preview-origin { display:flex; flex:none; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:#536577; overflow-wrap:anywhere; }
-.workspace-session .preview-summary { display:flex; align-items:center; gap:10px; flex:none; flex-wrap:wrap; min-width:0; font-size:12px; color:#536577; }
+.workspace-session .preview-origin { display:flex; flex:none; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--text-soft); overflow-wrap:anywhere; }
+.workspace-session .preview-summary { display:flex; align-items:center; gap:10px; flex:none; flex-wrap:wrap; min-width:0; font-size:12px; color:var(--text-soft); }
 .workspace-session .preview-summary button { flex:none; min-height:28px; padding:3px 10px; font-size:12px; }
-.workspace-session .preview-summary .preview-error { min-width:100px; overflow:hidden; text-overflow:ellipsis; color:#aa3838; }
+.workspace-session .preview-summary .preview-error { min-width:100px; overflow:hidden; text-overflow:ellipsis; color:var(--danger); }
+:where(.workspace-session) th:not(:has(button)) { padding: 8px 12px; }
+.workspace-session .table-editor-page { gap: 8px; }
+.table-editor-page .toolbar { gap: 6px; }
+.table-editor-page button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.table-editor-page table { font-size: 13px; }
+.table-editor-page td { padding: 5px 12px; }
+.table-editor-page td input[type=checkbox] { display: block; }
+.toolbar-divider { width: 1px; height: 20px; margin: 0 4px; background: var(--border-strong); }
+.toolbar-status { margin-left: auto; font-size: 13px; color: var(--green); }
+.identity-note { color: var(--muted); }
+.identity-note .icon { width: 18px; height: 18px; }

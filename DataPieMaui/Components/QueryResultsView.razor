@@ -17,7 +17,7 @@
         @if (Preview.Current is { } origin)
         {
             <div class="preview-origin">
-                <span title="@origin.Connection">@origin.Connection · @origin.Source</span>
+                <span title="@origin.Connection">@origin.Connection · @(origin.Source == "SQL query" ? L("SQL query", "SQL 查询") : origin.Source)</span>
                 @if (origin.ExecutedAt is { } executedAt) { <time datetime="@executedAt.ToString("O")">@executedAt.ToLocalTime().ToString("g")</time> }
             </div>
         }

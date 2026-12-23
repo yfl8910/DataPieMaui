@@ -1,10 +1,10 @@
 @inherits LocalizedComponent
 <div class="object-list" role="group" aria-label="@Label">
-    @if (Items.Count == 0) { <p class="empty">@(EmptyMessage ?? $"No {Label.ToLowerInvariant()} available in this database.")</p> }
+    @if (Items.Count == 0) { <p class="empty">@(EmptyMessage ?? L($"No {Label.ToLowerInvariant()} available in this database.", $"当前数据库没有可用的{Label}。"))</p> }
     @foreach (var item in Items)
     {
         <div class="object-row" @key="item">
-            <label class="object-choice">@if (AllowSelection) { <input type="checkbox" @bind="item.Selected" @bind:after="NotifySelectionChanged" /> }<span class="type-badge">@ObjectKind(item.Kind)</span><span>@item.DisplayName</span></label>
+            <label class="object-choice">@if (AllowSelection) { <input type="checkbox" @bind="item.Selected" @bind:after="NotifySelectionChanged" /> }<span>@item.DisplayName</span></label>
             @if (OnDefinition.HasDelegate && item.DefinitionObject is not null)
             {
                 <button aria-label="@L($"View definition: {item.DisplayName}", $"查看定义：{item.DisplayName}")" @onclick="() => OnDefinition.InvokeAsync(item)">@L("View definition", "查看定义")</button>

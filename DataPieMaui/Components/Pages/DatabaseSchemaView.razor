@@ -9,10 +9,10 @@
     <aside class="object-browser-sidebar">
         <div class="object-browser-sidebar-heading">
             @if (!sidebarHidden) { <strong>@L("Data source", "数据源")</strong> }
-            <button type="button" class="object-browser-toggle" aria-controls="object-browser-list-panel" aria-expanded="@(!sidebarHidden)"
+            <button type="button" class="object-browser-toggle" aria-controls="object-browser-list-panel" aria-expanded="@Aria(!sidebarHidden)"
                     title="@(sidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
                     aria-label="@(sidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
-                    @onclick="() => sidebarHidden = !sidebarHidden">☰</button>
+                    @onclick="() => sidebarHidden = !sidebarHidden"><Icon Name="Panel" /></button>
         </div>
         <div id="object-browser-list-panel" hidden="@sidebarHidden">
             <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
@@ -53,7 +53,7 @@
                 <button @onclick="ImportSelectedTableAsync" disabled="@awaitingPreview">@L("Import file", "导入文件")</button>
                 <button @onclick="ExportSelectedTableAsync" disabled="@awaitingPreview">@L("Export Excel", "导出 Excel")</button>
                 <button @onclick="EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
-                <button @onclick="ToggleStructureAsync" aria-expanded="@showStructure" aria-controls="table-structure" disabled="@State.Busy">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
+                <button @onclick="ToggleStructureAsync" aria-expanded="@Aria(showStructure)" aria-controls="table-structure" disabled="@State.Busy">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
                 <details class="object-browser-more">
                     <summary>@L("Dangerous actions", "危险操作")</summary>
                     <div>
