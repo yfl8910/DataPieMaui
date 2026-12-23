@@ -45,7 +45,7 @@
         string provider = Type;
         bool batch = Form.ImportOptions.Batch;
         string source = batch ? Form.ImportFolder : Form.ImportPath;
-        bool sampleCsv = Form.ImportOptions.SampleCsv;
+        var readOptions = Form.ImportOptions.ReadOptions;
         watch.Start();
         await Database.EnsureColumnsAsync(table);
         var report = await Task.Run(() =>
@@ -66,7 +66,7 @@
                         using var reader = access.GetDataReader(SqlQueryBuilder.BuildSelectAll(table.Name, "SQLITE") + " LIMIT 0");
                         names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
                     }
-                    else names = ExcelIO.ReadImportHeaders(file, table.Name, sampleCsv);
+                    else names = ExcelIO.ReadImportHeaders(file, table.Name, readOptions);
                     var matched = names.Where(target.Contains);
                     var unmatched = names.Where(name => !target.Contains(name));
                     return Path.GetFileName(file) + "\n" + L("Matching names: ", "匹配字段名：") + string.Join(", ", matched)
@@ -92,7 +92,7 @@
         watch.Start();
         await ImportIntoTableAsync(path, table, validateFieldLengths);
     });
-    public Task ImportDirectoryAsync() => Context.TableActions.ImportDirectoryAsync(Form.ImportFolder, SelectedImportTable(), Form.ImportOptions.ValidateLengths, Form.ImportOptions.SampleCsv);
+    public Task ImportDirectoryAsync() => Context.TableActions.ImportDirectoryAsync(Form.ImportFolder, SelectedImportTable(), Form.ImportOptions.ValidateLengths, Form.ImportOptions.ReadOptions);
     public Task ExportTemplateAsync() => RunAsync("Export template", async watch =>
     {
         var table = SelectedImportTable();
@@ -115,5 +115,5 @@
     private DBUtil.TableStruct SelectedImportTable() => TableSelection.Resolve(Database.Schema!.Tables, Required(Form.ImportTable, L("Select a table.", "请选择表。")), Type);
 
     private Task ImportIntoTableAsync(string path, DBUtil.TableStruct table, bool validateFieldLengths)
-        => Context.TableActions.ImportIntoAsync(path, table, validateFieldLengths, Form.ImportOptions.SampleCsv);
+        => Context.TableActions.ImportIntoAsync(path, table, validateFieldLengths, Form.ImportOptions.ReadOptions);
 }

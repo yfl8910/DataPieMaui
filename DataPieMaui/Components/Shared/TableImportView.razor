@@ -21,6 +21,12 @@ else
 }
 <p class="muted">@L("Auto-generated ID columns are skipped and filled by the database.", "自动生成的 ID 列由数据库填写，导入时会跳过这些列。")</p>
 <label><input type="checkbox" @bind="Options.ValidateLengths" disabled="@Busy" /> @L("Validate field lengths before importing", "导入前验证字段长度")</label>
+@if (Options.Batch || System.IO.Path.GetExtension(Options.Path).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+{
+    <label><input type="checkbox" @bind="Options.LowMemoryXlsx" disabled="@Busy" />
+        @L("Low-memory XLSX import", "低内存读取 XLSX")
+    </label>
+}
 @if (Options.Batch || System.IO.Path.GetExtension(Options.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase))
 {
     <label><input type="checkbox" @bind="Options.SampleCsv" disabled="@Busy" />

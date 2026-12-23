@@ -13,18 +13,19 @@ namespace DBUtil
         private readonly string sourceFile;
         private readonly List<(int Ordinal, int Length)> limits = new();
         private long rowNumber;
-        private readonly HashSet<int> blankAsNull = new();
+        private readonly bool[] blankAsNull;
 
         public ImportLengthDataReader(IDataReader reader, IReadOnlyDictionary<string, int> lengthLimits, string sourceFile, IReadOnlyCollection<string> blankAsNullColumns = null)
         {
             Reader = reader;
             this.sourceFile = sourceFile;
-            var mappedNames = new HashSet<string>(StringComparer.Ordinal);
+            blankAsNull = new bool[reader.FieldCount];
+            var mappedNames = lengthLimits.Count == 0 ? null : new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < Reader.FieldCount; i++)
             {
                 string name = Reader.GetName(i);
-                if (blankAsNullColumns != null && blankAsNullColumns.Contains(name)) blankAsNull.Add(i);
-                if (mappedNames.Add(name) && lengthLimits.TryGetValue(name, out int length) && length >= 0)
+                if (blankAsNullColumns != null && blankAsNullColumns.Contains(name)) blankAsNull[i] = true;
+                if (mappedNames != null && mappedNames.Add(name) && lengthLimits.TryGetValue(name, out int length) && length >= 0)
                     limits.Add((i, length));
             }
         }
@@ -35,6 +36,7 @@ namespace DBUtil
         public override bool Read()
         {
             if (!Reader.Read()) return false;
+            if (limits.Count == 0) return true;
             rowNumber++;
             foreach (var limit in limits)
             {
@@ -46,7 +48,7 @@ namespace DBUtil
         public override object GetValue(int i)
         {
             var value = Reader.GetValue(i);
-            return value == null || value == DBNull.Value || blankAsNull.Contains(i) && value is string text && string.IsNullOrWhiteSpace(text)
+            return value == null || value is string text && blankAsNull[i] && string.IsNullOrWhiteSpace(text)
                 ? DBNull.Value : value;
         }
         public override int GetValues(object[] values)

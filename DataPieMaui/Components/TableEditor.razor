@@ -171,10 +171,11 @@ else if (DialogOpen)
         {
             var options = importOptions;
             bool validate = options.ValidateLengths;
+            var readOptions = options.ReadOptions;
             Task ImportFile(string path)
             {
                 attempted = true;
-                return Task.Run(() => Session.Import((access, target, source) => DatabaseOperations.Import(path, target, access, validate, source, options.SampleCsv)));
+                return Task.Run(() => Session.Import((access, target, source) => DatabaseOperations.Import(path, target, access, validate, source, readOptions)));
             }
             int count = 1;
             if (options.Batch)

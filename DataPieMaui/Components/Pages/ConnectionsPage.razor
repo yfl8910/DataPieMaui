@@ -4,7 +4,7 @@
     <div class="tabs" aria-label="@L("Connection type", "连接类型")">
         @foreach (var tab in new[] { ("SqlServer", "SQL Server"), ("Sqlite", "SQLite"), ("Saved", L("Saved connections", "已保存的连接")) })
         {
-            <button class="@(Model.Form.ConnectionTab == tab.Item1 ? "active" : "")" @onclick="() => Model.Form.ConnectionTab = tab.Item1">@tab.Item2</button>
+            <button class="@(Model.Form.ConnectionTab == tab.Item1 ? "active" : "")" data-connection-tab="@tab.Item1" @onclick="() => SelectTabAsync(tab.Item1)">@tab.Item2</button>
         }
     </div>
     @if (Model.Form.ConnectionTab == "SqlServer")
@@ -47,15 +47,25 @@
     private ConnectionStore Store => Context.ConnectionStore;
     protected override Task OnInitializedAsync() => InitializeAsync();
 
-    public Task InitializeAsync() => Context.ConnectionsInitialized ? Task.CompletedTask : RunAsync("Load connections", async watch =>
+    private Task SelectTabAsync(string tab)
     {
-        if (Context.ConnectionsInitialized) { watch.Start(); return; }
-        watch.Start();
-        await ReloadConnectionsAsync();
-        Context.ConnectionsInitialized = true;
-    });
+        Form.ConnectionTab = tab;
+        return InitializeAsync();
+    }
 
-    private async Task ReloadConnectionsAsync() => Connections = await Task.Run(Store.Load);
+    public Task InitializeAsync() => Form.ConnectionTab != "Saved" || Context.ConnectionsInitialized
+        ? Task.CompletedTask
+        : RunAsync("Load connections", watch =>
+        {
+            watch.Start();
+            return ReloadConnectionsAsync();
+        });
+
+    private async Task ReloadConnectionsAsync()
+    {
+        Connections = await Task.Run(() => Store.Load());
+        Context.ConnectionsInitialized = true;
+    }
     public void SelectConnection(int id)
     {
         if (IsOperationRunning) return;

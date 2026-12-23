@@ -12,6 +12,8 @@ public sealed class TableImportOptions(string table, Func<Task<string?>> browse,
     public bool Batch { get; set; }
     public bool ValidateLengths { get; set; }
     public bool SampleCsv { get; set; }
+    public bool LowMemoryXlsx { get; set; }
+    internal ImportReadOptions ReadOptions => new(SampleCsv, LowMemoryXlsx);
     public async Task BrowseAsync()
     {
         bool batch = Batch;
@@ -26,11 +28,11 @@ public sealed class TableActionService(WorkspaceContext context)
     private string Type => context.Database.Connection!.DatabaseType;
     private TableStruct Resolve(TableStruct table) => TableSelection.Resolve(context.Database.Schema!.Tables, TableSelection.Key(table, Type), Type);
 
-    internal Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, bool sampleCsv = false) => Task.Run(() =>
+    internal Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions) => Task.Run(() =>
     {
         table = Resolve(table);
         using var access = context.Database.OpenAccess();
-        DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, sampleCsv);
+        DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, readOptions);
     });
 
     internal bool HasPendingBatch(string folder, string table)
@@ -50,18 +52,18 @@ public sealed class TableActionService(WorkspaceContext context)
         if (!await context.Dialogs.ShowTableImportAsync(options)) return;
         if (options.Batch)
         {
-            await ImportFolderIntoAsync(options.Folder, table, options.ValidateLengths, options.SampleCsv, watch);
+            await ImportFolderIntoAsync(options.Folder, table, options.ValidateLengths, options.ReadOptions, watch);
             return;
         }
         if (!File.Exists(options.Path)) throw new FileNotFoundException("Select an existing file.", options.Path);
         watch.Start();
-        await ImportIntoAsync(options.Path, table, options.ValidateLengths, options.SampleCsv);
+        await ImportIntoAsync(options.Path, table, options.ValidateLengths, options.ReadOptions);
     });
 
-    public Task ImportDirectoryAsync(string folder, TableStruct table, bool validateLengths, bool sampleCsv = false) => context.Operations.RunAsync("Batch import",
-        watch => ImportFolderIntoAsync(folder, table, validateLengths, sampleCsv, watch));
+    internal Task ImportDirectoryAsync(string folder, TableStruct table, bool validateLengths, ImportReadOptions readOptions) => context.Operations.RunAsync("Batch import",
+        watch => ImportFolderIntoAsync(folder, table, validateLengths, readOptions, watch));
 
-    private async Task ImportFolderIntoAsync(string folder, TableStruct table, bool validateLengths, bool sampleCsv, Stopwatch watch)
+    private async Task ImportFolderIntoAsync(string folder, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch)
     {
         table = Resolve(table);
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -70,7 +72,7 @@ public sealed class TableActionService(WorkspaceContext context)
             batches.Add(key, batch = BatchImportProgress.Open(folder));
         watch.Start();
         using var access = DbAccessFactory.CreateBatchImportAccess(key.Connection, Type);
-        await batch.RunAsync(path => Task.Run(() => DatabaseOperations.Import(path, key.Table, access, validateLengths, table.Name, sampleCsv)),
+        await batch.RunAsync(path => Task.Run(() => DatabaseOperations.Import(path, key.Table, access, validateLengths, table.Name, readOptions)),
             (index, count, name) => context.State.SetStatus($"Importing {index}/{count}: {name}", $"正在导入 {index}/{count} · {name}"));
         batches.Remove(key);
         watch.Stop();

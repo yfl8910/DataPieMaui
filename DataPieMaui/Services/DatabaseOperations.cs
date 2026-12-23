@@ -59,13 +59,13 @@ internal sealed class DatabaseOperations
         Trace.TraceInformation("Loaded table columns in {0:F2}s; {1} columns.", watch.Elapsed.TotalSeconds, columns.Count);
     }
 
-    public static void Import(string path, string table, IDbAccess access, bool validateFieldLengths = false, string? sourceTableName = null, bool sampleCsv = false)
+    public static void Import(string path, string table, IDbAccess access, bool validateFieldLengths = false, string? sourceTableName = null, ImportReadOptions options = default)
     {
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
-            case ".xlsx": ExcelIO.MiniExcelReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
-            case ".xls": ExcelIO.ExcelDataReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
-            case ".csv": ExcelIO.CsvImport(path, table, access, validateFieldLengths, sampleCsv); break;
+            case ".xlsx" when !options.LowMemoryXlsx: ExcelIO.MiniExcelReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
+            case ".xls" or ".xlsx": ExcelIO.ExcelDataReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
+            case ".csv": ExcelIO.CsvImport(path, table, access, validateFieldLengths, options.SampleCsv); break;
             case ".db":
                 using (var source = DbAccessFactory.Create(new DBConfig { ProviderName = "SQLITE", DataBase = path }.GetConstring(), "SQLITE"))
                 using (var reader = source.GetDataReader(SqlQueryBuilder.BuildSelectAll(sourceTableName ?? table, "SQLITE")))

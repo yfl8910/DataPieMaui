@@ -58,6 +58,7 @@
 2. **导入单个文件 / Import a file** 支持 `.xlsx`、`.xls`、`.csv`、`.db`；选择文件后点击 **导入文件 / Import file**。多工作表文件或 SQLite 源数据库需要匹配的工作表/源表名。
 3. **批量导入 / Batch import** 选择文件夹，依次导入其中的 CSV 和 XLSX。源文件内容追加到目标表，自动生成的 ID 由数据库填写。
 4. 如需检查 SQL Server `nvarchar` / `nchar` 字段长度，勾选 **导入前验证字段长度 / Validate field lengths before importing**。超长时报告文件、数据行号、列名、实际长度及允许长度；未勾选时使用普通导入。
+5. 处理大型工作簿时，可勾选 **低内存读取 XLSX**，用 ExcelDataReader 检查字段和导入数据。默认使用 MiniExcel。首次处理新格式时，建议先核对表头和日期。批量导入时，此选项仅影响 XLSX 文件。
 
 SQLite 目标按不区分大小写的列名导入共有列，多余源列被忽略；缺失目标列使用数据库默认值或 NULL，必填列无有效值时会失败。SQL Server 批量写入超时为 600 秒。批量导入中，之前成功的文件会保留；失败后先核实目标数据再重试。
 

@@ -12,6 +12,8 @@ using System.Text;
 
 namespace DataPieCore
 {
+    internal readonly record struct ImportReadOptions(bool SampleCsv, bool LowMemoryXlsx);
+
     public static class ExcelIO
     {
         public static void ExcelDataReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null)
@@ -36,15 +38,15 @@ namespace DataPieCore
             ReadCsv(filePath, sampleCsv, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths));
         }
 
-        internal static string[] ReadImportHeaders(string path, string worksheet, bool sampleCsv)
+        internal static string[] ReadImportHeaders(string path, string worksheet, ImportReadOptions options)
         {
             string[] names = Array.Empty<string>();
             void ReadNames(IDataReader reader) => names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
             switch (Path.GetExtension(path).ToLowerInvariant())
             {
-                case ".csv": ReadCsv(path, sampleCsv, ReadNames); break;
-                case ".xlsx": ReadXlsx(path, worksheet, ReadNames); break;
-                case ".xls": ReadExcel(path, worksheet, ReadNames); break;
+                case ".csv": ReadCsv(path, options.SampleCsv, ReadNames); break;
+                case ".xlsx" when !options.LowMemoryXlsx: ReadXlsx(path, worksheet, ReadNames); break;
+                case ".xls" or ".xlsx": ReadExcel(path, worksheet, ReadNames); break;
                 default: throw new NotSupportedException("Unsupported file format: " + path);
             }
             return names;

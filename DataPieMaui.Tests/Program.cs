@@ -274,7 +274,9 @@ try
         using var target = DbAccessFactory.Create(Connection(destination), "SQLITE");
         DatabaseOperations.Import(workbook, "Destination", target, sourceTableName: "Items");
         Check(Count(destination, "Destination") == 2, "MiniExcel used destination name as source worksheet");
-        ExcelIO.ExcelDataReaderImport(workbook, "Destination", target, worksheetName: "Items");
+        var options = new ImportReadOptions(SampleCsv: false, LowMemoryXlsx: true);
+        Check(ExcelIO.ReadImportHeaders(workbook, "Items", options).SequenceEqual(new[] { "Id", "Name" }), "Low-memory review selected the wrong worksheet");
+        DatabaseOperations.Import(workbook, "Destination", target, sourceTableName: "Items", options: options);
         Check(Count(destination, "Destination") == 4, "ExcelDataReader used destination name as source worksheet");
         DatabaseOperations.Import(path, "Destination", target, sourceTableName: "Items");
         Check(Count(destination, "Destination") == 6, "SQLite source table mapping failed");

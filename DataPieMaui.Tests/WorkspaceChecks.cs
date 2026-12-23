@@ -46,6 +46,31 @@ internal static class WorkspaceChecks
         var exportPage = new ExportPage { Workspace = workspace };
         var tableDesignPage = new TableDesignPage { Workspace = workspace };
         var proceduresPage = new ProceduresPage { Workspace = workspace };
+        await test("Connection tabs defer loading saved connections until first use", async () =>
+        {
+            string storePath = Path.Combine(root, "lazy-connections.db");
+            var controller = new WorkspaceController(desktop, storePath);
+            using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                int id = await renderer.Mount(new CascadingValue<WorkspaceController>(), new()
+                {
+                    ["Value"] = controller,
+                    ["ChildContent"] = (RenderFragment)(builder => { builder.OpenComponent<ConnectionsPage>(0); builder.CloseComponent(); })
+                });
+                Task Click(string tab) => renderer.Fire(id, "data-connection-tab", tab, "onclick", new MouseEventArgs());
+                await Click("Sqlite");
+                Check(!File.Exists(storePath) && !controller.Context.ConnectionsInitialized, "Startup accessed the saved connection store");
+                new ConnectionStore(storePath).Save(new Dbinfo { Dbname = "Fixture", Dbtype = "SQLITE", ConnectionStrings = connection });
+                await Click("Saved");
+                var saved = controller.Context.Connections;
+                Check(saved.Single().Dbname == "Fixture", "First visit did not load saved connections");
+                await Click("SqlServer");
+                await Click("Saved");
+                Check(ReferenceEquals(saved, controller.Context.Connections), "Tab switch reloaded saved connections");
+            });
+        });
         await test("Import target search distinguishes SQL Server schemas and commits only a clicked result", async () =>
         {
             const string original = "[dbo].[订单]";
@@ -1319,6 +1344,25 @@ internal static class WorkspaceChecks
             await importPage.ImportDirectoryAsync().WaitAsync(TimeSpan.FromSeconds(10));
             workspace.Context.Form.ImportOptions.SampleCsv = false;
             Check(Count(connection) == 9, "Retry did not resume from the failed file");
+        });
+        await test("Low-memory XLSX import preserves text IDs alongside CSV files in a batch", async () =>
+        {
+            var options = workspace.Context.Form.ImportOptions;
+            Check(!options.LowMemoryXlsx, "The default XLSX reader changed");
+            string folder = Directory.CreateDirectory(Path.Combine(root, "mixed-import")).FullName;
+            File.WriteAllText(Path.Combine(folder, "a.csv"), "Id,Name\n21,CSV\n");
+            MiniExcelLibs.MiniExcel.SaveAs(Path.Combine(folder, "b.xlsx"), new[] { new { Id = 22, Name = "00123" } });
+            workspace.Context.Form.ImportFolder = folder;
+            options.LowMemoryXlsx = true;
+            try
+            {
+                await importPage.ImportDirectoryAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                using var db = new SQLiteConnection(connection);
+                db.Open();
+                using var check = new SQLiteCommand("SELECT COUNT(*) FROM Items WHERE (Id=21 AND Name='CSV') OR (Id=22 AND Name='00123')", db);
+                Check(Convert.ToInt64(check.ExecuteScalar()) == 2, "Mixed import changed text or skipped a file");
+            }
+            finally { options.LowMemoryXlsx = false; }
         });
         await test("Workspace procedure execution waits for confirmation", async () =>
         {

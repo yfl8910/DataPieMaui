@@ -58,6 +58,7 @@ Tables without primary keys can be edited when records can be located safely. Wr
 2. **Import a file** supports `.xlsx`, `.xls`, `.csv`, and `.db`. Choose a file and click **Import file**. Multi-sheet workbooks or SQLite sources need a matching worksheet/source-table name.
 3. **Batch import** processes the folder's CSV and XLSX files sequentially. Source data is appended; generated IDs are supplied by the database.
 4. To check SQL Server `nvarchar` / `nchar` lengths, select **Validate field lengths before importing**. An overlength error identifies the file, data-row number, column, actual length, and allowed length. Leave it unchecked for normal import.
+5. For large workbooks, select **Low-memory XLSX import** to use ExcelDataReader for field review and import. The default is MiniExcel. Check headers and dates before importing unfamiliar files. In batch mode this setting affects only XLSX files.
 
 For a SQLite destination, shared columns are matched case-insensitively and extra source columns are ignored. Missing destination columns use database defaults or NULL; a required field with no usable value causes failure. SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
 
