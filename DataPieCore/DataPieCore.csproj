@@ -9,7 +9,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="DataPieCore.RegressionTests" />
     <InternalsVisibleTo Include="DataPieMaui.Tests" />
     <InternalsVisibleTo Include="DataPieMaui" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />

@@ -29,7 +29,6 @@ public static class SqlHighlighter
         "GROUP_CONCAT", "TRY_CAST", "TRY_CONVERT", "EOMONTH"
     };
 
-    public static bool IsKeyword(string word) => Keywords.Contains(word);
 
     /// <summary>The SQL as escaped HTML with coloured spans. A trailing newline gets a space so the last empty line keeps its height.</summary>
     public static MarkupString Render(string? sql) => new(Html(sql ?? ""));

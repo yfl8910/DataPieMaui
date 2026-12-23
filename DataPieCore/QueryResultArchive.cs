@@ -32,17 +32,10 @@ public sealed class QueryResultArchive : IDisposable
         var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, 65536, FileOptions.DeleteOnClose | FileOptions.SequentialScan);
         try
         {
-            var columns = new string[reader.FieldCount]; var types = new Type[reader.FieldCount];
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < columns.Length; i++)
-            {
-                string original = reader.GetName(i); if (string.IsNullOrEmpty(original)) original = "Column" + (i + 1);
-                string name = original; for (int suffix = 1; !names.Add(name); suffix++) name = original + "_" + suffix;
-                columns[i] = name; types[i] = reader.GetFieldType(i);
-            }
+            var (columns, types) = QueryPreviewResult.ReadSchema(reader);
             var archive = new QueryResultArchive(stream, columns, types);
             using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
-            byte[] buffer = new byte[65536];
+            byte[] buffer = null;
             var firstRows = new List<object[]>(Math.Min(Math.Max(previewLimit, 0), 1000));
             while (true)
             {
@@ -57,16 +50,17 @@ public sealed class QueryResultArchive : IDisposable
                 var row = archive.RowCount < previewLimit ? new object[columns.Length] : null;
                 for (int i = 0; i < columns.Length; i++)
                 {
-                    if (reader.IsDBNull(i))
-                    {
-                        writer.Write((byte)0);
-                        if (row != null) row[i] = DBNull.Value;
-                        continue;
-                    }
                     if (types[i] == typeof(byte[]))
                     {
+                        if (reader.IsDBNull(i))
+                        {
+                            writer.Write((byte)0);
+                            if (row != null) row[i] = DBNull.Value;
+                            continue;
+                        }
                         long length = reader.GetBytes(i, 0, null, 0, 0); if (length > int.MaxValue) throw new InvalidOperationException("A binary value is too large to preview.");
                         byte[] retained = row == null ? null : new byte[(int)length];
+                        if (length > 0) buffer ??= new byte[65536];
                         writer.Write((byte)14); writer.Write((int)length); long offset = 0;
                         while (offset < length)
                         {
@@ -81,7 +75,7 @@ public sealed class QueryResultArchive : IDisposable
                     }
                     else
                     {
-                        var value = Write(writer, reader.GetValue(i));
+                        var value = Write(writer, reader.GetValue(i) ?? DBNull.Value);
                         if (row != null) row[i] = value is byte[] bytes ? bytes.Clone() : value;
                     }
                 }

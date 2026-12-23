@@ -80,9 +80,18 @@ public sealed class ExcelExporter : IDisposable
         void Attr(string name, object value) => xml.WriteAttributeString(name, Convert.ToString(value, Invariant));
         void Empty(string name, params (string Key, object Value)[] attributes)
         { Start(name); foreach (var a in attributes) Attr(a.Key, a.Value); xml.WriteEndElement(); }
-        void TextCell(string reference, string value, int style)
+        void StartCell(int column, string row, string style)
         {
-            Start("c"); Attr("r", reference); Attr("s", style); Attr("t", "inlineStr"); Start("is"); Start("t");
+            Start("c");
+            xml.WriteStartAttribute("r");
+            xml.WriteString(columnNames[column]);
+            xml.WriteString(row);
+            xml.WriteEndAttribute();
+            Attr("s", style);
+        }
+        void TextCell(int column, string row, string value, string style)
+        {
+            StartCell(column, row, style); Attr("t", "inlineStr"); Start("is"); Start("t");
             xml.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
             if (value.Length > 32767) throw new InvalidOperationException("A cell exceeds Excel's 32,767 character limit.");
             xml.WriteString(ExcelText(value)); xml.WriteEndElement(); xml.WriteEndElement(); xml.WriteEndElement();
@@ -104,36 +113,40 @@ public sealed class ExcelExporter : IDisposable
         }
         Start("sheetData"); Start("row"); Attr("r", 1);
         if (options.Formatted) { Attr("ht", 30); Attr("customHeight", 1); }
-        for (int c = 0; c < count; c++) TextCell(columnNames[c] + "1", names[c], options.Formatted ? 1 : 0);
+        for (int c = 0; c < count; c++) TextCell(c, "1", names[c], options.Formatted ? "1" : "0");
         xml.WriteEndElement(); int rowNumber = 1;
         void Row(object[] values)
         {
             if (++rowNumber > 1048576) throw new InvalidOperationException("Worksheet exceeds Excel's row limit (including the header).");
-            Start("row"); Attr("r", rowNumber);
             string rowReference = rowNumber.ToString(Invariant);
+            Start("row"); Attr("r", rowReference);
             for (int c = 0; c < count; c++)
             {
                 object value = values[c];
                 if (value is null or DBNull) continue;
                 if (value is double d && !double.IsFinite(d) || value is float f && !float.IsFinite(f))
                     throw new InvalidOperationException("Excel cannot store a nonfinite numeric value.");
-                string reference = columnNames[c] + rowReference;
-                if (Numeric(value) && !NeedsText(value) || value is DateTime || value is bool)
+                string text = value switch
                 {
-                    Start("c"); Attr("r", reference);
-                    Attr("s", value is DateTime ? 2 : 0);
+                    DateTime date => date.ToOADate().ToString("R", Invariant),
+                    bool flag => flag ? "1" : "0",
+                    _ => CellText(value)
+                };
+                if (value is DateTime or bool || Numeric(value) && !NeedsText(value, text))
+                {
+                    StartCell(c, rowReference, value is DateTime ? "2" : "0");
                     if (value is bool) Attr("t", "b");
-                    Start("v"); xml.WriteString(value is DateTime date ? date.ToOADate().ToString("R", Invariant) : value is bool flag ? (flag ? "1" : "0") : Convert.ToString(value, Invariant));
+                    Start("v"); xml.WriteString(text);
                     xml.WriteEndElement(); xml.WriteEndElement();
                 }
-                else TextCell(reference, CellText(value), 0);
+                else TextCell(c, rowReference, text, "0");
             }
             xml.WriteEndElement();
         }
         foreach (var values in sample) Row(values);
         var current = new object[count];
         while (reader.Read()) { reader.GetValues(current); Row(current); }
-        xml.WriteEndElement(); if (options.Formatted) Empty("autoFilter", ("ref", "A1:" + Column(count - 1) + rowNumber.ToString(Invariant)));
+        xml.WriteEndElement(); if (options.Formatted) Empty("autoFilter", ("ref", "A1:" + columnNames[^1] + rowNumber.ToString(Invariant)));
         xml.WriteEndElement();
     }
     public void Complete()
@@ -186,8 +199,14 @@ public sealed class ExcelExporter : IDisposable
         try { zip.Dispose(); }
         finally { disposed = true; if (File.Exists(temporary)) File.Delete(temporary); }
     }
-    private static bool NeedsText(object value) => (value is long or ulong or decimal)
-        && Convert.ToString(value, Invariant).Count(char.IsDigit) > 15;
+    // Keep numbers exceeding Excel's 15-digit precision as text, ignoring sign and decimal point.
+    private static bool NeedsText(object value, string text)
+    {
+        if (text.Length <= 15 || value is not (long or ulong or decimal)) return false;
+        int digits = text.Length - (text[0] == '-' ? 1 : 0);
+        if (value is decimal && text.Contains('.')) digits--;
+        return digits > 15;
+    }
     private static string CellText(object value) => value switch
     {
         byte[] bytes => Convert.ToHexString(bytes),

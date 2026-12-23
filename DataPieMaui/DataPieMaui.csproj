@@ -27,7 +27,6 @@
     <AssemblyMetadata Include="ApplicationDisplayVersion" Value="$(ApplicationDisplayVersion)" />
     <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#176B64" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#176B64" BaseSize="128,128" />
-    <MauiFont Include="Resources\Fonts\*" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="11.0.10" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="11.0.0" />

@@ -46,7 +46,7 @@
             @if (!string.IsNullOrEmpty(dialogError)) { <span class="preview-error" role="alert" title="@dialogError">@dialogError</span> }
         </div>
         <TableDataGrid TRow="int" Rows="@previewOrder.Take(PreviewPageSize)" ColumnCount="previewSnapshot.ColumnCount"
-                       CellText="previewSnapshot.FormatGridCell" CellIsNull="previewSnapshot.IsNull" IsSelected="@(_ => false)"
+                       CellText="previewSnapshot.FormatGridCell" CellIsNull="previewSnapshot.IsNull"
                        SortState="PreviewSortState" EmptyText="@(PreviewHasFilter ? L("No matching records in the loaded preview.", "已加载的预览中没有匹配记录。") : L("The query returned no rows.", "查询未返回数据。"))">
             <LeadingHeader>#</LeadingHeader>
             <ColumnHeader Context="column"><button @onclick="() => Sort(column)" disabled="@(previewSnapshot.GetColumnType(column) == typeof(byte[]))">@previewSnapshot.GetColumnName(column) @(previewSortColumn == column ? (previewDescending ? "▼" : "▲") : "")</button></ColumnHeader>
@@ -113,9 +113,7 @@
     private const int PreviewPageSize = 100;
     private int previewSortColumn = -1;
     private IReadOnlyList<SearchCondition> previewConditions = [];
-    private int? previewSelected;
     private bool previewDescending;
-    private string previewMessage = "Click a column to sort.";
 
     protected override void OnInitialized()
     {
@@ -134,13 +132,11 @@
         searchDialogOpen = false;
         previewSnapshot = Preview.Current;
         previewOrder = Enumerable.Range(0, previewSnapshot?.RowCount ?? 0).ToArray();
-        previewSortColumn = -1; previewSelected = null; previewDescending = false;
+        previewSortColumn = -1; previewDescending = false;
         previewConditions = Array.Empty<SearchCondition>();
         previewAdvanced = null; previewMatcher = null;
         dialogError = "";
-        previewMessage = L("Click a column to sort.", "点击列名排序。");
     }
-    public void ApplySearch() => ApplyPreviewConditions(previewConditions);
     public async Task ApplyPreviewConditionsAsync(IReadOnlyList<SearchCondition> value)
     {
         if (previewBusy || Preview.Current is not { } original) return;
@@ -172,7 +168,6 @@
             RebuildOrder();
             dialogError = "";
             if (filters != null) CloseAdvancedSearch();
-            previewMessage = L("Search applied to the complete query result.", "已搜索完整查询结果。");
         }
         catch (Exception ex) when ((ex is OperationCanceledException or ObjectDisposedException)
             && (disposed || !ReferenceEquals(Preview.Current, original))) { }
@@ -187,7 +182,7 @@
         if (active.Any(c => !int.TryParse(c.Column, out int index) || index < 0 || index >= previewSnapshot.ColumnCount || previewSnapshot.GetColumnType(index) == typeof(byte[]))) return;
         previewAdvanced = null; previewMatcher = null;
         previewConditions = active;
-        RebuildOrder(); previewMessage = L("AND search covers loaded preview rows only. Matches displayed text, ignoring case.", "全部条件均须匹配，搜索范围为已加载的预览行。按显示文本匹配，忽略大小写。");
+        RebuildOrder();
     }
     public void ClearSearch()
     {
@@ -195,7 +190,7 @@
         previewConditions = Array.Empty<SearchCondition>();
         previewAdvanced = null; previewMatcher = null;
         dialogError = "";
-        RebuildOrder(); previewMessage = L("Search cleared.", "已清除搜索。");
+        RebuildOrder();
     }
     private void RebuildOrder()
     {
@@ -206,7 +201,6 @@
             int column = int.Parse(c.Column, CultureInfo.InvariantCulture);
             return !previewSnapshot.IsNull(i, column) && previewSnapshot.FormatCell(i, column).Contains(c.Text, StringComparison.OrdinalIgnoreCase);
         })).ToArray();
-        previewSelected = null;
     }
     public void Sort(int column)
     {
@@ -214,20 +208,16 @@
         previewSortColumn = column;
         RebuildOrder();
     }
-    private bool PreviewIsSelected(int index) => previewSelected == index;
     private string PreviewSortState(int column) => previewSortColumn == column ? (previewDescending ? "descending" : "ascending") : "none";
-    private void Select(int index) => previewSelected = index;
-    private void SelectWithKey(KeyboardEventArgs e, int index) { if (e.Key is "Enter" or " ") Select(index); }
     public async Task CopyAsync(bool all)
     {
-        if (previewSnapshot is null || (!all && previewSelected is null)) return;
+        if (previewSnapshot is null || !all) return;
         try
         {
-            var text = previewSnapshot.CopyText(all ? previewOrder : new[] { previewSelected!.Value });
+            var text = previewSnapshot.CopyText(previewOrder);
             await Desktop.CopyTextAsync(text);
-            previewMessage = all ? L($"Copied {previewOrder.Length:N0} preview rows.", $"已复制 {previewOrder.Length:N0} 条预览记录。") : L("Copied selected row.", "已复制选中的行。");
         }
-        catch (Exception ex) { previewMessage = "Copy failed: " + ex.Message; }
+        catch (Exception ex) { dialogError = L("Copy failed: ", "复制失败：") + ex.Message; }
     }
     private async Task<QueryResultSnapshot> SearchArchiveAsync(QueryResultSnapshot original,
         Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int> columns)

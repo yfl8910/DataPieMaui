@@ -43,7 +43,7 @@ public sealed class WorkspaceContext
         Definitions = new DefinitionService(this);
         TableActions = new TableActionService(this);
         ProcedureActions = new ProcedureActionService(this);
-        State.PropertyChanged += (_, _) => Notify();
+        State.Changed += Notify;
         Dialogs.Changed += Notify;
     }
 

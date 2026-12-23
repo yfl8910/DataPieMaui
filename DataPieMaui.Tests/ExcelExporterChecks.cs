@@ -42,6 +42,23 @@ internal static class ExcelExporterChecks
             }
             return Task.CompletedTask;
         });
+        await test("Standard Excel preserves the 15-digit boundary for signed, unsigned and decimal values", () =>
+        {
+            using var table = new DataTable();
+            table.Columns.Add("Signed", typeof(long));
+            table.Columns.Add("Unsigned", typeof(ulong));
+            table.Columns.Add("Decimal", typeof(decimal));
+            table.Rows.Add(-999999999999999L, 999999999999999UL, -1234567890123.45m);
+            table.Rows.Add(-1000000000000000L, 1000000000000000UL, -1234567890123.450m);
+            using var reader = table.CreateDataReader();
+            string path = Path.Combine(root, "precision.xlsx");
+            ExcelExporter.Save(path, reader);
+            using var zip = ZipFile.OpenRead(path);
+            var rows = Read(zip, "xl/worksheets/sheet1.xml").Descendants(Ns + "row").ToArray();
+            Check(rows[1].Descendants(Ns + "v").Select(v => v.Value).SequenceEqual(["-999999999999999", "999999999999999", "-1234567890123.45"]), "15-digit values must remain numeric");
+            Check(rows[2].Descendants(Ns + "t").Select(t => t.Value).SequenceEqual(["-1000000000000000", "1000000000000000", "-1234567890123.450"]), "16-digit values must retain exact text");
+            return Task.CompletedTask;
+        });
         await test("Standard Excel supports sequential sheets, safe unique names and empty sheets", () =>
         {
             string path = Path.Combine(root, "standard-sheets.xlsx");

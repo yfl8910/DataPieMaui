@@ -252,6 +252,18 @@ try
         Check(result.FormatCell(0, 1) == "0102", "Mutable binary backing storage escaped");
         return Task.CompletedTask;
     });
+    await Test("Query capture preserves scalar NULL, empty and multi-block binary values", () =>
+    {
+        using var access = operations.OpenAccess();
+        using var reader = access.GetDataReader("SELECT Missing, Payload FROM (SELECT Id, NULL AS Missing, Payload FROM Blobs UNION ALL SELECT 5, 7, zeroblob(131073)) ORDER BY Id");
+        QueryPreviewResult? preview = null;
+        using var archive = QueryResultArchive.Capture(reader, 3, result => preview = result);
+        Check(preview != null && preview.IsNull(0, 0) && preview.IsNull(2, 1) && preview.FormatCell(1, 1) == "", "Preview lost NULL or empty values");
+        var rows = archive.Search(null);
+        Check(rows.RowCount == 5 && rows.IsNull(0, 0) && rows.IsNull(2, 1) && rows.FormatCell(1, 1) == "", "Archive lost NULL or empty values");
+        Check(Convert.ToInt32(rows.GetValue(4, 0)) == 7 && ((byte[])rows.GetValue(4, 1)).Length == 131073, "Archive truncated a multi-block value");
+        return Task.CompletedTask;
+    });
     var csv = Path.Combine(root, "items.csv"); var excel = Path.Combine(root, "items.xlsx");
     await Test("File import keeps source worksheet and table names independent of destination names", () =>
     {

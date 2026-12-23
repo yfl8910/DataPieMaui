@@ -65,10 +65,9 @@
             @if (showStructure)
             {
                 <div id="table-structure" class="schema-columns">
-                    <TableDataGrid TRow="Column" Rows="columns" ColumnCount="7" ShowLeadingColumn="false"
-                                   CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" IsSelected="@((Column row) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
+                    <TableDataGrid TRow="Column" Rows="columns" ColumnCount="7"
+                                   CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
                         <ColumnHeader Context="column">@L(StructureHeaders[column].English, StructureHeaders[column].Chinese)</ColumnHeader>
-                        <LeadingCell Context="row"></LeadingCell>
                     </TableDataGrid>
                 </div>
                 <p class="muted object-browser-note">@L("Indexes, unique/check constraints and foreign key details are not loaded in this view.", "此处显示字段信息。")</p>
@@ -97,7 +96,7 @@
             <div class="object-browser-preview">
                 <div class="object-browser-note">@(objectPreview.Truncated ? L("First 100 rows", "前 100 行") : L($"{objectPreview.RowCount:N0} rows", $"{objectPreview.RowCount:N0} 行"))</div>
                 <TableDataGrid TRow="int" Rows="@Enumerable.Range(0, objectPreview.RowCount)" ColumnCount="objectPreview.ColumnCount"
-                               CellText="objectPreview.FormatGridCell" CellIsNull="objectPreview.IsNull" IsSelected="@(_ => false)">
+                               CellText="objectPreview.FormatGridCell" CellIsNull="objectPreview.IsNull">
                     <LeadingHeader>#</LeadingHeader>
                     <ColumnHeader Context="column">@objectPreview.GetColumnName(column)</ColumnHeader>
                     <LeadingCell Context="index">@(index + 1)</LeadingCell>

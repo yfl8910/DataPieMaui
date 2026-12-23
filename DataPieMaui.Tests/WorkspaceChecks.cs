@@ -22,6 +22,22 @@ internal static class WorkspaceChecks
             using var command = new SQLiteCommand("CREATE TABLE Items(Id INTEGER, Name TEXT); INSERT INTO Items VALUES(1, 'first'), (2, 'second'); CREATE VIEW ItemNames AS SELECT Name FROM Items; CREATE VIEW ManyRows AS WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<1001) SELECT n FROM numbers;", access);
             command.ExecuteNonQuery();
         }
+        await test("Workspace suppresses redundant refreshes but preserves explicit operation status", async () =>
+        {
+            var context = new DataPieMaui.Services.Shared.WorkspaceContext(new FakeDesktop(), Path.Combine(root, "state-check.db"));
+            int changes = 0;
+            context.Changed += () => changes++;
+            context.State.DatabaseType = "SQLITE";
+            context.State.DatabaseType = "SQLITE";
+            context.State.Converting = false;
+            Check(context.State.IsConnected && changes == 1, "Duplicate workspace refresh");
+            await context.Operations.RunAsync("Review", _ =>
+            {
+                context.State.SetStatus(context.State.Status, "检查完成");
+                return Task.CompletedTask;
+            });
+            Check(!context.State.Busy && context.State.ChineseStatus == "检查完成", "Explicit status was overwritten");
+        });
         var desktop = new FakeDesktop();
         var workspace = new WorkspaceController(desktop, Path.Combine(root, "workspace-connections.db"));
         var connectionsPage = new ConnectionsPage { Workspace = workspace };

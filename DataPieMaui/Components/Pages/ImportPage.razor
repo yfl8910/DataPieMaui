@@ -84,7 +84,6 @@
     });
     private Task ImportAsync(bool accepted) => !accepted ? Task.CompletedTask : Form.ImportOptions.Batch ? ImportDirectoryAsync() : ImportFileAsync();
     public Task ImportFileAsync() => ImportFileAsync(Form.ImportOptions.ValidateLengths);
-    public Task ImportFileWithLengthValidationAsync() => ImportFileAsync(true);
     private Task ImportFileAsync(bool validateFieldLengths) => RunAsync(validateFieldLengths ? "Validate lengths and import" : "Import file", async watch =>
     {
         var table = SelectedImportTable();

@@ -50,10 +50,8 @@ public sealed class QueryPreviewResult
     internal static QueryPreviewResult FromRows(string[] columns, Type[] types, IEnumerable<object[]> rows, bool truncated)
         => new(columns, types, rows.ToArray(), truncated);
 
-    // Borrows the reader; the caller disposes it. Reads one extra row to detect truncation.
-    public static QueryPreviewResult Read(IDataReader reader, int limit)
+    internal static (string[] Columns, Type[] Types) ReadSchema(IDataReader reader)
     {
-        if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
         var columns = new string[reader.FieldCount];
         var types = new Type[reader.FieldCount];
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -65,20 +63,28 @@ public sealed class QueryPreviewResult
             for (int suffix = 1; !names.Add(name); suffix++) name = original + "_" + suffix;
             columns[i] = name; types[i] = reader.GetFieldType(i);
         }
+        return (columns, types);
+    }
+
+    // Borrows the reader; the caller disposes it. Reads one extra row to detect truncation.
+    public static QueryPreviewResult Read(IDataReader reader, int limit)
+    {
+        if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
+        var (columns, types) = ReadSchema(reader);
         var rows = new List<object[]>(Math.Min(limit, 1000));
         while (rows.Count < limit && reader.Read())
         {
             var values = new object[columns.Length];
             for (int i = 0; i < values.Length; i++)
             {
-                if (reader.IsDBNull(i)) { values[i] = DBNull.Value; continue; }
                 if (types[i] != typeof(byte[]))
                 {
-                    var value = reader.GetValue(i);
+                    var value = reader.GetValue(i) ?? DBNull.Value;
                     // Some providers report object metadata for dynamically typed blobs.
                     values[i] = value is byte[] binary ? binary.Clone() : value;
                     continue;
                 }
+                if (reader.IsDBNull(i)) { values[i] = DBNull.Value; continue; }
                 // Fill the final owned buffer directly; never retain a provider's reusable buffer.
                 var bytes = new byte[checked((int)reader.GetBytes(i, 0, null, 0, 0))];
                 int offset = 0;

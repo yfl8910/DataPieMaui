@@ -3,9 +3,5 @@
   <Application.Resources>
     <Style TargetType="ContentPage"><Setter Property="BackgroundColor" Value="#F5F7FA" /></Style>
     <Style TargetType="Label"><Setter Property="TextColor" Value="#233043" /><Setter Property="FontSize" Value="14" /></Style>
-    <Style TargetType="Button"><Setter Property="BackgroundColor" Value="#176B64" /><Setter Property="TextColor" Value="White" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="14,8" /><Setter Property="MinimumHeightRequest" Value="36" /></Style>
-    <Style TargetType="Entry"><Setter Property="BackgroundColor" Value="White" /><Setter Property="TextColor" Value="#233043" /><Setter Property="MinimumHeightRequest" Value="38" /></Style>
-    <Style TargetType="Picker"><Setter Property="BackgroundColor" Value="White" /><Setter Property="TextColor" Value="#233043" /><Setter Property="MinimumHeightRequest" Value="38" /></Style>
-    <Style TargetType="Editor"><Setter Property="BackgroundColor" Value="White" /><Setter Property="TextColor" Value="#233043" /></Style>
   </Application.Resources>
 </Application>
