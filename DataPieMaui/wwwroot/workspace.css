@@ -98,29 +98,40 @@ hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
 .export-card .object-list { flex: 1; min-height: 120px; max-height: none; }
 .export-footer { justify-content: space-between; margin-top: 12px; }
 .export-footer .actions { margin: 0; }
-.app-dialog.export-dialog { width: min(800px, 92vw); max-height: 90vh; padding: 22px 26px; }
-.export-dialog h2 { margin: 0 0 14px; }
-.export-dialog :is(select, button, input:not([type=checkbox])) { min-height: 34px; padding: 5px 10px; font-size: 13px; }
-.export-dialog .object-list { max-height: 38vh; margin-top: 12px; }
-.export-dialog .callout { margin: 12px 0 0; padding: 8px 14px; font-size: 13px; }
-.export-dialog .export-footer strong { flex: 1; min-width: 160px; font-size: 13px; overflow-wrap: anywhere; }
-.export-summary { min-width: 0; max-width: 60%; overflow: hidden; font-size: 12px; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
-.export-settings, .export-output { min-width: 0; margin: 0; border: 0; }
-.export-settings { padding: 12px 16px; background: var(--stripe); border-bottom: 1px solid var(--border-light); }
-.export-settings:focus { outline: none; }
-.export-output { padding: 14px 0 0; }
+.app-dialog.export-dialog { width: min(640px, 92vw); max-height: 90vh; padding: 0; }
+.export-dialog :is(select, button, input:not([type=checkbox])) { min-height: 34px; padding: 5px 12px; font-size: 13px; }
+.export-heading { display: flex; align-items: center; gap: 10px; padding: 18px 24px 12px; outline: none; }
+.export-heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.export-heading > select { width: 200px; }
+.export-heading .object-browser-more > summary { min-height: 34px; padding: 5px 12px; border-color: var(--border-strong); border-radius: 7px; font-size: 13px; }
+.export-dialog .callout { margin: 0 24px 12px; padding: 8px 14px; font-size: 13px; }
+.export-items { max-height: 32vh; overflow: auto; padding: 0 24px; border-top: 1px solid var(--border-light); }
+.export-item { display: flex; align-items: center; }
+.export-item + .export-item { border-top: 1px solid var(--border-light); }
+.export-item > button { min-height: 40px; border-color: transparent; background: transparent; }
+.export-item > button:first-child { display: flex; flex: 1; justify-content: space-between; gap: 16px; min-width: 0; padding: 5px 8px; text-align: left; font-size: 14px; }
+.export-item > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-item > button > .muted { font-size: 12px; }
+.export-dialog .export-remove { color: var(--muted); font-size: 16px; }
+.export-section { min-width: 0; margin: 0; padding: 14px 24px; border: 0; border-top: 1px solid var(--border); }
+.export-dialog .export-footer { display: flex; align-items: center; gap: 10px; margin: 0; }
+.export-footer > :is(.muted, .export-error) { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.export-error { color: var(--danger); }
+.export-plan-name { display: flex; gap: 6px; margin: 0; } .export-plan-name input { width: 150px; }
+.export-result { display: flex; align-items: center; gap: 8px; margin: 0 24px 14px; padding: 8px 12px; border: 1px solid var(--green-border); border-radius: 8px; background: var(--green-soft); font-size: 13px; }
+.export-result strong { flex: 1; color: var(--green-dark); }
 .export-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.export-line + .export-line { margin-top: 8px; }
+.export-line + .export-line { margin-top: 10px; }
 .export-line > :is(span, label):first-child { flex: none; min-width: 52px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .export-line > select { width: auto; max-width: 100%; }
 .export-line > input { flex: 1; width: auto; min-width: 120px; }
-.export-line > input:is([type=date], .export-name) { flex: 0 1 230px; }
-.export-line > #export-plan { width: 200px; }
-.export-fields { display: flex; flex: 1; flex-wrap: wrap; gap: 6px 16px; max-height: 110px; overflow: auto; }
-.export-fields label { gap: 6px; font-weight: 400; }
-.export-example { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.export-dialog .export-more { margin-left: auto; border-color: transparent; background: transparent; color: var(--green); }
+.export-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px 14px; max-height: 38vh; margin-top: 12px; overflow: auto; }
+.export-fields label { gap: 7px; min-width: 0; font-weight: 400; }
+.export-fields label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-line > .export-example { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .segments { display: flex; }
-.segments button:first-child { border-radius: 7px 0 0 7px; } .segments button:last-child { margin-left: -1px; border-radius: 0 7px 7px 0; }
+.segments button:first-child { border-radius: 7px 0 0 7px; } .segments button + button { margin-left: -1px; } .segments button:not(:first-child, :last-child) { border-radius: 0; } .segments button:last-child { border-radius: 0 7px 7px 0; }
 .segments button.active, .segments button.active:hover { background: var(--green); border-color: var(--green); color: white; }
 .callout { padding: 14px 18px; background: var(--hover); border: 1px solid var(--green-border); border-radius: 8px; color: var(--text-soft); line-height: 1.6; margin-bottom: 20px; }
 .callout.danger { background: var(--danger-soft); color: var(--danger); }

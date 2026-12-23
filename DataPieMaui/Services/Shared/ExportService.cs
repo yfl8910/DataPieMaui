@@ -34,6 +34,14 @@ public sealed class ExportService(WorkspaceContext context)
             item.Export.Available = await Task.Run(() => { using var access = context.Database.OpenAccess(); return Query(item).ReadColumns(access); });
         });
 
+    /// <summary>Checks the settings of one object without reading its data.</summary>
+    public ExportException? Check(SelectableObject item)
+    {
+        var settings = item.Export;
+        try { Query(item).Build(settings.Available!, settings.Columns, settings.Filter, settings.Rows, DateTime.Now); return null; }
+        catch (ExportException ex) { return ex; }
+    }
+
     // Both spellings work, so that a plan survives a change of language.
     private static string Expand(string template, DateTime now, string name) => FileNames.SafeFileName(template
         .Replace("{日期}", "{date}").Replace("{时间}", "{time}").Replace("{名称}", "{name}")
@@ -162,9 +170,39 @@ public sealed class ExportService(WorkspaceContext context)
         if (ReferenceEquals(connection, context.Database.Connection)) Plans = plans;
     }
 
-    public void SelectPlan(int id)
+    private static string Content(IEnumerable<ExportPlanItem> items, ExportOutput output) => System.Text.Json.JsonSerializer.Serialize(
+        new ExportPlan(items.OrderBy(x => x.Kind + "|" + x.Schema + "|" + x.Name, StringComparer.Ordinal).ToArray(), output));
+    private ExportPlanItem[] SelectedItems() => Selected.Select(x => new ExportPlanItem(x.Kind, x.Schema, x.Name, Copy(x.Export))).ToArray();
+    private SelectableObject? Find(ExportPlanItem entry) => context.Exports.FirstOrDefault(x => x.Kind == entry.Kind && x.Schema == entry.Schema && x.Name == entry.Name);
+    /// <summary>Whether the current choices differ from the chosen plan, ignoring objects that no longer exist.</summary>
+    public bool IsPlanModified => Plans.FirstOrDefault(p => p.Id == PlanId) is { } saved
+        && Content(saved.Plan.Items.Where(x => Find(x) != null), saved.Plan.Output) != Content(SelectedItems(), Output);
+
+    /// <summary>Asks before losing unsaved changes or the current selection. Returns whether the plan was chosen.</summary>
+    public async Task<bool> SelectPlanAsync(int id)
     {
-        if (context.Operations.IsRunning) return;
+        bool chosen = false;
+        await context.Operations.RunAsync("Choose export plan", async watch =>
+        {
+            string name = Plans.FirstOrDefault(p => p.Id == id)?.Name ?? "";
+            int count = Selected.Count();
+            // Leaving a plan keeps the current choices.
+            if (id != 0 && IsPlanModified)
+            {
+                string current = Plans.First(p => p.Id == PlanId).Name;
+                if (!await context.Dialogs.ConfirmAsync("Discard changes", $"The plan {current} has unsaved changes. Discard them and open {name}?", "Discard",
+                    "放弃修改", $"方案“{current}”有未保存的修改。要放弃修改并打开“{name}”吗？", "放弃修改", danger: true)) return;
+            }
+            else if (id != 0 && PlanId == 0 && count > 0 && !await context.Dialogs.ConfirmAsync("Replace selection", $"Opening {name} replaces the {count} selected objects and their export settings.", "Open plan",
+                "替换已选对象", $"打开“{name}”会替换当前已选的 {count} 个对象及其导出设置。", "打开方案")) return;
+            watch.Start();
+            SelectPlan(id); chosen = true;
+        });
+        return chosen;
+    }
+
+    private void SelectPlan(int id)
+    {
         var saved = Plans.FirstOrDefault(p => p.Id == id);
         PlanId = saved?.Id ?? 0; Files = []; Missing = [];
         // Leaving a plan keeps the current choices.
@@ -173,8 +211,7 @@ public sealed class ExportService(WorkspaceContext context)
         var missing = new List<string>();
         foreach (var entry in saved.Plan.Items)
         {
-            var item = context.Exports.FirstOrDefault(x => x.Kind == entry.Kind && x.Schema == entry.Schema && x.Name == entry.Name);
-            if (item == null) { missing.Add(string.IsNullOrEmpty(entry.Schema) || Connection.DatabaseType == "SQLITE" ? entry.Name : entry.Schema + "." + entry.Name); continue; }
+            if (Find(entry) is not { } item) { missing.Add(string.IsNullOrEmpty(entry.Schema) || Connection.DatabaseType == "SQLITE" ? entry.Name : entry.Schema + "." + entry.Name); continue; }
             item.Selected = true; item.Export = Copy(entry.Settings);
         }
         Missing = missing;
@@ -193,7 +230,7 @@ public sealed class ExportService(WorkspaceContext context)
         {
             name = name.Trim();
             if (name.Length == 0) throw new ExportException("Enter a plan name.", "请输入方案名称。");
-            var items = Selected.Select(x => new ExportPlanItem(x.Kind, x.Schema, x.Name, Copy(x.Export))).ToArray();
+            var items = SelectedItems();
             if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
             if (Plans.Any(p => p.Id != PlanId && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                 && !await context.Dialogs.ConfirmAsync("Replace export plan", $"A plan named {name} already exists.", "Replace", "替换导出方案", $"已有名为“{name}”的方案，要替换吗？", "替换")) return;

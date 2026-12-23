@@ -93,8 +93,8 @@ internal static class ExportChecks
             var context = await Open(); var export = context.Exporting; string date = DateTime.Now.ToString("yyyy-MM-dd");
             var orders = Item(context, "Orders"); orders.Selected = true;
             await export.LoadColumnsAsync(orders);
-            orders.Export.Include("Day", false); Check(orders.Export.Columns!.Count == 3, "Field was not removed"); orders.Export.Include("Day", true); Check(orders.Export.Columns == null, "All fields were not recognized");
-            orders.Export.Include("Name]`\"x", false); orders.Export.FilterBy("Id", "SQLITE"); orders.Export.Value = "2";
+            orders.Export.Include(["Day"], false); Check(orders.Export.Columns!.Count == 3, "Field was not removed"); orders.Export.Include(["Day"], true); Check(orders.Export.Columns == null, "All fields were not recognized");
+            orders.Export.Include(["Name]`\"x"], false); orders.Export.FilterBy("Id", "SQLITE"); Check(export.Check(orders)!.ChineseMessage.Contains("请填写筛选值"), "Incomplete filter was accepted"); orders.Export.Value = "2"; Check(export.Check(orders) == null, "Valid settings were rejected");
             await export.ExportAsync(); Check(export.Files.Count == 0 && context.State.Status == "Batch export canceled.", "Canceling the folder picker exported files");
             desktop.Folder = output;
             await export.ExportAsync();
@@ -138,21 +138,34 @@ internal static class ExportChecks
             Execute("DROP TABLE Mixed");
             context = await Open(); export = context.Exporting;
             Check(export.Plans.Single().Name == "月报" && !context.Exports.Any(x => x.Selected), "Plan was not listed after a restart");
-            export.SelectPlan(export.Plans[0].Id);
+            Check(await export.SelectPlanAsync(export.Plans[0].Id) && !export.IsPlanModified, "Plan opened with changes or an unnecessary question");
             Check(context.Exports.Count(x => x.Selected) == 1 && Item(context, "Orders").Export is { Columns: ["Id", "Day"], FilterColumn: "Day", Operation: "LastMonth", Rows: 100 }
                 && export.Output is { Csv: true, Separator: "\t", ItemName: "{name}_{date}" } && export.Output.Folder == output && export.Missing.SequenceEqual(["Mixed"]), "Plan was not restored");
             // Editing the page must not change the stored plan.
-            export.Output.Separator = ";"; Item(context, "Orders").Export.Rows = 5; export.SelectPlan(0);
-            Check(export.PlanId == 0 && Item(context, "Orders") is { Selected: true, Export.Rows: 5 }, "Leaving a plan lost the current choices");
-            export.SelectPlan(export.Plans[0].Id); Check(export.Output.Separator == "\t" && Item(context, "Orders").Export.Rows == 100, "Unsaved edits changed the plan");
-            export.SelectPlan(0); foreach (var item in context.Exports) item.Selected = item.Name == "Words";
+            async Task<bool> Choose(int id, string title, bool accept)
+            {
+                var choosing = export.SelectPlanAsync(id);
+                Check((await Dialog(context)).Title == title, "Wrong question: " + context.Dialogs.Current!.Title); context.Dialogs.Complete(accept);
+                return await choosing;
+            }
+            int monthly = export.PlanId;
+            Check(await export.SavePlanAsync("Second") && export.Plans.Count == 2 && !export.IsPlanModified, "Save as failed"); int second = export.PlanId;
+            export.Output.Separator = ";"; Item(context, "Orders").Export.Rows = 5; Check(export.IsPlanModified, "Change was not noticed");
+            Check(!await Choose(monthly, "Discard changes", false) && export.PlanId == second && Item(context, "Orders").Export.Rows == 5, "Declining lost the unsaved changes");
+            Check(await Choose(monthly, "Discard changes", true) && export.Output.Separator == "\t" && Item(context, "Orders").Export.Rows == 100, "Unsaved edits changed the plan");
+            Check(await export.SelectPlanAsync(second) && !export.IsPlanModified, "Switching unchanged plans failed"); Item(context, "Orders").Export.Rows = 5;
+            Check(await export.SelectPlanAsync(0) && export.PlanId == 0 && Item(context, "Orders") is { Selected: true, Export.Rows: 5 }, "Leaving a plan lost the current choices");
+            Check(!await Choose(monthly, "Replace selection", false) && export.PlanId == 0 && Item(context, "Orders").Export.Rows == 5, "Declining replaced the selection");
+            Check(await Choose(second, "Replace selection", true), "Plan was not opened"); var removing = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await removing;
+            foreach (var item in context.Exports) item.Selected = item.Name == "Words";
             var saving = export.SavePlanAsync("月报"); await Dialog(context); context.Dialogs.Complete(false); Check(!await saving && export.Plans[0].Plan.Items[0].Name == "Orders", "Declined replacement changed the plan");
 
             var other = new WorkspaceController(desktop, store).Context; string otherPath = Path.Combine(root, "other.db"); File.Copy(path, otherPath);
             await other.Database.ConnectAsync(new("SQLITE", new DBConfig { ProviderName = "SQLITE", DataBase = otherPath }.GetConstring(), "Other")); await other.Exporting.LoadPlansAsync();
             Check(other.Exporting.Plans.Count == 0, "Plan was offered for another database");
 
-            export.SelectPlan(export.Plans[0].Id); var deleting = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await deleting;
+            foreach (var item in context.Exports) item.Selected = false;
+            await export.SelectPlanAsync(export.Plans[0].Id); var deleting = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await deleting;
             Check(export.Plans.Count == 0 && export.PlanId == 0, "Plan was not deleted");
         });
     }

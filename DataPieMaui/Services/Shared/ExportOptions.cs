@@ -19,9 +19,9 @@ public sealed class ExportSettings
     internal bool IsDefault => Columns == null && Filter == null && Rows == null;
 
     public bool Includes(string column) => Columns?.Contains(column) ?? true;
-    public void Include(string column, bool include)
+    public void Include(IReadOnlyCollection<string> columns, bool include)
     {
-        var chosen = Available!.Select(c => c.Name).Where(c => c == column ? include : Includes(c)).ToArray();
+        var chosen = Available!.Select(c => c.Name).Where(c => columns.Contains(c) ? include : Includes(c)).ToArray();
         Columns = chosen.Length == Available!.Count ? null : chosen;
     }
     public void FilterBy(string column, string databaseType)
