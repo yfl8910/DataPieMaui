@@ -34,6 +34,7 @@ namespace DBUtil
         /// <returns>受影响的行数</returns>
         public int ExecuteSql(string strSql)
         {
+            ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
             try
             {
                 using var cmd = SQLiteConnections.Command(strSql, (DbConnection)conn);
@@ -80,6 +81,7 @@ namespace DBUtil
 
         public bool BulkInsert(string tableName, IDataReader reader)
         {
+            ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
             if (string.IsNullOrWhiteSpace(tableName)) throw new ArgumentException(nameof(tableName));
             if (reader == null) throw new ArgumentNullException(nameof(reader));
             var names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
@@ -183,6 +185,7 @@ namespace DBUtil
 
         internal int RunProcedure(string storedProcName, IDataParameter[] parameters, out int rowsAffected)
         {
+            ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
             var script = SQLiteProcedureScripts.Load(ConnectionString, storedProcName);
             var bound = SQLiteProcedureScripts.Bind(script, parameters);
             try

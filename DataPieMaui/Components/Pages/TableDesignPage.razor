@@ -51,6 +51,7 @@
     });
     public Task CreateAsync() => RunAsync("Create table", async watch =>
     {
+        Database.EnsureWritable();
         var sql = Required(Form.CreateTableSql, L("Generate and review the SQL first.", "请先生成并检查 SQL。"));
         bool stale = IsStaleDraft;
         string source = stale && Form.GeneratedTableSql is { } generated ? $"{Path.GetFileName(generated.File)} / {generated.Sheet}" : "";

@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using System.Data.SQLite;
+using DataPieCore;
 
 namespace DataPieMaui.Services.Shared;
 
@@ -7,7 +8,7 @@ namespace DataPieMaui.Services.Shared;
 internal sealed class ConnectionDraft
 {
     private readonly Dbinfo original;
-    private readonly (string Server, string Database, string Authentication, string UserName, string Path) loaded;
+    private readonly (string Server, string Database, string Authentication, string UserName, string Path, bool ReadOnly) loaded;
 
     public int Id => original.Id;
     public bool IsSqlite => original.Dbtype == "SQLITE";
@@ -19,6 +20,9 @@ internal sealed class ConnectionDraft
     /// <summary>A replacement password. Empty keeps the stored one.</summary>
     public string Password { get; set; } = "";
     public string Path { get; set; } = "";
+    /// <summary>Blocks changes through this connection.</summary>
+    public bool ReadOnly { get; set; }
+    public bool ReadOnlyChanged => ReadOnly != loaded.ReadOnly;
     public bool PathChanged => Path.Trim() != loaded.Path;
 
     public ConnectionDraft(Dbinfo record)
@@ -36,10 +40,11 @@ internal sealed class ConnectionDraft
                 Authentication = builder.IntegratedSecurity ? "Windows" : "SQL Server";
                 UserName = builder.UserID;
             }
+            ReadOnly = ConnectionAccess.IsReadOnly(record.ConnectionStrings, record.Dbtype);
         }
         // Leave the fields of a damaged entry empty so that it can be repaired.
         catch (Exception ex) when (ex is ArgumentException or FormatException or KeyNotFoundException) { damaged = true; }
-        loaded = (Server, Database, Authentication, UserName, Path);
+        loaded = (Server, Database, Authentication, UserName, Path, ReadOnly);
     }
     private readonly bool damaged;
 
@@ -50,8 +55,14 @@ internal sealed class ConnectionDraft
 
     private string BuildConnectionString()
     {
+        string connection = BuildSettings();
+        return ReadOnlyChanged ? ConnectionAccess.WithReadOnly(connection, original.Dbtype, ReadOnly) : connection;
+    }
+
+    private string BuildSettings()
+    {
         // Renaming must not rewrite the connection itself.
-        if (!damaged && Password.Length == 0 && loaded == (Server.Trim(), Database.Trim(), Authentication, UserName.Trim(), Path.Trim()))
+        if (!damaged && Password.Length == 0 && loaded == (Server.Trim(), Database.Trim(), Authentication, UserName.Trim(), Path.Trim(), loaded.ReadOnly))
             return original.ConnectionStrings;
         if (IsSqlite)
             return new SQLiteConnectionStringBuilder(damaged ? "" : original.ConnectionStrings) { DataSource = Path.Trim(), FailIfMissing = true }.ToString();

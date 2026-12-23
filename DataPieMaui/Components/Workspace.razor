@@ -25,7 +25,7 @@
                             title="@(navigationCollapsed ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))"><Icon Name="Panel" /></button>
                     <strong>@(Tabs.Active is { } active ? TabTitle(active) : Title)</strong>
                 </div>
-                <span class="connection-pill" title="@ConnectionLabel"><i class="@(Controller.Context.State.IsConnected ? "connected" : "")"></i><span>@ConnectionLabel</span></span>
+                <span class="connection-pill" title="@ConnectionLabel"><i class="@(Controller.Context.State.IsConnected ? "connected" : "")"></i><span>@ConnectionLabel</span>@if (ActiveReadOnly) { <b class="read-only-badge">@L("Read-only", "只读")</b> }</span>
                 <select class="language-picker" aria-label="@L("Language", "界面语言")" value="@language" @onchange="ChangeLanguage" disabled="@Controller.Context.State.Busy">
                     <option value="en" lang="en">English</option>
                     <option value="zh-CN" lang="zh-CN">简体中文</option>
@@ -122,6 +122,7 @@
         ("About", "About", "关于", "", "")
     ];
     private string Title => L(navigation.First(x => x.Id == Controller.Context.Section).Label, navigation.First(x => x.Id == Controller.Context.Section).ChineseLabel);
+    private bool ActiveReadOnly => Tabs.Active is { Editor: { } editor } ? editor.ConnectionReadOnly : Controller.Context.Database.IsReadOnly;
     private string ConnectionLabel => Tabs.Active is { Editor: not null } editorTab ? editorTab.ConnectionLabel
         : Tabs.Active?.Preview?.Current is { } result ? result.Connection
         : Controller.Context.State.IsConnected ? Controller.Context.State.Connection : L("Not connected", "未连接");

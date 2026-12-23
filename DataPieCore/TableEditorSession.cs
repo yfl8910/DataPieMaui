@@ -64,9 +64,10 @@ public sealed class TableEditorSession : IDisposable
     public static string FilterKind(Type type) => type == typeof(DateTime) || type == typeof(DateTimeOffset) ? "Date" : type == typeof(bool) ? "Boolean" : type == typeof(Guid) ? "Guid" : type == typeof(TimeSpan) ? "Time" : type == typeof(string) ? "Text" : "Number";
     public bool HasDraft { get; set; }
     public bool IsBusy { get; set; }
-    public bool CanEdit => sqliteRowId != null || Data.Columns.Cast<DataColumn>().Any(CanCompare);
-    public bool CanInsert => Data.Columns.Count > 0;
-    public string ReadOnlyReason => "No supported columns are available to identify this record safely.";
+    public bool ConnectionReadOnly { get; }
+    public bool CanEdit => !ConnectionReadOnly && (sqliteRowId != null || Data.Columns.Cast<DataColumn>().Any(CanCompare));
+    public bool CanInsert => !ConnectionReadOnly && Data.Columns.Count > 0;
+    public string ReadOnlyReason => ConnectionReadOnly ? "This connection is read-only." : "No supported columns are available to identify this record safely.";
     public string IdentityNotice => sqliteRowId != null ? "Records are located using SQLite rowid and original values."
         : keys.Count > 0 ? "Records are located using their key and original values."
         : "No unique key: original comparable values identify each record. Changes matching zero or multiple rows are rolled back.";
@@ -76,6 +77,7 @@ public sealed class TableEditorSession : IDisposable
     private TableEditorSession(string connectionString, string databaseType, TableStruct table)
     {
         this.connectionString = connectionString;
+        ConnectionReadOnly = ConnectionAccess.IsReadOnly(connectionString, databaseType);
         sourceTableName = table.Name;
         sourceSchema = table.TableSchemaName;
         this.databaseType = databaseType;

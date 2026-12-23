@@ -11,6 +11,7 @@ public static class QueryPreview
         CancellationToken cancellation = default, int commandTimeout = 1000)
     {
         cancellation.ThrowIfCancellationRequested();
+        ConnectionAccess.EnsureQueryAllowed(connectionString, databaseType, sql);
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         return Load(access, sql, limit, cancellation, commandTimeout);
     }
@@ -19,6 +20,7 @@ public static class QueryPreview
         string sql, int limit, Action<QueryPreviewResult> previewReady, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        ConnectionAccess.EnsureQueryAllowed(connectionString, databaseType, sql);
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         return LoadFull(access, sql, limit, previewReady, cancellation);
     }

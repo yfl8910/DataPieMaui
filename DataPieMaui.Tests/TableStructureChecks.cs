@@ -273,7 +273,7 @@ internal static class TableStructureChecks
         return Task.CompletedTask;
     }
 
-    private sealed class NoDesktop : IDesktopServices
+    internal sealed class NoDesktop : IDesktopServices
     {
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
         public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);

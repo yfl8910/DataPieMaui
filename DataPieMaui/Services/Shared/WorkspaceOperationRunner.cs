@@ -82,7 +82,7 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
             watch.Stop();
             Trace.TraceError("{0} failed: {1}", title, ex);
             State.SetStatus(title + " failed.", "操作失败，请查看提示。");
-            await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败", (ex as BatchImportException)?.ChineseMessage ?? (ex as DataPieCore.StructureChangeException)?.ChineseMessage);
+            await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败", (ex as BatchImportException)?.ChineseMessage ?? (ex as DataPieCore.ILocalizedError)?.ChineseMessage);
         }
         finally
         {

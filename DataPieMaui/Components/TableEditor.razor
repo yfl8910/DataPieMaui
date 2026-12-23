@@ -13,7 +13,7 @@
         <button @onclick="BeginEdit" disabled="@(Session.IsBusy || DialogOpen || selected.Count != 1 || !Session.CanEdit)">@L("Edit", "编辑")</button>
         <button class="danger" @onclick="RequestDelete" disabled="@(Session.IsBusy || DialogOpen || selected.Count == 0 || !Session.CanEdit)">@L("Delete selected", "删除选中项")</button>
         <span class="toolbar-divider" aria-hidden="true"></span>
-        <button @onclick="BeginImport" disabled="@(Session.IsBusy || DialogOpen || Desktop == null)">@L("Import file", "导入文件")</button>
+        <button @onclick="BeginImport" disabled="@(Session.IsBusy || DialogOpen || Desktop == null || Session.ConnectionReadOnly)">@L("Import file", "导入文件")</button>
         <button @onclick="ExportExcelAsync" disabled="@(Session.IsBusy || DialogOpen)" title="@L("Export all matching rows", "导出全部匹配记录")">@L("Export Excel", "导出 Excel")</button>
         <button @onclick="() => LoadAsync(Session.Page)" disabled="@(Session.IsBusy || DialogOpen)">@L("Refresh", "刷新")</button>
         <span class="toolbar-status" role="status">@if (selected.Count > 0) { @L($"{selected.Count:N0} selected", $"已选 {selected.Count:N0} 行") }</span>
@@ -31,7 +31,7 @@
     }
     @if (!string.IsNullOrEmpty(dialogError)) { <p class="notice" role="alert">@dialogError</p> }
     @if (Session.Conditions.Count > 0) { <p>@L("Active conditions:", "当前条件：") @string.Join(L(" AND ", " 且 "), Session.Conditions.Select(c => c.Column + ": " + c.Text))</p> }
-    @if (!Session.CanEdit) { <p class="notice">@L(Session.ReadOnlyReason, "没有可用于安全标识记录的受支持字段。")</p> }
+    @if (!Session.CanEdit) { <p class="notice">@L(Session.ReadOnlyReason, Session.ConnectionReadOnly ? "此连接为只读。" : "没有可用于安全标识记录的受支持字段。")</p> }
     @if (Session.CanEdit && !HasStableIdentity) { <p class="notice">@IdentityNotice</p> }
     <TableDataGrid TRow="DataRow" Rows="@(Session.Data.Rows.Cast<DataRow>())" ColumnCount="Session.Data.Columns.Count"
                    CellText="EditorCellText" CellIsNull="EditorCellIsNull" IsSelected="selected.Contains"

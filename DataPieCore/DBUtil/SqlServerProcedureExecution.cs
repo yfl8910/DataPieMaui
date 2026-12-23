@@ -78,6 +78,7 @@ public partial class SqlServerDbAccess
     }
     public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<SqlParameter> values)
     {
+        DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
         if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new InvalidOperationException("Procedure parameters changed. Close and reopen the parameter window.");
         using var connection = new SqlConnection(ConnectionString);
         using var command = new SqlCommand(QualifiedProcedureName(target), connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = 120 };

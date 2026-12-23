@@ -16,7 +16,7 @@ public sealed record IndexColumn(string Name, bool Descending = false);
 public sealed record TableIndex(string Name, IReadOnlyList<IndexColumn> Columns, bool Unique, string Constraint = "", string Details = "");
 
 /// <summary>A user-correctable problem with a structure change.</summary>
-public sealed class StructureChangeException(string message, string chineseMessage) : InvalidOperationException(message)
+public sealed class StructureChangeException(string message, string chineseMessage) : InvalidOperationException(message), ILocalizedError
 {
     public string ChineseMessage { get; } = chineseMessage;
 }
@@ -365,6 +365,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
 
     public void Execute(StructurePlan plan)
     {
+        ConnectionAccess.EnsureWritable(connectionString, databaseType);
         using var connection = Open();
         if (!SqlServer)
         {

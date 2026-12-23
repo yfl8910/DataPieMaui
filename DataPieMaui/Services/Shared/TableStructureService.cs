@@ -60,7 +60,7 @@ public sealed class TableStructureService(WorkspaceContext context)
                     // Keep the input so that it can be corrected.
                     watch.Reset();
                     form.Error = ex.Message;
-                    form.ChineseError = (ex as StructureChangeException)?.ChineseMessage;
+                    form.ChineseError = (ex as ILocalizedError)?.ChineseMessage;
                     continue;
                 }
                 changed = true;
@@ -92,6 +92,7 @@ public sealed class TableStructureService(WorkspaceContext context)
 
     private void RejectOpenEditor(TableStruct table)
     {
+        context.Database.EnsureWritable();
         if (IsEditing(table)) throw new StructureChangeException("Close this table's editing tab before changing its structure.", "请先关闭此表的编辑标签页，再修改结构。");
     }
 

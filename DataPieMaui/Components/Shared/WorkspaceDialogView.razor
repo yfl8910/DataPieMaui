@@ -34,7 +34,7 @@
             }
             <div class="actions dialog-actions">
                 @if (dialog.CanCancel) { <button data-dismiss @onclick="() => Dialogs.Complete(false)">@L("Cancel", "取消")</button> }
-                <button class="primary" data-accept @onclick="() => Dialogs.Complete(true)">@L(dialog.Accept, dialog.ChineseAccept ?? dialog.Accept)</button>
+                <button class="@(dialog.Danger ? "danger" : "primary")" data-accept @onclick="() => Dialogs.Complete(true)">@L(dialog.Accept, dialog.ChineseAccept ?? dialog.Accept)</button>
             </div>
         }
     </dialog>

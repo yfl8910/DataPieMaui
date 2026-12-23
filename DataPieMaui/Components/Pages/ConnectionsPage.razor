@@ -18,7 +18,7 @@ else if (Form.ConnectionTab == "Saved")
             <div class="connection-row" data-connection-id="@item.Id" @key="item.Id">
                 <Icon Name="DatabaseSchema" />
                 <div class="connection-summary">
-                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == "SQLITE" ? "SQLite" : "SQL Server")</span></div>
+                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == "SQLITE" ? "SQLite" : "SQL Server")</span>@if (IsReadOnly(item)) { <span class="read-only-badge">@L("Read-only", "只读")</span> }</div>
                     <div class="connection-location" title="@location">@location</div>
                 </div>
                 @if (draft?.Id != item.Id)
@@ -54,6 +54,7 @@ else if (Form.ConnectionTab == "Saved")
                                 }
                             </div>
                         }
+                        <label class="option-check"><input type="checkbox" data-read-only @bind="edit.ReadOnly" /> @L("Read-only: block changes to data and structure through this connection", "只读：禁止通过此连接修改数据和结构")</label>
                         <div class="actions"><button type="submit" class="primary">@L("Save", "保存")</button><button type="button" @onclick="() => draft = null">@L("Cancel", "取消")</button></div>
                     </form>
                 }
@@ -196,7 +197,9 @@ else
         // Forget the previous selection, including a password typed for the old settings.
         Form.SelectedConnectionId = 0;
         Form.ConnectionString = Form.SqlitePassword = "";
-        State.SetStatus($"Connection saved: {record.Dbname}", $"已保存连接：{record.Dbname}");
+        bool reconnect = edit.ReadOnlyChanged && State.IsConnected;
+        State.SetStatus($"Connection saved: {record.Dbname}{(reconnect ? ". Reconnect to apply the read-only setting." : "")}", $"已保存连接：{record.Dbname}{(reconnect ? "。只读设置在重新连接后生效。" : "")}");
+
     });
     private void ToggleDetails(int id)
     {
@@ -218,6 +221,11 @@ else
         if (IsOperationRunning) return Task.CompletedTask;
         if (Form.SelectedConnectionId != id) SelectConnection(id);
         return DeleteConnectionAsync();
+    }
+    private static bool IsReadOnly(Dbinfo record)
+    {
+        try { return DataPieCore.ConnectionAccess.IsReadOnly(record.ConnectionStrings, record.Dbtype); }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or KeyNotFoundException) { return false; }
     }
     private static string Location(Dbinfo record)
     {

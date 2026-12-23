@@ -1,0 +1,185 @@
+using System.Data.SQLite;
+using DataPieCore;
+using DataPieMaui.Components.Pages;
+using DataPieMaui.Services;
+using DataPieMaui.Services.Shared;
+using DBUtil;
+using Microsoft.Data.SqlClient;
+
+internal static class SqlProtectionChecks
+{
+    private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Blocked(Action action, string message)
+    {
+        try { action(); }
+        catch (ReadOnlyConnectionException) { return; }
+        throw new Exception(message + " was not blocked");
+    }
+
+    public static async Task Run(string root, Func<string, Func<Task>, Task> test, IDesktopServices desktop)
+    {
+        root = Path.Combine(root, "protection"); Directory.CreateDirectory(root);
+        await test("Risky SQL is recognized without flagging conditions, definitions, variables or quoted text", () =>
+        {
+            void Risk(string sql, string expected, string type = "SQLSERVER")
+            {
+                string actual = string.Join("; ", SqlRisk.Analyze(sql, type).Select(w => w.Kind + " " + w.Target));
+                Check(actual == expected, $"{sql} => {actual}");
+            }
+            Risk("delete from dbo.Orders", "DeleteAll dbo.Orders");
+            Risk("DELETE [dbo].[Order Items];", "DeleteAll [dbo].[Order Items]");
+            Risk("DELETE TOP (10) FROM T", "DeleteAll T");
+            Risk("UPDATE T SET A=1, B=(SELECT MAX(X) FROM U WHERE U.Id=1)", "UpdateAll T");
+            Risk("UPDATE T SET A=1 UPDATE U SET B=2 WHERE Id=1", "UpdateAll T");
+            Risk("UPDATE T SET A=1 SELECT * FROM U WHERE Id=1", "UpdateAll T");
+            Risk("IF 1=1 BEGIN DELETE FROM T END ELSE SELECT 1 WHERE 1=2", "DeleteAll T");
+            Risk("DELETE FROM T -- WHERE Id=1", "DeleteAll T");
+            Risk("DELETE FROM T /* a /* b */ WHERE Id=1 */", "DeleteAll T");
+            Risk("DELETE FROM T WHERE 1 = 1", "DeleteAll T"); Risk("DELETE FROM T WHERE true", "DeleteAll T", "SQLITE");
+            Risk("WITH c AS (SELECT * FROM T WHERE Id=1) DELETE FROM c", "DeleteAll c");
+            Risk("TRUNCATE TABLE T; DROP TABLE IF EXISTS A, dbo.B; DROP VIEW V", "Truncate T; Drop TABLE A; Drop TABLE dbo.B; Drop VIEW V");
+            Risk("ALTER TABLE T DROP COLUMN A", "Drop COLUMN A"); Risk("ALTER TABLE T DROP A", "Drop A", "SQLITE");
+            Risk("UPDATE OR ROLLBACK T SET A=1", "UpdateAll T", "SQLITE");
+            foreach (string safe in new[]
+            {
+                "DELETE FROM T WHERE Id=1", "UPDATE T SET A=CASE WHEN B=1 THEN 2 ELSE 3 END WHERE Id=1", "UPDATE o SET A=1 FROM O o JOIN P p ON p.Id=o.Id WHERE p.X=1",
+                "SELECT 'DELETE FROM T', [UPDATE] FROM T -- DROP TABLE T", "DELETE FROM #t; DROP TABLE #t; DELETE @rows; TRUNCATE TABLE ##g", "UPDATE STATISTICS T",
+                "CREATE TABLE C(P int REFERENCES T(Id) ON DELETE CASCADE ON UPDATE NO ACTION)", "CREATE OR ALTER PROCEDURE P AS DELETE FROM T", "DROP INDEX I ON T",
+                "MERGE T USING S ON T.Id=S.Id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT(Id) VALUES(S.Id);", "GRANT DELETE, UPDATE ON T TO U", "SELECT @update", "DELETE FROM T WHERE CURRENT OF c", "SELECT 'open", ""
+            }) Risk(safe, "");
+            Risk("INSERT INTO T(Id) VALUES(1) ON CONFLICT(Id) DO UPDATE SET A=2", "", "SQLITE");
+            Risk("CREATE TRIGGER R AFTER UPDATE ON T BEGIN UPDATE T SET A=CASE WHEN 1 THEN 1 END; DELETE FROM U; END; DELETE FROM V", "DeleteAll V", "SQLITE");
+            return Task.CompletedTask;
+        });
+        await test("SQL Server read-only checks allow reads and reject every kind of change", () =>
+        {
+            foreach (string sql in new[] { "SELECT * FROM T", "WITH c AS (SELECT 1 a) SELECT * FROM c", "DECLARE @i int=1; SELECT @i", "(SELECT 1) UNION SELECT 2", "SELECT [Delete], create_date, 'DROP' FROM T", "-- UPDATE\nSELECT 1", "SET ROWCOUNT 5; SELECT 1" })
+                Check(SqlRisk.ReadsOnly(sql), "Read was rejected: " + sql);
+            foreach (string sql in new[] { "DELETE FROM T WHERE Id=1", "SELECT * INTO #x FROM T", "EXEC P", "sp_rename 'a','b'", "[dbo].[P]", "WITH c AS (SELECT 1 a) DELETE c", "SELECT 1 DROP TABLE T", "DECLARE @s nvarchar(9)='x' EXECUTE(@s)", "SELECT NEXT VALUE FOR S", "DISABLE TRIGGER R ON T", "SET NOCOUNT ON; DISABLE TRIGGER R ON T", "SELECT * FROM OPENQUERY(L,'DELETE T')", "SELECT 1; COMMIT", "SELECT 'open" })
+                Check(!SqlRisk.ReadsOnly(sql), "Change was accepted: " + sql);
+            return Task.CompletedTask;
+        });
+
+        string path = Path.Combine(root, "data.db"), connection = new DBConfig { ProviderName = "SQLITE", DataBase = path }.GetConstring();
+        SQLiteConnection.CreateFile(path);
+        long Scalar(string sql) { using var db = new SQLiteConnection(connection); db.Open(); using var command = new SQLiteCommand(sql, db); return Convert.ToInt64(command.ExecuteScalar()); }
+        Scalar("CREATE TABLE T(Id INTEGER PRIMARY KEY, A TEXT); INSERT INTO T VALUES(1,'a'),(2,'b'); CREATE VIEW V AS SELECT * FROM T");
+
+        await test("Read-only flag is saved with the connection and can be removed", () =>
+        {
+            foreach (var record in new[]
+            {
+                new Dbinfo { Dbname = "S", Dbtype = "SQLSERVER", ConnectionStrings = "Data Source=s;Initial Catalog=d;User ID=u;Password=\"p;w\"" },
+                new Dbinfo { Dbname = "L", Dbtype = "SQLITE", ConnectionStrings = connection }
+            })
+            {
+                var draft = new ConnectionDraft(record) { ReadOnly = true };
+                var locked = draft.ToRecord();
+                Check(draft.ReadOnlyChanged && ConnectionAccess.IsReadOnly(new DatabaseConnectionInfo(locked.Dbtype, locked.ConnectionStrings, "x").ConnectionString, locked.Dbtype), "Read-only flag was not stored");
+                if (record.Dbtype == "SQLITE") Check(ConnectionAccess.IsReadOnly(ConnectionCredentials.WithSqlitePassword(locked.ConnectionStrings, "pw"), "SQLITE"), "Entering a password removed the read-only flag");
+                else Check(new SqlConnectionStringBuilder(locked.ConnectionStrings).Password == "p;w", "Password was lost");
+                var again = new ConnectionDraft(locked);
+                Check(again.ReadOnly && !again.ReadOnlyChanged, "Read-only flag was not loaded");
+                again.ReadOnly = false;
+                Check(!ConnectionAccess.IsReadOnly(again.ToRecord().ConnectionStrings, record.Dbtype), "Read-only flag could not be removed");
+            }
+            return Task.CompletedTask;
+        });
+        await test("Read-only SQLite connections read and back up but cannot change anything", () =>
+        {
+            string locked = ConnectionAccess.WithReadOnly(connection, "SQLITE", true);
+            using var access = (SQLiteDbAccess)DbAccessFactory.Create(locked, "SQLITE");
+            Check(QueryPreview.Load(locked, "SQLITE", "SELECT * FROM T", 10).RowCount == 2, "Read failed");
+            Blocked(() => access.ExecuteSql("DELETE FROM T"), "Execute"); Blocked(() => access.TruncateTable("T"), "Clear");
+            using (var rows = new System.Data.DataTable { Columns = { "A" } }.CreateDataReader()) Blocked(() => access.BulkInsert("T", rows), "Import");
+            var view = new DefinitionObject("View", "main", "V");
+            Blocked(() => access.SaveDefinition(view, access.ReadDefinition(view), "CREATE VIEW V AS SELECT 1"), "Definition");
+            var structure = new TableStructure(locked, "SQLITE", null, "T");
+            Blocked(() => structure.Execute(structure.DropColumn("A")), "Structure");
+            using (var session = TableEditorSession.Open(locked, "SQLITE", "", "T"))
+                Check(session is { ConnectionReadOnly: true, CanEdit: false, CanInsert: false } && session.Data.Rows.Count == 2, "Table editor allowed changes");
+            bool rejected = false;
+            // Free-form SQL reaches SQLite, which refuses it.
+            try { QueryPreview.Load(locked, "SQLITE", "DELETE FROM T RETURNING Id", 10); } catch (System.Data.Common.DbException) { rejected = true; }
+            Check(rejected && Scalar("SELECT COUNT(*) FROM T") == 2, "Query changed a read-only database");
+            Check(File.Exists(SQLiteBackup.Create(locked, DateTime.Now)), "Backup was not created");
+            return Task.CompletedTask;
+        });
+        await test("Run query and execute SQL warn about risky statements and offer a backup", async () =>
+        {
+            var workspace = new WorkspaceController(desktop, Path.Combine(root, "store.db")); var context = workspace.Context;
+            async Task ConnectAsync(string value) { await context.Database.ConnectAsync(new("SQLITE", value, "data")); context.State.DatabaseType = "SQLITE"; await context.RefreshSchemaAsync(); }
+            async Task<WorkspaceDialog> Dialog()
+            {
+                for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
+                return context.Dialogs.Current ?? throw new Exception("Dialog did not open");
+            }
+            int Backups() => Directory.GetFiles(root, "data.backup-*").Length;
+            await ConnectAsync(connection);
+            var page = new QueryPage { Workspace = workspace };
+            await Microsoft.AspNetCore.Components.Dispatcher.CreateDefault().InvokeAsync(async () =>
+            {
+                context.Form.Sql = "DELETE FROM T";
+                var run = page.PreviewAsync();
+                Check((await Dialog()) is { Danger: true, Backup.Enabled: true } dialog && dialog.Message.Contains("DELETE T has no WHERE") && dialog.ChineseMessage!.Contains("会删除所有行"), "Run query did not warn");
+                context.Dialogs.Complete(false); await run;
+                Check(Scalar("SELECT COUNT(*) FROM T") == 2 && context.State.Status.EndsWith("canceled."), "Canceled statement ran");
+
+                context.Form.Sql = "SELECT * FROM T"; await page.PreviewAsync();
+                Check(context.Dialogs.Current == null && context.Results.Current!.RowCount == 2, "Reading asked for confirmation");
+
+                int before = Backups(); context.Form.Sql = "UPDATE T SET A='z'";
+                run = page.ExecuteSqlAsync(); await Dialog(); context.Dialogs.Complete(true); await run;
+                Check(Scalar("SELECT COUNT(*) FROM T WHERE A='z'") == 2 && Backups() == before + 1, "Confirmed statement did not run after a backup");
+                context.Form.Sql = "UPDATE T SET A='y' WHERE Id=1";
+                run = page.ExecuteSqlAsync();
+                Check((await Dialog()) is { Danger: false, Backup.Enabled: false }, "Ordinary statement was reported as risky");
+                context.Dialogs.Complete(false); await run;
+
+                await ConnectAsync(ConnectionAccess.WithReadOnly(connection, "SQLITE", true));
+                run = page.ExecuteSqlAsync();
+                Check((await Dialog()).ChineseMessage!.Contains("只读"), "Read-only connection did not explain why execution stopped");
+                context.Dialogs.Complete(true); await run;
+                context.Form.Sql = "DELETE FROM T"; await page.PreviewAsync();
+                Check(context.SqlWorkbench.Error?.Contains("connection is read-only") == true && Scalar("SELECT COUNT(*) FROM T") == 2, "Read-only query changed data");
+                var clear = context.TableActions.ClearAsync(context.Database.Schema!.Tables.Single());
+                Check((await Dialog()) is { CanCancel: false }, "Clear asked for confirmation on a read-only connection");
+                context.Dialogs.Complete(true); await clear;
+            });
+        });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Read-only SQL Server connections read but cannot change anything", () => SqlServer(server));
+    }
+
+    private static Task SqlServer(string server)
+    {
+        string name = "DataPieReadOnly_" + Guid.NewGuid().ToString("N")[..8];
+        var builder = new SqlConnectionStringBuilder(server) { Pooling = false };
+        object? On(string database, string sql)
+        {
+            builder.InitialCatalog = database;
+            using var db = new SqlConnection(builder.ToString()); db.Open(); using var command = new SqlCommand(sql, db); return command.ExecuteScalar();
+        }
+        On("master", $"CREATE DATABASE [{name}]");
+        try
+        {
+            On(name, "CREATE TABLE T(Id int PRIMARY KEY, A int DEFAULT 1); INSERT INTO T VALUES(1,1),(2,2)"); On(name, "CREATE PROCEDURE P @x int=1 AS DELETE FROM T"); On(name, "CREATE VIEW V AS SELECT * FROM T");
+            string locked = ConnectionAccess.WithReadOnly(builder.ToString(), "SQLSERVER", true);
+            using var access = (SqlServerDbAccess)DbAccessFactory.Create(locked, "SQLSERVER");
+            var schema = access.ShowDbSchemaSummary();
+            Check(schema.Tables.Count == 1 && access.ShowTables().Count == 1 && access.ReadTable("dbo", "T").Columns.Count == 2, "Schema could not be read");
+            var structure = new TableStructure(locked, "SQLSERVER", "dbo", "T");
+            Check(structure.ReadIndexes().Count == 1 && QueryPreview.Load(locked, "SQLSERVER", "SELECT * FROM T", 10).RowCount == 2, "Read failed");
+            using (var session = TableEditorSession.Open(locked, "SQLSERVER", "dbo", "T")) Check(!session.CanEdit && !session.CanInsert && session.Data.Rows.Count == 2, "Table editor allowed changes");
+            var procedure = schema.DefinitionObjects.Single(o => o.Kind == "Procedure"); var view = schema.DefinitionObjects.Single(o => o.Kind == "View");
+            Check(!access.ReadDefinition(view).CanEdit, "Definition was editable");
+            Blocked(() => access.ExecuteSql("DELETE FROM T WHERE Id=1"), "Execute"); Blocked(() => access.TruncateTable("T"), "Clear"); Blocked(() => access.RunProcedure("P"), "Procedure");
+            Blocked(() => access.ExecuteProcedure(procedure, access.ReadProcedureParameters(procedure), []), "Procedure with parameters");
+            Blocked(() => QueryPreview.Load(locked, "SQLSERVER", "DELETE FROM T OUTPUT deleted.Id WHERE Id=1", 10), "Query"); Blocked(() => QueryPreview.LoadFull(locked, "SQLSERVER", "P", 10, _ => { }, default), "Full query");
+            Blocked(() => access.GetDataReader("EXEC P"), "Export"); Blocked(() => structure.Execute(structure.DropColumn("A")), "Structure");
+            using (var rows = new System.Data.DataTable { Columns = { "A" } }.CreateDataReader()) Blocked(() => access.BulkInsert("T", rows), "Import");
+            Check(Convert.ToInt32(On(name, "SELECT COUNT(*) FROM T")) == 2, "Data was changed");
+        }
+        finally { On("master", $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+        return Task.CompletedTask;
+    }
+}

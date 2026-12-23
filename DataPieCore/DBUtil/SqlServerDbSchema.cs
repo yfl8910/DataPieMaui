@@ -45,7 +45,7 @@ namespace DBUtil
             if (!reader.Read()) throw new InvalidOperationException("Object no longer available. Reconnect to refresh the list or check permissions.");
             bool Flag(int column) => !reader.IsDBNull(column) && Convert.ToInt32(reader[column]) == 1;
             string sql = reader.IsDBNull(0) ? "" : reader.GetString(0);
-            string restriction = sql.Length == 0 ? (Flag(1) ? "The definition is encrypted." : reader.GetString(2).Trim() == "PC" ? "CLR procedures do not have a T-SQL definition." : "Definition unavailable. Check VIEW DEFINITION permission.") :
+            string restriction = DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, "SQLSERVER") && sql.Length > 0 ? "The database connection is read-only." : sql.Length == 0 ? (Flag(1) ? "The definition is encrypted." : reader.GetString(2).Trim() == "PC" ? "CLR procedures do not have a T-SQL definition." : "Definition unavailable. Check VIEW DEFINITION permission.") :
                 !Flag(7) ? "ALTER permission is required to edit this object." :
                 Flag(8) ? "Indexed views are read-only here: ALTER VIEW would remove their indexes." :
                 Flag(9) ? "Signed modules are read-only here: altering them removes their signatures." :
@@ -60,6 +60,7 @@ namespace DBUtil
 
         public ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft)
         {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
             if (!original.CanEdit) throw new InvalidOperationException("This definition is read-only.");
             string sql = DataPieCore.DefinitionSqlValidator.PrepareAlter(item, draft, original.QuotedIdentifier);
             if (conn.State != ConnectionState.Open) conn.Open();

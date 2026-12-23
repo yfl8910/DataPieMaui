@@ -240,7 +240,7 @@
     private void FormatSql()
     {
         try { Form.Sql = SqlDisplayFormatter.Format(Form.Sql); }
-        catch (Exception ex) { Workbench.Error = ex.Message; Workbench.Tab = "messages"; }
+        catch (Exception ex) { Workbench.Error = ErrorText(ex); Workbench.Tab = "messages"; }
     }
     private Task CopySqlAsync() => Desktop.CopyTextAsync(Form.Sql);
     private void ToggleDesigner()
@@ -286,7 +286,7 @@
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException) { State.SetStatus("Query canceled.", "查询已取消。"); }
-        catch (Exception ex) { Workbench.Error = ex.Message; State.SetStatus("Query failed.", "查询失败。"); }
+        catch (Exception ex) { Workbench.Error = ErrorText(ex); State.SetStatus("Query failed.", "查询失败。"); }
     });
     private DBUtil.TableStruct SelectedQueryTable() => TableSelection.Resolve(Database.Schema!.Tables, Required(Form.QueryTable, L("Select a table.", "请选择表。")), Type);
     public Task EditQueryTableAsync() => Context.Operations.RunReadAsync("Open table editor", watch => OpenTableEditorAsync(SelectedQueryTable(), watch));
@@ -313,12 +313,23 @@
         if (Context.Preview.IsRunning) return;
         if (string.IsNullOrWhiteSpace(Form.Sql)) await Generate("SELECT");
         var sql = Form.Sql;
+        // Running a query executes whatever the editor contains.
+        var warnings = Database.IsReadOnly ? [] : SqlRisk.Analyze(sql, Type);
+        string? saved = null;
+        if (warnings.Count > 0)
+        {
+            if (Dialogs.Current != null) return;
+            var backup = Context.Structure.OfferBackup();
+            if (!await ConfirmRiskAsync(warnings, backup) || Form.Sql != sql) return;
+            saved = await Context.Structure.BackupAsync(backup);
+        }
         Workbench.Error = null; Workbench.Message = ""; Workbench.Tab = "results";
         try
         {
             await Context.Preview.LoadAsync(Results, sql, "SQL query", watch, openResults: false, quick: true);
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Message = Context.QuerySummary;
+            if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
             Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException)
@@ -328,10 +339,22 @@
         }
         catch (Exception ex)
         {
-            Workbench.Error = ex.Message; Workbench.Tab = "messages";
+            Workbench.Error = ErrorText(ex); Workbench.Tab = "messages";
             State.SetStatus("Query failed.", "查询失败，请查看消息。");
         }
     });
+    private string ErrorText(Exception ex)
+    {
+        // SQLite reports its own message when a query tries to write.
+        if (Database.IsReadOnly && ex is System.Data.SQLite.SQLiteException { ResultCode: System.Data.SQLite.SQLiteErrorCode.ReadOnly }) ex = new ReadOnlyConnectionException();
+        return L(ex.Message, (ex as ILocalizedError)?.ChineseMessage ?? ex.Message);
+    }
+
+    private Task<bool> ConfirmRiskAsync(IReadOnlyList<SqlWarning> warnings, BackupOption? backup) => Dialogs.ConfirmAsync("Risky SQL",
+        $"In {State.Connection}:\n" + string.Join("\n", warnings.Select(w => "• " + w.English)) + "\n\nThis cannot be undone here.", "Run anyway",
+        "危险操作", $"将在 {State.Connection} 中执行：\n" + string.Join("\n", warnings.Select(w => "• " + w.Chinese)) + "\n\n执行后无法在程序中撤销。", "仍要执行",
+        backup: backup, danger: true);
+
     public Task LoadFullResultAsync() => Results.Current is { LoadFullResult: { } load } snapshot
         ? load(snapshot) : Task.CompletedTask;
 
@@ -344,8 +367,10 @@
     public Task ExecuteSqlAsync() => RunAsync("Run SQL", async watch =>
     {
         var sql = Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
-        var backup = Context.Structure.OfferBackup(enabled: false);
-        if (!await Dialogs.ConfirmAsync("Run SQL", "Run the SQL in the editor against the current database?", "Run",
+        Database.EnsureWritable();
+        var warnings = SqlRisk.Analyze(sql, Type);
+        var backup = Context.Structure.OfferBackup(enabled: warnings.Count > 0);
+        if (warnings.Count > 0 ? !await ConfirmRiskAsync(warnings, backup) : !await Dialogs.ConfirmAsync("Run SQL", "Run the SQL in the editor against the current database?", "Run",
             "执行 SQL", "在当前数据库执行编辑器中的 SQL 吗？", "执行", backup: backup)) return;
         watch.Start();
         string? saved = await Context.Structure.BackupAsync(backup);
@@ -358,7 +383,7 @@
         }); }
         catch (Exception ex)
         {
-            Workbench.Error = ex.Message; Workbench.Tab = "messages";
+            Workbench.Error = ErrorText(ex); Workbench.Tab = "messages";
             State.SetStatus("SQL execution failed.", "SQL 执行失败，请查看消息。");
             return;
         }
@@ -374,6 +399,7 @@
         var table = wholeTable ? SelectedQueryTable() : null;
         string name = table?.Name ?? "Query";
         string sql = table != null ? TableSelection.SelectAll(table, Type) : Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
+        if (table == null && !Database.IsReadOnly && SqlRisk.Analyze(sql, Type) is { Count: > 0 } warnings && !await ConfirmRiskAsync(warnings, null)) return;
         var path = await Desktop.SaveAsync(name, csv ? ".csv" : ".xlsx");
         if (path == null) return;
         watch.Start();

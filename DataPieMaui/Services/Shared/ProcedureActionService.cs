@@ -13,6 +13,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
 
     public Task RunWithParametersAsync(DefinitionObject target) => RunAsync("Load procedure parameters", async watch =>
     {
+        Database.EnsureWritable();
         var connection = Database.Connection;
         target = Resolve(target);
         if (connection?.DatabaseType != "SQLSERVER" || !target.HasParameters) return;
@@ -45,6 +46,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
 
     public Task RunProceduresAsync(IReadOnlyList<DefinitionObject> targets) => RunAsync("Run stored procedures", async watch =>
     {
+        Database.EnsureWritable();
         var selected = targets.Select(Resolve).ToArray();
         if (Type == "SQLSERVER" && selected.Any(p => p.HasParameters)) throw new InvalidOperationException("Use the parameter dialog for procedures with parameters.");
         var names = selected.Select(p => Type == "SQLSERVER" ? SqlServerDbAccess.QualifiedProcedureName(p) : p.Name).ToArray();

@@ -17,7 +17,7 @@ internal static class SQLiteTableSql
     private static readonly HashSet<string> ConstraintWords = new(StringComparer.OrdinalIgnoreCase)
         { "CONSTRAINT", "PRIMARY", "NOT", "NULL", "UNIQUE", "CHECK", "DEFAULT", "COLLATE", "REFERENCES", "GENERATED", "AS" };
 
-    internal static List<Token> Tokenize(string sql)
+    internal static List<Token> Tokenize(string sql, bool sqlServer = false)
     {
         var tokens = new List<Token>();
         for (int i = 0; i < sql.Length;)
@@ -33,6 +33,11 @@ internal static class SQLiteTableSql
             if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
             {
                 int close = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                // SQL Server comments can be nested.
+                for (int inner = sqlServer ? sql.IndexOf("/*", i + 2, StringComparison.Ordinal) : -1; inner >= 0 && close >= 0 && inner < close;
+                     inner = sql.IndexOf("/*", inner + 2, StringComparison.Ordinal))
+                    close = sql.IndexOf("*/", close + 2, StringComparison.Ordinal);
+
                 if (close < 0) throw new FormatException("Unterminated comment.");
                 i = close + 2;
                 continue;
@@ -46,7 +51,7 @@ internal static class SQLiteTableSql
                 {
                     if (i >= sql.Length) throw new FormatException("Unterminated quoted text.");
                     if (sql[i] != end) continue;
-                    if (end != ']' && i + 1 < sql.Length && sql[i + 1] == end) { i++; continue; }
+                    if ((end != ']' || sqlServer) && i + 1 < sql.Length && sql[i + 1] == end) { i++; continue; }
                     break;
                 }
                 i++;

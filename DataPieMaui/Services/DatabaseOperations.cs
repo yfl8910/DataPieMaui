@@ -10,6 +10,9 @@ internal sealed class DatabaseOperations
     public DbSchema? Schema { get; private set; }
     public string ConnectionTiming { get; private set; } = "";
     public string ChineseConnectionTiming { get; private set; } = "";
+    public bool IsReadOnly => Connection is { } connection && ConnectionAccess.IsReadOnly(connection.ConnectionString, connection.DatabaseType);
+    // Call before asking for input or confirmation. The write methods check again.
+    public void EnsureWritable() { if (IsReadOnly) throw new ReadOnlyConnectionException(); }
     public IDbAccess OpenAccess() => Connection is { } connection
         ? DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType)
         : throw new InvalidOperationException("Connect to a database first.");

@@ -47,6 +47,7 @@ public sealed class TableActionService(WorkspaceContext context)
 
     public Task ImportAsync(TableStruct table) => context.Operations.RunAsync("Import file", async watch =>
     {
+        context.Database.EnsureWritable();
         table = Resolve(table);
         var options = new TableImportOptions(TableSelection.Label(table, Type), () => context.Desktop.OpenAsync(".xlsx", ".xls", ".csv", ".db"), () => context.Desktop.FolderAsync());
         if (!await context.Dialogs.ShowTableImportAsync(options)) return;
@@ -65,6 +66,7 @@ public sealed class TableActionService(WorkspaceContext context)
 
     private async Task ImportFolderIntoAsync(string folder, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch)
     {
+        context.Database.EnsureWritable();
         table = Resolve(table);
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         var key = (Connection: context.Database.Connection!.ConnectionString, Table: TableSelection.Key(table, Type), Folder: BatchFolderKey(folder));
@@ -99,6 +101,7 @@ public sealed class TableActionService(WorkspaceContext context)
 
     public Task ClearAsync(TableStruct table) => context.Operations.RunAsync("Clear table", async watch =>
     {
+        context.Database.EnsureWritable();
         table = Resolve(table);
         string label = TableSelection.Label(table, Type);
         var backup = context.Structure.OfferBackup();
@@ -120,6 +123,7 @@ public sealed class TableActionService(WorkspaceContext context)
 
     public Task DropAsync(TableStruct table) => context.Operations.RunAsync("Drop table", async watch =>
     {
+        context.Database.EnsureWritable();
         table = Resolve(table);
         string key = TableSelection.Key(table, Type), label = TableSelection.Label(table, Type);
         var backup = context.Structure.OfferBackup();

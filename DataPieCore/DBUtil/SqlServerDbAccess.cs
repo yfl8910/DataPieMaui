@@ -43,6 +43,7 @@ namespace DBUtil
         /// <returns>受影响的行数</returns>
         public int ExecuteSql(string strSql)
         {
+            ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
             try
             {
                 using SqlCommand cmd = new SqlCommand(strSql, (SqlConnection)conn)
@@ -67,7 +68,11 @@ namespace DBUtil
             }
         }
 
-        public IDataReader GetDataReader(string strSql) => OwnedDataReader.Open(this, strSql, 10000);
+        public IDataReader GetDataReader(string strSql)
+        {
+            ConnectionAccess.EnsureQueryAllowed(ConnectionString, "SQLSERVER", strSql);
+            return OwnedDataReader.Open(this, strSql, 10000);
+        }
 
         /// <summary>
         /// 返回查询结果的数据表
@@ -76,6 +81,7 @@ namespace DBUtil
         /// <returns>返回的查询数据表</returns>
         public DataTable GetDataTable(string strSql)
         {
+            ConnectionAccess.EnsureQueryAllowed(ConnectionString, "SQLSERVER", strSql);
             using var command = new SqlCommand(strSql, (SqlConnection)conn);
             using var adapter = new SqlDataAdapter(command);
             var table = new DataTable("Table");
@@ -114,6 +120,7 @@ namespace DBUtil
 
         private bool BulkInsert(string tableName, IDataReader reader, string sourceFile, bool validateFieldLengths)
         {
+            ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
             if (string.IsNullOrWhiteSpace(tableName))
                 throw new ArgumentException(nameof(tableName));
             if (reader == null)
@@ -202,6 +209,7 @@ namespace DBUtil
         /// </summary>
         public int RunProcedure(string storedProcName)
         {
+            ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
             using var connection = new SqlConnection(ConnectionString);
             using var command = new SqlCommand(storedProcName, connection)
             {

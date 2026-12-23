@@ -18,7 +18,8 @@ namespace DBUtil
         {
             if (item.Kind == "Procedure")
             {
-                return DataPieCore.SQLiteProcedureScripts.ReadDefinition(ConnectionString, item.Name);
+                var script = DataPieCore.SQLiteProcedureScripts.ReadDefinition(ConnectionString, item.Name);
+                return DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, "SQLITE") ? script with { CanEdit = false, EditRestriction = "The database connection is read-only." } : script;
             }
             if (item.Kind != "View" || item.Schema != "main") throw new ArgumentException("Unsupported definition object.");
             if (conn.State != ConnectionState.Open) conn.Open();
@@ -34,6 +35,7 @@ namespace DBUtil
 
         public ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft)
         {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
             DataPieCore.SQLiteDefinitionValidator.Prepare(item, draft);
             if (item.Kind == "Procedure") return DataPieCore.SQLiteProcedureScripts.SaveDefinition(ConnectionString, item.Name, original, draft);
             if (conn.State != ConnectionState.Open) conn.Open();

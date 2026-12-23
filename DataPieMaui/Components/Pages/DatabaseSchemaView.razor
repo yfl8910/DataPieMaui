@@ -53,15 +53,15 @@
         else if (selected.Kind == "Table")
         {
             <div class="object-browser-actions">
-                <button @onclick="ImportSelectedTableAsync" disabled="@awaitingPreview">@L("Import file", "导入文件")</button>
+                <button @onclick="ImportSelectedTableAsync" disabled="@(awaitingPreview || Database.IsReadOnly)">@L("Import file", "导入文件")</button>
                 <button @onclick="ExportSelectedTableAsync" disabled="@awaitingPreview">@L("Export Excel", "导出 Excel")</button>
                 <button @onclick="EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
                 <button @onclick="ToggleStructureAsync" aria-expanded="@Aria(showStructure)" aria-controls="table-structure" disabled="@State.Busy">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
                 <details class="object-browser-more">
                     <summary>@L("More", "更多")</summary>
                     <div>
-                        <button class="danger" @onclick="ClearSelectedTableAsync">@L("Clear Data", "清空数据")</button>
-                        <button class="danger" @onclick="DropSelectedTableAsync">@L("DROP TABLE", "删除表")</button>
+                        <button class="danger" @onclick="ClearSelectedTableAsync" disabled="@Database.IsReadOnly">@L("Clear Data", "清空数据")</button>
+                        <button class="danger" @onclick="DropSelectedTableAsync" disabled="@Database.IsReadOnly">@L("DROP TABLE", "删除表")</button>
                     </div>
                 </details>
             </div>
@@ -71,8 +71,8 @@
                     <div class="object-browser-actions">
                         <button class="@(!showIndexes ? "active" : "")" aria-pressed="@Aria(!showIndexes)" @onclick="() => showIndexes = false">@L("Columns", "字段") <span>@columns.Count</span></button>
                         <button class="@(showIndexes ? "active" : "")" aria-pressed="@Aria(showIndexes)" @onclick="() => showIndexes = true">@L("Indexes", "索引") <span>@indexes.Count</span></button>
-                        @if (showIndexes) { <button class="structure-add" @onclick="AddIndexAsync" disabled="@State.Busy">+ @L("New index", "新建索引")</button> }
-                        else { <button class="structure-add" @onclick="() => EditColumnAsync(null)" disabled="@State.Busy">+ @L("Add column", "新增字段")</button> }
+                        @if (showIndexes) { <button class="structure-add" @onclick="AddIndexAsync" disabled="@(State.Busy || Database.IsReadOnly)">+ @L("New index", "新建索引")</button> }
+                        else { <button class="structure-add" @onclick="() => EditColumnAsync(null)" disabled="@(State.Busy || Database.IsReadOnly)">+ @L("Add column", "新增字段")</button> }
                     </div>
                     <div class="schema-columns">
                         @if (showIndexes)
@@ -80,7 +80,7 @@
                             <TableDataGrid TRow="TableIndex" Rows="indexes" ColumnCount="4" CellText="IndexCell" CellIsNull="@((TableIndex row, int column) => false)" EmptyText="@L("No indexes.", "没有索引。")">
                                 <ColumnHeader Context="column">@L(IndexHeaders[column].English, IndexHeaders[column].Chinese)</ColumnHeader>
                                 <TrailingCell Context="index">
-                                    @if (index.Constraint.Length == 0) { <span class="structure-row-actions"><button class="danger" data-drop-index="@index.Name" @onclick="() => DropIndexAsync(index)" disabled="@State.Busy">@L("Delete", "删除")</button></span> }
+                                    @if (index.Constraint.Length == 0) { <span class="structure-row-actions"><button class="danger" data-drop-index="@index.Name" @onclick="() => DropIndexAsync(index)" disabled="@(State.Busy || Database.IsReadOnly)">@L("Delete", "删除")</button></span> }
                                 </TrailingCell>
                             </TableDataGrid>
                         }
@@ -90,8 +90,8 @@
                                            CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
                                 <ColumnHeader Context="column">@L(StructureHeaders[column].English, StructureHeaders[column].Chinese)</ColumnHeader>
                                 <TrailingCell Context="column">
-                                    <span class="structure-row-actions"><button data-edit-column="@column.Name" @onclick="() => EditColumnAsync(column)" disabled="@State.Busy">@L("Edit", "修改")</button>
-                                    @if (!column.IsPrimaryKey) { <button class="danger" data-drop-column="@column.Name" @onclick="() => DropColumnAsync(column)" disabled="@State.Busy">@L("Delete", "删除")</button> }</span>
+                                    <span class="structure-row-actions"><button data-edit-column="@column.Name" @onclick="() => EditColumnAsync(column)" disabled="@(State.Busy || Database.IsReadOnly)">@L("Edit", "修改")</button>
+                                    @if (!column.IsPrimaryKey) { <button class="danger" data-drop-column="@column.Name" @onclick="() => DropColumnAsync(column)" disabled="@(State.Busy || Database.IsReadOnly)">@L("Delete", "删除")</button> }</span>
                                 </TrailingCell>
                             </TableDataGrid>
                         }
