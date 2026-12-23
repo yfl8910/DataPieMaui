@@ -363,10 +363,35 @@ internal static class WorkspaceChecks
             await queryPage.OpenResultsAsync();
             Check(desktop.ResultWindows == 1, "Reopen results not dispatched");
         });
+        await test("SQL query buttons recover when the running operation finishes", async () =>
+        {
+            var services = new ServiceCollection().AddLogging();
+            services.AddSingleton<IJSRuntime, NoopJs>();
+            await using var provider = services.BuildServiceProvider();
+            await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                const string enabled = "<button>SQL designer</button>";
+                workspace.Context.State.Busy = true;
+                try
+                {
+                    var page = await renderer.RenderComponentAsync<CascadingValue<WorkspaceController>>(ParameterView.FromDictionary(new Dictionary<string, object?>
+                    {
+                        ["Value"] = workspace,
+                        ["ChildContent"] = (RenderFragment)(builder => { builder.OpenComponent<QueryPage>(0); builder.CloseComponent(); })
+                    }));
+                    Check(!page.ToHtmlString().Contains(enabled), "Buttons were enabled during an operation");
+                    workspace.Context.State.Busy = false;
+                    Check(page.ToHtmlString().Contains(enabled), "Buttons stayed disabled after the operation finished");
+                }
+                finally { workspace.Context.State.Busy = false; }
+            });
+        });
         await test("SQL object templates list table and view columns", async () =>
         {
             var table = workspace.Context.Database.Schema!.Tables.Single(t => t.Name == "Items");
             await queryPage.GenerateObjectAsync("table:" + DataPieMaui.Services.Shared.TableSelection.Key(table, "SQLITE"), "SELECT");
+            Check(workspace.Context.State.Status.StartsWith("Generate SQL completed"), "Successful SQL generation was reported as canceled");
             Check(workspace.Context.Form.Sql == "SELECT `Id`, `Name` FROM `Items` LIMIT 1000", "Table template did not include its columns");
             var view = workspace.Context.Database.Schema.DefinitionObjects.Single(o => o.Kind == "View" && o.Name == "ItemNames");
             await queryPage.GenerateObjectAsync("view:" + view.Schema + "." + view.Name, "SELECT");
@@ -967,6 +992,7 @@ internal static class WorkspaceChecks
                 html = component.ToHtmlString();
                 Check(html.Contains("Primary key") && html.Contains("Computed") && html.Contains("not loaded in this view"), "Column metadata or unloaded detail notice missing");
                 await browser.ToggleStructureAsync(); browser.Render();
+                Check(workspace.Context.State.Status == "Read table structure completed.", "Hiding the structure was reported as canceled");
                 Check(!component.ToHtmlString().Contains("Primary key"), "Hide structure retained grid");
                 await browser.ToggleStructureAsync(); browser.Render();
                 await browser.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items")); browser.Render();

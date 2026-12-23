@@ -149,7 +149,20 @@
         }
     }
     private QueryObject? SelectedObject => QueryObjects.FirstOrDefault(o => o.Key == Workbench.SelectedObject);
-    protected override void OnInitialized() => Results.Changed += RefreshResults;
+    private bool renderedBusy;
+    protected override void OnInitialized()
+    {
+        renderedBusy = QueryBusy;
+        Results.Changed += RefreshResults;
+        Context.Changed += RefreshBusy;
+    }
+    // The workspace does not re-render this page when only the busy state changes, for example after connecting.
+    private void RefreshBusy()
+    {
+        if (renderedBusy == QueryBusy) return;
+        renderedBusy = QueryBusy;
+        RefreshResults();
+    }
     protected override void OnParametersSet()
     {
         if (ReferenceEquals(shownSchema, Database.Schema)) return;
@@ -163,7 +176,11 @@
         }
     }
     private void RefreshResults() => _ = InvokeAsync(StateHasChanged);
-    public void Dispose() => Results.Changed -= RefreshResults;
+    public void Dispose()
+    {
+        Results.Changed -= RefreshResults;
+        Context.Changed -= RefreshBusy;
+    }
     private void SelectObject(QueryObject item)
     {
         Workbench.SelectedObject = item.Key;
@@ -202,8 +219,9 @@
         State.SetStatus("SQL cleared.", "SQL 已清空。");
     }
     private Task GenerateSelectedAsync(string kind) => SelectedObject is { } item ? GenerateObjectAsync(item.Key, kind) : Task.CompletedTask;
-    public Task GenerateObjectAsync(string key, string kind) => RunAsync("Generate SQL", async _ =>
+    public Task GenerateObjectAsync(string key, string kind) => RunAsync("Generate SQL", async watch =>
     {
+        watch.Start();
         var item = QueryObjects.Single(o => o.Key == key);
         SelectObject(item);
         if (item.Table != null) await Generate(kind);
@@ -230,8 +248,9 @@
         Workbench.DesignerOpen = !Workbench.DesignerOpen;
         Workbench.Error = null;
     }
-    private Task AddDesignTableAsync(string key) => RunAsync("Add designer table", async _ =>
+    private Task AddDesignTableAsync(string key) => RunAsync("Add designer table", async watch =>
     {
+        watch.Start();
         var item = QueryObjects.Single(o => o.Key == key);
         var columns = await Task.Run(() =>
         {
@@ -246,11 +265,12 @@
             table.Joins.Add(SqlDesignRelationships.Suggest(Workbench.Design, table) ?? new() { LeftTable = Workbench.Design.Tables[0].Id });
         Workbench.Error = null;
     });
-    private Task ApplyDesignAsync(string sql) => RunAsync("Use designed SQL", async _ =>
+    private Task ApplyDesignAsync(string sql) => RunAsync("Use designed SQL", async watch =>
     {
         if (!string.IsNullOrWhiteSpace(Form.Sql) && Form.Sql != sql && !await Dialogs.ConfirmAsync(
             "Replace SQL", "Replace the SQL in the editor with this design?", "Replace",
             "替换 SQL", "将编辑器中的 SQL 替换为本次设计生成的 SQL 吗？", "替换")) return;
+        watch.Start();
         Form.Sql = sql;
         Workbench.DesignerOpen = false;
         Workbench.Error = null;

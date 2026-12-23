@@ -23,21 +23,21 @@ Connection loads an object list first; a table's fields are loaded when needed. 
 
 ## 2. Browse database schema
 
-Open **Database objects**, enter an object name in the search box, and choose from the table, view, and procedure categories. Select an object to see its actions. **Refresh schema** reloads the object list.
+Open **Database objects**, enter an object name in the search box, and choose from the table, view, and procedure categories. Select an object to see its actions. **↻ Refresh objects** reloads the object list.
 
 - Table: click **Show structure** for columns, types, keys, defaults, and related details. The action area also offers import, export, and **Query&Edit**; **More** contains clear data and drop table.
-- View: query data, open data analysis, or view its definition.
+- View: query data or view its definition.
 - Procedure: run it or view its definition. The schema page's definition viewer is read-only; use the definition viewer in **Batch export** or **Stored procedures** to edit supported views or procedures.
 
 **Clear data** preserves the table structure; **Drop table** deletes the structure and data. Check the destination database and object in the confirmation dialog.
 
 ## 3. Query, search, and export
 
-1. Open **SQL query**, select a table, and click **SELECT**, **UPDATE**, or **DELETE** to generate SQL, or enter your own SQL in the editor.
-2. Click **Preview query** to see the result. The Query results tab is read-only, but the SQL itself can modify the database. To run a non-query statement, use **Run SQL** and confirm.
-3. The preview displays at most the first 1,000 matching rows, 100 per page. The full result is captured in a temporary snapshot in the background; once capture finishes, search covers the entire returned result. Capture can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows.
+1. Open **SQL query**, double-click a table or view to generate SELECT, use **More** to generate UPDATE or DELETE, or enter your own SQL in the editor.
+2. Click **Run query** to see the result below the editor. The result is read-only, but the SQL itself can modify the database. To run a non-query statement, use **More → Execute SQL…** and confirm.
+3. The preview shows the first 100 rows. To search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows.
 4. For simple search, select a field and enter a value; added conditions use AND. **Advanced filters** supports equals, not-equals, contains, ranges, multiple values, NULL, and other operations, combined with AND. **Clear search** removes filters.
-5. On the main page, **Query to Excel** or **Query to CSV** reruns the SQL. Data may have changed since the preview.
+5. After the full result is loaded, use **Excel** or **CSV** in the result bar to export it.
 
 **Query&Edit** opens an independent editor for the selected database table; it uses the table itself, rather than the SQL editor's result.
 
@@ -62,30 +62,13 @@ Tables without primary keys can be edited when records can be located safely. Wr
 
 For a SQLite destination, shared columns are matched case-insensitively and extra source columns are ignored. Missing destination columns use database defaults or NULL; a required field with no usable value causes failure. SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
 
-## 6. Data analysis and templates
-
-1. In Database objects, select a table or view and click **Data analysis**. Analysis is read-only; view analysis uses the rows returned by the view.
-2. Open **Group by**, choose grouping fields, and apply. Leave it empty for an overall result.
-3. Open **Calculations** and use **Add aggregate** for numeric Sum, Average, Min, or Max. Set names, number formats, and optional default sorting. Use **↑** beside an aggregate to change its display order.
-4. For a weighted average price, add `SUM(Revenue)` and `SUM(Quantity)`, then use **Add formula** to divide the first aggregate by the second. The right value can be another aggregate or a constant; division by zero or NULL returns NULL.
-5. Set simple search or advanced filters and click **Analyze**. Filters are applied before grouping and calculations. At most 1,000 groups are previewed, but the calculations and bottom Total row cover all matching source records. Clicking a column header sorts the loaded preview only.
-6. Select **Format** for formatted Excel output, then click **Export** to export all groups. Export reruns the analyzed settings against the current source, so later data changes can affect the workbook. Analyze again after changing settings.
-
-### Save and manage templates
-
-- Click **Save** after configuring the analysis. A selected template is updated; otherwise enter a name for a new template. Multiple differently named templates can exist for the same object name; saving the same name overwrites it.
-- Select a template and click **Apply template** to restore it and immediately analyze.
-- **New template** copies the selected template into an unsaved draft; adjust it and save with a different name.
-- **Manage templates** edits the name, grouping, calculations, and fixed default filters. Click **Update selected** to save; deletion requires confirmation. Management does not automatically change the current analysis results.
-- Templates are stored in the application's local SQLite configuration database. Compatible same-named tables or same-named views can reuse templates; tables and views are kept separate. Templates save fixed filter values. Older parameter or relative-date templates may require review and conversion to fixed values in the manager. The current manager does not import or export template files.
-
-## 7. Batch export and stored procedures
+## 6. Batch export and stored procedures
 
 Under **Batch export**, select objects on the Tables or Views tab; Select all affects the current category. Choose **Excel (Standard)**, **Excel (MiniExcel)**, or **CSV folder**, then choose a destination. Per-object query and definition buttons do not change export selections.
 
 Under **Stored procedures**, select and run procedures without parameters, or use **Run with parameters** for an individual SQL Server procedure. Enter values and click **Review and run…**; review and confirm. NULL and Omit are available. After a failure or timeout, check the database state before retrying. Some views and procedures support editing, diff review, and confirmed saving from the definition viewer.
 
-## 8. Table from Excel and migration
+## 7. Table from Excel and migration
 
 Under **Table from Excel**, select an Excel file and worksheet. The first row supplies column names. Click **Generate SQL**; types are inferred from the first 1,000 data rows. Review and edit the SQL as needed, then click **Create table** and confirm. This creates structure only; import records separately. To delete a table, use **Database objects → More → Drop table**.
 
@@ -95,10 +78,10 @@ Under **Database migration**:
 - With SQL Server connected, generate a SQL Server object script containing supported schemas, tables, primary keys, defaults, views, and procedures. It excludes data, other indexes and constraints, functions, triggers, and user-defined types. Review warnings and dependencies.
 - With SQLite connected, generate a SQL Server structure and supported procedure script. It neither copies data nor executes SQL. Review inferred types, omitted objects, and warnings.
 
-## 9. Troubleshooting
+## 8. Troubleshooting
 
-- **Slow connection:** review the connection and object-list timings in the status bar; check the server name, network, and permissions. Table fields load on demand. Refresh schema after external changes.
+- **Slow connection:** review the connection and object-list timings in the status bar; check the server name, network, and permissions. Table fields load on demand. Refresh the objects after external changes.
 - **Import timeout:** check file size, SQL Server load, blocking, and network conditions. Verify destination data before retrying. The 600-second setting applies to SQL Server bulk writes.
 - **Cannot edit a table:** check permissions and the page's explanation. A keyless table still needs safe record identification; binary and other unsupported fields are read-only.
 - **Search misses records:** wait for the preview's full-result capture to finish. Search only covers rows returned by the original SQL; check field, type, and value, then clear and retry.
-- **Where is the file?** Check the status bar after completion. If analysis export is unavailable, apply settings and analyze again.
+- **Where is the file?** Check the status bar after completion.

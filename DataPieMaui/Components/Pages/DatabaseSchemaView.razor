@@ -314,9 +314,9 @@
     }
     public Task ToggleStructureAsync() => Context.Operations.RunReadAsync("Read table structure", async watch =>
     {
+        watch.Start();
         if (showStructure) { showStructure = false; return; }
         if (selected is not { Kind: "Table" } item) return;
-        watch.Start();
         var table = SelectedTable();
         int version = selectionVersion;
         IReadOnlyList<Column> loaded = columns;

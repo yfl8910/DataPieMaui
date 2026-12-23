@@ -150,8 +150,8 @@ dt { color: var(--muted); } dd { margin: 0; }
 .table-design-notes { margin-top: 10px; font-size: 13px; color: var(--muted); }
 .table-design-notes summary { cursor: pointer; }
 .schema-columns { overflow: auto; max-height: 60vh; margin: 12px 0; }
-.schema-columns table { width: 100%; border-collapse: collapse; }
-.schema-columns th, .schema-columns td { padding: 8px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.schema-columns table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.schema-columns th, .schema-columns td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .schema-columns th { position: sticky; top: 0; background: var(--head); }
 
 .workspace-tab-strip { display: flex; gap: 6px; align-items: center; flex: none; overflow-x: auto; padding: 6px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -263,4 +263,17 @@ dt { color: var(--muted); } dd { margin: 0; }
     .brand { padding-bottom: 12px; }
     .nav-item { min-height: 32px; padding-block: 5px; line-height: 1.25; }
     .nav-group { padding-top: 6px; }
+}
+
+/* Database objects fill the page, so only the object list and the grid scroll. */
+@media (min-width: 761px) {
+    .object-workspace-content .page-fields { height: 100%; }
+    .object-browser { grid-template-rows: minmax(0, 1fr); align-items: stretch; height: 100%; min-height: 380px; }
+    .object-browser-sidebar, #object-browser-list-panel:not([hidden]), .object-browser-detail, .object-browser-preview { display: flex; flex-direction: column; min-height: 0; }
+    #object-browser-list-panel { flex: 1; }
+    .object-browser-list { flex: 1; min-height: 0; max-height: none; }
+    .object-browser-detail > * { flex: none; }
+    .object-browser-detail > .schema-columns { flex: 0 1 auto; min-height: 120px; max-height: 45%; }
+    .object-browser-detail > .object-browser-preview { flex: 1 1 0; min-height: 120px; }
+    .object-browser-preview .table-scroll { min-height: 0; max-height: none; }
 }

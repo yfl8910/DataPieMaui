@@ -11,6 +11,7 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     public bool IsRunning => operationGate.CurrentCount == 0 || IsReadRunning;
     internal event Action? ReadCompleted;
 
+    // Actions start the watch once the user's choices are made. An action that returns without starting it is reported as canceled.
     public async Task RunReadAsync(string title, Func<Stopwatch, Task> action, Action<Exception>? reportFailure = null)
     {
         if (!await operationGate.WaitAsync(0)) return;
