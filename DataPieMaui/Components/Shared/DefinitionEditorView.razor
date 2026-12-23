@@ -1,7 +1,7 @@
 @inherits LocalizedComponent
 @using DataPieMaui.Services.Shared
 
-<p class="definition-target">@L("Database:", "数据库：") <strong>@Session.Database</strong> · @(ObjectKind(Session.Target.Kind)): <strong>@Session.Target.DisplayName</strong></p>
+<p class="definition-target">@L("Database:", "数据库：") <strong>@Session.Database</strong> · @(ObjectKind(Session.Target.Kind)): <strong>@Session.TargetName</strong></p>
 @if (!string.IsNullOrEmpty(Session.Error)) { <p class="callout danger" role="alert">@Session.Error</p> }
 @if (!string.IsNullOrEmpty(Session.Message)) { <p role="status">@Session.Message</p> }
 @if (Session.DiscardAction is not null)

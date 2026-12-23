@@ -1,10 +1,56 @@
 @using DBUtil
 @inherits WorkspacePageBase
+@if (Form.ConnectionTab == "")
+{
+    <p class="muted" role="status">@L("Loading saved connections…", "正在加载已保存的连接…")</p>
+}
+else if (Form.ConnectionTab == "Saved")
+{
+    <div class="connection-list-heading">
+        <h2>@L("Saved connections", "已保存的连接")</h2>
+        <button class="@(Connections.Count == 0 ? "primary" : null)" data-connection-tab="@Form.NewConnectionTab" @onclick="() => SelectTabAsync(Form.NewConnectionTab)">@L("New connection", "新建连接")</button>
+    </div>
+    <section class="card connection-list">
+        @foreach (var item in Connections)
+        {
+            var location = Location(item);
+            <div class="connection-row" data-connection-id="@item.Id" @key="item.Id">
+                <Icon Name="DatabaseSchema" />
+                <div class="connection-summary">
+                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == "SQLITE" ? "SQLite" : "SQL Server")</span></div>
+                    <div class="connection-location" title="@location">@location</div>
+                </div>
+                <button class="primary" aria-label="@(L("Connect", "连接") + " " + item.Dbname)" @onclick="() => ConnectRowAsync(item.Id)">@L("Connect", "连接")</button>
+                <details class="object-browser-more">
+                    <summary aria-label="@(L("More actions", "更多操作") + " " + item.Dbname)">@L("More", "更多")</summary>
+                    <div>
+                        <button @onclick="() => ToggleDetails(item.Id)">@(detailsId == item.Id ? L("Hide details", "收起详情") : L("Connection details", "连接详情"))</button>
+                        <button class="danger" @onclick="() => DeleteRowAsync(item.Id)">@L("Delete", "删除")</button>
+                    </div>
+                </details>
+                @if (detailsId == item.Id)
+                {
+                    <div class="connection-details">
+                        @if (item.Dbtype == "SQLITE")
+                        {
+                            <label>@L("SQLite password (optional, not saved)", "SQLite 密码（可选，仅用于当前会话）")<input type="password" @bind="Form.SqlitePassword" @bind:event="oninput" autocomplete="off" /></label>
+                        }
+                        <label>@L("Connection string", "连接字符串")<input type="text" value="@Form.ConnectionString" readonly autocomplete="off" /></label>
+                    </div>
+                }
+            </div>
+        }
+        @if (Connections.Count == 0) { <p class="empty">@L("No saved connections.", "还没有已保存的连接。")</p> }
+    </section>
+}
+else
+{
+<button class="connection-back" data-connection-tab="Saved" @onclick="@(() => SelectTabAsync("Saved"))">← @L("Saved connections", "已保存的连接")</button>
 <section class="card">
     <div class="tabs" aria-label="@L("Connection type", "连接类型")">
-        @foreach (var tab in new[] { ("SqlServer", "SQL Server"), ("Sqlite", "SQLite"), ("Saved", L("Saved connections", "已保存的连接")) })
+        @foreach (var tab in new[] { ("SqlServer", "SQL Server"), ("Sqlite", "SQLite") })
         {
-            <button class="@(Model.Form.ConnectionTab == tab.Item1 ? "active" : "")" data-connection-tab="@tab.Item1" @onclick="() => SelectTabAsync(tab.Item1)">@tab.Item2</button>
+            <button class="@(Form.ConnectionTab == tab.Item1 ? "active" : "")" aria-pressed="@Aria(Form.ConnectionTab == tab.Item1)" data-connection-tab="@tab.Item1" @onclick="() => SelectTabAsync(tab.Item1)">@tab.Item2</button>
         }
     </div>
     @if (Model.Form.ConnectionTab == "SqlServer")
@@ -22,7 +68,7 @@
             <p class="muted">@L("Enter a server, load its databases, then select a database.", "请输入服务器地址，加载并选择数据库。")</p>
         }
     }
-    else if (Model.Form.ConnectionTab == "Sqlite")
+    else
     {
         <h2>@L("Connect to SQLite", "连接 SQLite")</h2><p class="muted">@L("Connect and save opens an existing database and saves its connection. Creating a blank database connects without saving the connection.", "“连接并保存”会打开现有数据库并保存连接。创建空数据库时会直接连接。")</p>
         <div class="actions align-end"><label class="grow">@L("Database file", "数据库文件")<input @bind="Model.Form.SqlitePath" @bind:event="oninput" placeholder="@L("Path to a SQLite database", "SQLite 数据库文件路径")" /></label><button @onclick="BrowseSqliteAsync">@L("Browse file", "浏览文件")</button></div>
@@ -30,36 +76,45 @@
         <p class="muted">@L("Supports SQLCipher 4 databases. Leave blank for unencrypted files. Passwords are used for this session only.", "支持 SQLCipher 4 数据库。未加密的文件可留空。密码仅用于当前会话。")</p>
         <div class="actions"><button @onclick="ConnectSqliteOnceAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectSqliteAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect and save", "连接并保存")</button><button @onclick="CreateSqliteAsync" disabled="@(Model.Form.SqlitePassword.Length > 0)">@L("Create blank database and connect", "创建空数据库并连接")</button></div>
     }
-    else
-    {
-        <h2>@L("Saved connections", "已保存的连接")</h2>
-        <div class="actions align-end"><label class="grow">@L("Connection", "连接")<select value="@Model.Form.SelectedConnectionId" @onchange="Select"><option value="0">@L("Select a connection", "选择连接")</option>@foreach (var item in Model.Connections) { <option value="@item.Id">@item.Dbname · @item.Dbtype</option> }</select></label><button class="primary" @onclick="ConnectSavedAsync" disabled="@(Form.SelectedConnectionId == 0)">@L("Connect", "连接")</button><button class="danger" @onclick="DeleteConnectionAsync" disabled="@(Form.SelectedConnectionId == 0)">@L("Delete", "删除")</button></div>
-        <hr /><h2>@L("Connection details", "连接详情")</h2>
-        @if (Model.Connections.FirstOrDefault(c => c.Id == Model.Form.SelectedConnectionId)?.Dbtype == "SQLITE")
-        {
-            <label>@L("SQLite password (optional, not saved)", "SQLite 密码（可选，仅用于当前会话）")<input type="password" @bind="Model.Form.SqlitePassword" @bind:event="oninput" autocomplete="off" /></label>
-        }
-        <label>@L("Connection string", "连接字符串")<input type="text" value="@Model.Form.ConnectionString" readonly autocomplete="off" /></label>
-    }
 </section>
+}
 
 @code {
     private ConnectionStore Store => Context.ConnectionStore;
     protected override Task OnInitializedAsync() => InitializeAsync();
 
+    // The expanded row. A failed SQLite connection opens it so that the password can be entered there.
+    private int detailsId;
+
     private Task SelectTabAsync(string tab)
     {
         Form.ConnectionTab = tab;
-        return InitializeAsync();
+        if (tab == "Saved") return InitializeAsync();
+        Form.NewConnectionTab = tab;
+        return Task.CompletedTask;
     }
 
-    public Task InitializeAsync() => Form.ConnectionTab != "Saved" || Context.ConnectionsInitialized
-        ? Task.CompletedTask
-        : RunAsync("Load connections", watch =>
+    public async Task InitializeAsync()
+    {
+        if (Form.ConnectionTab == "")
+        {
+            // Show the saved list first, but do not create a connection store just to look for one.
+            if (!Context.ConnectionsInitialized && File.Exists(Context.StorePath)) await LoadConnectionsAsync();
+            Form.ConnectionTab = Connections.Count > 0 ? "Saved" : Form.NewConnectionTab;
+        }
+        else if (Form.ConnectionTab == "Saved" && !Context.ConnectionsInitialized) await LoadConnectionsAsync();
+    }
+
+    private Task LoadConnectionsAsync()
+    {
+        var (status, chineseStatus) = (State.Status, State.ChineseStatus);
+        return RunAsync("Load connections", async watch =>
         {
             watch.Start();
-            return ReloadConnectionsAsync();
+            await ReloadConnectionsAsync();
+            State.SetStatus(status, chineseStatus);
         });
+    }
 
     private async Task ReloadConnectionsAsync()
     {
@@ -74,6 +129,37 @@
         Form.ConnectionString = selected == null ? "" : DataPieMaui.Services.Shared.ConnectionCredentials.Display(Info(selected).ConnectionString);
         Form.SqlitePassword = "";
         Notify();
+    }
+    private void ToggleDetails(int id)
+    {
+        if (detailsId == id) { detailsId = 0; return; }
+        SelectConnection(id);
+        detailsId = id;
+    }
+    private async Task ConnectRowAsync(int id)
+    {
+        if (IsOperationRunning) return;
+        // Selecting another row clears the password typed for the previous one.
+        if (Form.SelectedConnectionId != id) SelectConnection(id);
+        await ConnectSavedAsync();
+        if (Section == "Connections" && Connections.FirstOrDefault(x => x.Id == id)?.Dbtype == "SQLITE") detailsId = id;
+    }
+    private Task DeleteRowAsync(int id)
+    {
+        if (IsOperationRunning) return Task.CompletedTask;
+        if (Form.SelectedConnectionId != id) SelectConnection(id);
+        return DeleteConnectionAsync();
+    }
+    private static string Location(Dbinfo record)
+    {
+        try
+        {
+            if (record.Dbtype == "SQLITE") return new System.Data.SQLite.SQLiteConnectionStringBuilder(record.ConnectionStrings).DataSource;
+            var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(record.ConnectionStrings);
+            return builder.DataSource + " · " + builder.InitialCatalog;
+        }
+        // One damaged entry must not hide the others.
+        catch (Exception ex) when (ex is ArgumentException or FormatException or KeyNotFoundException) { return ""; }
     }
     private Dbinfo SelectedConnection() => Connections.FirstOrDefault(x => x.Id == Form.SelectedConnectionId) ?? throw new InvalidOperationException(L("Select a connection.", "请选择连接。"));
     private static DatabaseConnectionInfo Info(Dbinfo record) => new(record.Dbtype, record.ConnectionStrings, record.Dbname);
@@ -105,7 +191,6 @@
         Form.Sql = Form.ImportPath = Form.ImportFolder = "";
         Form.CreateTableSql = "";
         Form.GeneratedTableSql = null;
-        Form.DropTable = "";
         Context.ClearResults();
         QuerySummary = "Run a preview to open the query results.";
         Form.ExportTab = "Table";
@@ -117,6 +202,7 @@
         State.Connection = record.Dbname + " · " + record.Dbtype;
         if (save) { await Task.Run(() => Store.Save(record, true)); await ReloadConnectionsAsync(); }
         if (record.Dbtype == "SQLITE") Form.SqlitePassword = "";
+        Form.ConnectionTab = "";
         Section = "Query";
         setupWatch.Stop();
         State.SetStatus("Connected · " + Database.ConnectionTiming + $" · Workspace {setupWatch.Elapsed.TotalSeconds:F2}s",
@@ -228,10 +314,5 @@
         State.SetStatus("Database creation canceled: the selected file already exists.", "所选文件已存在，已取消创建数据库。");
         await Dialogs.AlertAsync("File already exists", $"{path} already exists. Choose a new filename to create a blank database. To open this database, use Browse file and Connect and save.",
             "文件已存在", $"文件 {path} 已存在。请使用新文件名创建空数据库。要打开此数据库，请使用“浏览文件”和“连接并保存”。");
-    }
-
-    private void Select(ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), out int id)) SelectConnection(id);
     }
 }

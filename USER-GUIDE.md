@@ -11,7 +11,7 @@ This guide covers the Windows desktop application. Switch between English and �
 1. Open **Database connection → SQL Server** and enter the server, for example `server\instance`.
 2. Choose **Windows** or **SQL Server** authentication. For SQL Server authentication, enter the username and password.
 3. Click **Load databases**, select a database, and click **Connect and save**.
-4. Later, choose the entry under **Saved connections** and click **Connect**. Deleting an entry removes only its local configuration.
+4. Later, the page opens on the **Saved connections** list; click **Connect** on a row. Use **New connection** to return to the forms and **More** to view details or delete an entry. Deleting an entry removes only its local configuration.
 
 Connection loads an object list first; a table's fields are loaded when needed. The status bar reports connection, object-list, and workspace setup times. SQL Server connections are encrypted and trust the server certificate by default. Saved connection strings can contain passwords, so protect the local user configuration.
 
@@ -25,7 +25,7 @@ Connection loads an object list first; a table's fields are loaded when needed. 
 
 Open **Database objects**, enter an object name in the search box, and choose from the table, view, and procedure categories. Select an object to see its actions. **Refresh schema** reloads the object list.
 
-- Table: click **Show structure** for columns, types, keys, defaults, and related details. The action area also offers import, export, **Query&Edit**, data analysis, clear data, and drop table.
+- Table: click **Show structure** for columns, types, keys, defaults, and related details. The action area also offers import, export, and **Query&Edit**; **More** contains clear data and drop table.
 - View: query data, open data analysis, or view its definition.
 - Procedure: run it or view its definition. The schema page's definition viewer is read-only; use the definition viewer in **Batch export** or **Stored procedures** to edit supported views or procedures.
 
@@ -85,9 +85,9 @@ Under **Batch export**, select objects on the Tables or Views tab; Select all af
 
 Under **Stored procedures**, select and run procedures without parameters, or use **Run with parameters** for an individual SQL Server procedure. Enter values and click **Review and run…**; review and confirm. NULL and Omit are available. After a failure or timeout, check the database state before retrying. Some views and procedures support editing, diff review, and confirmed saving from the definition viewer.
 
-## 8. Table design and migration
+## 8. Table from Excel and migration
 
-Under **Table design → Create table**, select an Excel file and worksheet. The first row supplies column names. Click **Generate SQL**; types are inferred from the first 1,000 data rows. Review and edit the SQL as needed, then click **Create table** and confirm. This creates structure only; import records separately. **Drop table** deletes the entire selected table after confirmation.
+Under **Table from Excel**, select an Excel file and worksheet. The first row supplies column names. Click **Generate SQL**; types are inferred from the first 1,000 data rows. Review and edit the SQL as needed, then click **Create table** and confirm. This creates structure only; import records separately. To delete a table, use **Database objects → More → Drop table**.
 
 Under **Database migration**:
 

@@ -27,7 +27,7 @@
                             <Row>
                             <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)"
                                     @onclick="e => e.Detail > 1 ? Task.CompletedTask : SelectAsync(item)"
-                                    @ondblclick="() => PreviewOnDoubleClickAsync(item)" title="@item.DisplayName">@item.DisplayName</button>
+                                    @ondblclick="() => PreviewOnDoubleClickAsync(item)" title="@TableSelection.Label(item, Type)">@TableSelection.Label(item, Type)</button>
                             </Row>
                         </ObjectListViewport>
                         @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
@@ -39,7 +39,7 @@
     <section class="object-browser-detail">
         <div class="object-browser-heading">
             <div>
-                @if (selected != null) { <h2 title="@selected.DisplayName">@selected.DisplayName</h2><span class="muted">@ObjectKindLabel(selected.Kind)</span> }
+                @if (selected != null) { <h2 title="@TableSelection.Label(selected, Type)">@TableSelection.Label(selected, Type)</h2><span class="muted">@ObjectKindLabel(selected.Kind)</span> }
             </div>
             <div class="object-browser-actions">
                 @if (selected is { Kind: "Table" or "View" }) { <button @onclick="OpenSql" title="@L("Open in SQL Workspace", "在 SQL 工作台打开")">@L("Open in SQL Workspace", "在 SQL 工作台打开")</button> }
@@ -55,7 +55,7 @@
                 <button @onclick="EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
                 <button @onclick="ToggleStructureAsync" aria-expanded="@Aria(showStructure)" aria-controls="table-structure" disabled="@State.Busy">@(showStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
                 <details class="object-browser-more">
-                    <summary>@L("Dangerous actions", "危险操作")</summary>
+                    <summary>@L("More", "更多")</summary>
                     <div>
                         <button class="danger" @onclick="ClearSelectedTableAsync">@L("Clear Data", "清空数据")</button>
                         <button class="danger" @onclick="DropSelectedTableAsync">@L("DROP TABLE", "删除表")</button>
@@ -177,7 +177,7 @@
             filteredObjects.Clear();
         }
         if (!filteredObjects.TryGetValue(category, out var matches))
-            filteredObjects[category] = matches = indexedObjects[category].Where(o => o.DisplayName.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToArray();
+            filteredObjects[category] = matches = indexedObjects[category].Where(o => TableSelection.Label(o, Type).Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToArray();
         return matches;
     }
     private string YesNo(bool value) => value ? L("Yes", "是") : L("No", "否");
@@ -277,7 +277,7 @@
                             sql, 100, cancellation.Token, commandTimeout: 30);
                     });
                     if (!disposed && version == selectionVersion && selected == item)
-                        objectPreview = new QueryResultSnapshot(result, State.Connection, item.DisplayName);
+                        objectPreview = new QueryResultSnapshot(result, State.Connection, TableSelection.Label(item, Type));
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             }, reportFailure: ex =>
@@ -338,7 +338,7 @@
         watch.Start();
         var definition = await Task.Run(() => { using var access = Database.OpenAccess(); return ((IDefinitionReader)access).ReadDefinition(item); });
         watch.Stop();
-        await Dialogs.ShowDefinitionAsync(item.DisplayName, definition.Sql, definition.Notice);
+        await Dialogs.ShowDefinitionAsync(TableSelection.Label(item, Type), definition.Sql, definition.Notice);
     });
     public Task RefreshAsync() => RunAsync("Refresh objects", async watch =>
     {

@@ -44,7 +44,6 @@ internal static class WorkspaceChecks
         var queryPage = new QueryPage { Workspace = workspace };
         var importPage = new ImportPage { Workspace = workspace };
         var exportPage = new ExportPage { Workspace = workspace };
-        var tableDesignPage = new TableDesignPage { Workspace = workspace };
         var proceduresPage = new ProceduresPage { Workspace = workspace };
         await test("Connection tabs defer loading saved connections until first use", async () =>
         {
@@ -66,7 +65,7 @@ internal static class WorkspaceChecks
                 await Click("Saved");
                 var saved = controller.Context.Connections;
                 Check(saved.Single().Dbname == "Fixture", "First visit did not load saved connections");
-                await Click("SqlServer");
+                await Click("Sqlite");
                 await Click("Saved");
                 Check(ReferenceEquals(saved, controller.Context.Connections), "Tab switch reloaded saved connections");
             });
@@ -289,6 +288,34 @@ internal static class WorkspaceChecks
             }
             finally { tabs.Release(); }
             return Task.CompletedTask;
+        });
+        await test("Startup lists saved connections and connects from a row", async () =>
+        {
+            string storePath = Path.Combine(root, "startup-connections.db");
+            var controller = new WorkspaceController(desktop, storePath);
+            new ConnectionStore(storePath).Save(new Dbinfo { Dbname = "Missing", Dbtype = "SQLITE", ConnectionStrings = "Data Source=" + Path.Combine(root, "missing.db") + ";FailIfMissing=True" });
+            new ConnectionStore(storePath).Save(new Dbinfo { Dbname = "Fixture", Dbtype = "SQLITE", ConnectionStrings = connection });
+            string status = controller.Context.State.Status;
+            using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                int id = await renderer.Mount(new ConnectionsPage { Workspace = controller }, []);
+                Check(controller.Context.Form.ConnectionTab == "Saved" && controller.Context.Connections.Count == 2, "Startup did not open the saved list");
+                Check(controller.Context.State.Status == status, "Loading the list replaced the startup guidance");
+                var failing = renderer.Fire(id, "aria-label", "Connect Missing", "onclick", new MouseEventArgs());
+                for (int i = 0; i < 500 && controller.Context.Dialogs.Current == null; i++) await Task.Delay(10);
+                Check(controller.Context.Dialogs.Current != null, "Failed connection was not reported");
+                controller.Context.Dialogs.Complete(true); await failing;
+                Check(!controller.Context.State.IsConnected && renderer.HasElement(id, "type", "password"), "Failed SQLite connection did not offer its password");
+                controller.Context.Form.SqlitePassword = "for the first row";
+                await renderer.Fire(id, "aria-label", "Connect Fixture", "onclick", new MouseEventArgs());
+                Check(controller.Context.State.IsConnected && controller.Context.Section == "Query"
+                    && controller.Context.State.Connection.StartsWith("Fixture"), "Row connected to the wrong database or reused another row's password");
+                controller.Navigate("Connections");
+                await renderer.Mount(new ConnectionsPage { Workspace = controller }, []);
+                Check(controller.Context.Form.ConnectionTab == "Saved", "Returning after connecting did not show the list");
+            });
         });
         await test("Blank SQLite creation connects without saving configuration and never overwrites files", async () =>
         {
@@ -965,8 +992,8 @@ internal static class WorkspaceChecks
             workspace.Context.Form.Sql = "SELECT '<script>alert(1)</script>'";
             var pages = new[]
             {
-                ("Connections", "Connect to SQL Server", "Windows 身份验证"), ("Query", "SQL editor", "SQL 编辑器"),
-                ("TableDesign", "Excel worksheet", "忽略空单元格"), ("TableDesign", "Table to delete", "要删除的表"),
+                ("Connections", "Connect to SQL Server", "Windows 身份验证"), ("Connections", "connection-row", "新建连接"), ("Query", "SQL editor", "SQL 编辑器"),
+                ("TableDesign", "Excel worksheet", "忽略空单元格"),
                 ("DatabaseSchema", "Database objects", "按名称或架构搜索对象"), ("Import", "Source folder", "源文件夹"),
                 ("Export", "Search views", "搜索视图"), ("Procedures", "Run selected procedures", "运行选中的存储过程"),
                 ("Migration", "Choose destination and convert", "可以在发布前取消"),
@@ -981,7 +1008,7 @@ internal static class WorkspaceChecks
                 if (section == "Export") exportPage.ChangeTab("View");
                 if (section == "Import") importPage.ChangeTab("Batch");
                 if (section == "Migration") workspace.Context.State.DatabaseType = expected == "Choose destination and generate script" ? "SQLITE" : "SQLSERVER";
-                if (section == "TableDesign") tableDesignPage.ChangeTab(expected == "Table to delete" ? "Drop" : "Create");
+                if (section == "Connections") workspace.Context.Form.ConnectionTab = expected == "connection-row" ? "Saved" : "SqlServer";
                 await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
                 string html = await renderer.Dispatcher.InvokeAsync(async () =>
                 {
@@ -996,7 +1023,7 @@ internal static class WorkspaceChecks
                     Check(html.Contains("<h2>SQL Server object script</h2>") == (expected == "Choose destination and convert"), "SQL Server object script action shown for wrong provider");
                 }
                 if (section == "Import") Check(!html.Contains("Drop table"), "Deletion remains on import page" );
-                if (section == "TableDesign") Check(html.Contains("Generate SQL") == (expected == "Excel worksheet"), "Table design tabs show the wrong form" );
+                if (section == "TableDesign") Check(html.Contains("Generate SQL") && !html.Contains("Drop table"), "Create page is missing its form or still offers deletion");
                 if (section == "Import") Check(html.Contains(">Query&amp;Edit</button>") && !html.Contains("Query data"), "Import edit button missing or old preview button retained");
                 if (section == "Query")
                 {
@@ -1095,7 +1122,7 @@ internal static class WorkspaceChecks
             Check(!workspace.Context.Form.ImportOptions.ValidateLengths, "Import length validation should default to off");
             var file = workspace.Context.Form.ImportPath;
             var folder = workspace.Context.Form.ImportFolder;
-            importPage.ChangeTab("File"); importPage.ChangeTab("Batch"); tableDesignPage.ChangeTab("Drop");
+            importPage.ChangeTab("File"); importPage.ChangeTab("Batch");
             Check(!workspace.Context.Form.ImportOptions.ValidateLengths, "Batch tab enabled validation automatically");
             workspace.Context.Form.ImportOptions.ValidateLengths = true;
             importPage.ChangeTab("File"); importPage.ChangeTab("Batch");
@@ -1111,14 +1138,15 @@ internal static class WorkspaceChecks
             var originalImport = workspace.Context.Form.ImportTable;
             var originalQuery = workspace.Context.Form.QueryTable;
             workspace.Context.Form.ImportTable = workspace.Context.Form.QueryTable = target;
-            workspace.Context.Form.DropTable = target;
-            var pending = tableDesignPage.DropTableAsync();
+            var schemaPage = new DatabaseSchemaView { Workspace = workspace };
+            await schemaPage.SelectAsync(new DBUtil.DefinitionObject("Table", "main", target));
+            var pending = schemaPage.DropSelectedTableAsync();
             Check(workspace.Context.Dialogs.Current?.Title == "Drop table" && workspace.Context.Tables.Contains(target), "Table deleted before confirmation");
             workspace.Context.Dialogs.Complete(false); await pending;
             Check(workspace.Context.Tables.Contains(target), "Cancel deleted table");
-            pending = tableDesignPage.DropTableAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            pending = schemaPage.DropSelectedTableAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
             Check(!workspace.Context.Tables.Contains(target) && !workspace.Context.Exports.Any(x => x.Name == target), "Deleted table remained in lists");
-            Check(workspace.Context.Form.ImportTable == "" && workspace.Context.Form.QueryTable == "" && workspace.Context.Form.DropTable == "" && workspace.Context.Results.Current == null, "Stale selection or result remained");
+            Check(workspace.Context.Form.ImportTable == "" && workspace.Context.Form.QueryTable == "" && workspace.Context.Results.Current == null, "Stale selection or result remained");
             using (var db = new SQLiteConnection(connection))
             {
                 db.Open(); using var query = new SQLiteCommand("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Drop ` odd.name'", db);
@@ -1137,7 +1165,7 @@ internal static class WorkspaceChecks
             await page.QuerySelectedViewAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Check(desktop.ResultWindows == before + 1 && workspace.Context.ObjectResults.Current is
                 { RowCount: 100, Truncated: true, HasArchive: false, LoadFullResult: not null }, "Schema view did not use the limited shared preview");
-            Check(workspace.Context.ObjectResults.Current!.Source.Contains(view.DisplayName), "Preview source lost view identity");
+            Check(workspace.Context.ObjectResults.Current!.Source.EndsWith("· " + view.Name), "Preview source lost view identity");
         });
         await test("Schema table details open the editor without a standalone Table Edit menu", async () =>
         {
@@ -1157,7 +1185,7 @@ internal static class WorkspaceChecks
             {
                 var page = new DatabaseSchemaView { Workspace = workspace };
                 int id = await renderer.Mount(page, []);
-                await renderer.Fire(id, "title", "main.Items", "ondblclick", new MouseEventArgs { Detail = 2 });
+                await renderer.Fire(id, "title", "Items", "ondblclick", new MouseEventArgs { Detail = 2 });
                 Check(workspace.Context.ObjectBrowser.Selected is { Kind: "Table", Name: "Items" }
                     && renderer.HasElement(id, "class", "object-browser-preview"), "Double-click did not render the table preview");
             });

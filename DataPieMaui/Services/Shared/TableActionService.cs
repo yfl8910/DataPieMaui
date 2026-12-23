@@ -115,11 +115,9 @@ public sealed class TableActionService(WorkspaceContext context)
         context.QuerySummary = "Run a new preview after clearing the table.";
     });
 
-    public Task DropAsync(TableStruct table) => DropAsync(TableSelection.Key(table, Type));
-
-    public Task DropAsync(string tableKey) => context.Operations.RunAsync("Drop table", async watch =>
+    public Task DropAsync(TableStruct table) => context.Operations.RunAsync("Drop table", async watch =>
     {
-        var table = TableSelection.Resolve(context.Database.Schema!.Tables, tableKey, Type);
+        table = Resolve(table);
         string key = TableSelection.Key(table, Type), label = TableSelection.Label(table, Type);
         if (!await context.Dialogs.ConfirmAsync("Drop table",
             $"Permanently delete table {label} and ALL its data from {context.State.Connection}? This cannot be undone.", "Drop table",
@@ -128,7 +126,6 @@ public sealed class TableActionService(WorkspaceContext context)
         await context.Database.DropTableAsync(key);
         ForgetBatches(key);
         watch.Stop();
-        context.Form.DropTable = "";
         if (context.Form.ImportTable == key) context.Form.ImportTable = "";
         if (context.Form.QueryTable == key) context.Form.QueryTable = "";
         context.ClearResults();

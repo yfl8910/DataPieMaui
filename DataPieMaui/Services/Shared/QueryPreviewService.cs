@@ -20,7 +20,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     {
         if (target.Kind != "View" || !Database.Schema!.DefinitionObjects.Any(o => o.Kind == target.Kind && o.Schema == target.Schema && o.Name == target.Name))
             throw new InvalidOperationException("The view is no longer available. Refresh the schema.");
-        await PreviewObjectAsync(target.Name, target.Schema, "View · " + target.DisplayName, watch);
+        await PreviewObjectAsync(target.Name, target.Schema, "View · " + TableSelection.Label(target, Database.Connection!.DatabaseType), watch);
     });
     public Task PreviewObjectAsync(string name) => RunAsync("Query data", async watch =>
     {

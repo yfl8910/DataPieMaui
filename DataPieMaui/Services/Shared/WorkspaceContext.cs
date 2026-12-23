@@ -54,7 +54,6 @@ public sealed class WorkspaceContext
         LoadExportObjects(preserveSelection: true);
         if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.ImportTable)) Form.ImportTable = "";
         if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.QueryTable)) Form.QueryTable = "";
-        if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.DropTable)) Form.DropTable = "";
         Notify();
     }
 
@@ -62,15 +61,18 @@ public sealed class WorkspaceContext
     {
         var selected = Exports.Where(x => preserveSelection && x.Selected)
             .Select(x => (x.Kind, x.Schema, x.Name)).ToHashSet();
+        bool sqlite = Database.Connection!.DatabaseType == "SQLITE";
         Exports.Clear();
         Exports.AddRange(Database.Schema!.Tables.Select(table => new SelectableObject(table.Name, "Table")
         {
             TableSchema = table.TableSchemaName,
+            HideSchema = sqlite,
             Selected = selected.Contains(("Table", table.TableSchemaName, table.Name))
         }));
         Exports.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new SelectableObject(o.Name, o.Kind)
         {
             DefinitionObject = o,
+            HideSchema = sqlite,
             Selected = selected.Contains((o.Kind, o.Schema, o.Name))
         }));
     }

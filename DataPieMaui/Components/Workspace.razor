@@ -6,15 +6,15 @@
 <div class="workspace-shell" lang="@language">
     <div class="workspace-body @(navigationCollapsed ? "navigation-hidden" : "")" inert="@(Controller.Context.Dialogs.Current is not null)">
         <aside class="sidebar" id="workspace-navigation" hidden="@navigationCollapsed">
-            <div class="brand"><span class="brand-icon">D</span><div>DataPie<span>@L("Workspace", "数据库工作台") · V@(AboutPage.Version)</span></div></div>
-            <nav aria-label="@L("Workspace sections", "工作台导航")">
+            <div class="brand"><span class="brand-icon">D</span><div>DataPie<span>@L("Workspace", "数据库工作台")</span></div></div>
+            <nav class="workspace-nav" aria-label="@L("Workspace sections", "工作台导航")">
                 @foreach (var item in navigation)
                 {
+                    @if (item.Group.Length > 0) { <div class="nav-group">@L(item.Group, item.ChineseGroup)</div> }
                     bool enabled = item.Id is "Connections" or "About" || Controller.Context.State.IsConnected;
-                    <button class="nav-item @(Tabs.Active == null && Controller.Context.Section == item.Id ? "active" : "")" title="@L(item.Label, item.ChineseLabel)" aria-label="@L(item.Label, item.ChineseLabel)" disabled="@(!enabled || Controller.Context.State.Busy)" aria-current="@(Tabs.Active == null && Controller.Context.Section == item.Id ? "page" : null)" @onclick="() => Controller.Navigate(item.Id)"><Icon Name="@item.Id" /><span class="nav-label">@L(item.Label, item.ChineseLabel)</span></button>
+                    <button class="nav-item @(item.Id == "About" ? "nav-about" : "") @(Tabs.Active == null && Controller.Context.Section == item.Id ? "active" : "")" title="@L(item.Label, item.ChineseLabel)" aria-label="@L(item.Label, item.ChineseLabel)" disabled="@(!enabled || Controller.Context.State.Busy)" aria-current="@(Tabs.Active == null && Controller.Context.Section == item.Id ? "page" : null)" @onclick="() => Controller.Navigate(item.Id)"><Icon Name="@item.Id" /><span class="nav-label">@L(item.Label, item.ChineseLabel)@(item.Id == "About" ? " · V" + AboutPage.Version : "")</span></button>
                 }
             </nav>
-            <div class="sidebar-note">@L("Local desktop workspace", "本地桌面工作台")<br />SQL Server &amp; SQLite</div>
         </aside>
         <div class="workspace-main">
             <header class="topbar">
@@ -108,17 +108,18 @@
     private bool hasRenderedTabs;
     private ErrorBoundary? boundary;
     private WorkspaceTabs Tabs => Controller.Tabs;
-    private readonly (string Id, string Label, string ChineseLabel)[] navigation =
+    // A group heading is shown above the first item of each group.
+    private readonly (string Id, string Label, string ChineseLabel, string Group, string ChineseGroup)[] navigation =
     [
-        ("Connections", "Database connection", "数据库连接"),
-        ("DatabaseSchema", "Database objects", "数据库对象"),
-        ("Query", "SQL query", "SQL 查询"),
-        ("Import", "Import data", "导入数据"),
-        ("Export", "Batch export", "批量导出"),
-        ("Procedures", "Stored procedures", "存储过程"),
-        ("Migration", "Database migration", "数据库迁移"),
-        ("TableDesign", "Table design", "表设计"),
-        ("About", "About", "关于")
+        ("Connections", "Database connection", "数据库连接", "", ""),
+        ("DatabaseSchema", "Database objects", "数据库对象", "Browse and query", "浏览与查询"),
+        ("Query", "SQL query", "SQL 查询", "", ""),
+        ("Import", "Import data", "导入数据", "Import and export", "导入导出"),
+        ("Export", "Batch export", "批量导出", "", ""),
+        ("TableDesign", "Table from Excel", "从 Excel 建表", "", ""),
+        ("Procedures", "Stored procedures", "存储过程", "Tools", "工具"),
+        ("Migration", "Database migration", "数据库迁移", "", ""),
+        ("About", "About", "关于", "", "")
     ];
     private string Title => L(navigation.First(x => x.Id == Controller.Context.Section).Label, navigation.First(x => x.Id == Controller.Context.Section).ChineseLabel);
     private string ConnectionLabel => Tabs.Active is { Editor: not null } editorTab ? editorTab.ConnectionLabel

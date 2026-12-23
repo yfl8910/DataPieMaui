@@ -3,10 +3,8 @@ namespace DataPieMaui.ViewModels;
 // Page inputs outlive individual Razor components when navigating between sections.
 public sealed class WorkspaceForm
 {
-    public string TableDesignTab { get; set; } = "Create";
     public Services.Shared.TableImportOptions ImportOptions { get; } = new("", () => Task.FromResult<string?>(null), () => Task.FromResult<string?>(null));
     public string ImportTab { get => ImportOptions.Batch ? "Batch" : "File"; set => ImportOptions.Batch = value == "Batch"; }
-    public string DropTable { get; set; } = "";
 
     public string CreateTablePath { get; set; } = "";
     public string CreateTableSheet { get; set; } = "";
@@ -18,7 +16,9 @@ public sealed class WorkspaceForm
     public string ExportTab { get; set; } = "Table";
     public string ExcelExportMode { get; set; } = "standard";
     public string ExportSearch { get; set; } = "";
-    public string ConnectionTab { get; set; } = "SqlServer";
+    // Empty until the connection page decides between the saved list and a new connection.
+    public string ConnectionTab { get; set; } = "";
+    public string NewConnectionTab { get; set; } = "SqlServer";
     public string Server { get; set; } = "(local)";
     public string Authentication { get; set; } = "Windows";
     public string UserName { get; set; } = "";
@@ -43,6 +43,8 @@ public sealed class SelectableObject(string name, string kind)
     public DBUtil.DefinitionObject? DefinitionObject { get; init; }
     public string? TableSchema { get; init; }
     public string? Schema => DefinitionObject?.Schema ?? TableSchema;
-    public string DisplayName => string.IsNullOrEmpty(Schema) ? Name : Schema + "." + Name;
+    // SQLite reports every object in "main", which tells the user nothing.
+    public bool HideSchema { get; init; }
+    public string DisplayName => HideSchema || string.IsNullOrEmpty(Schema) ? Name : Schema + "." + Name;
     public bool Selected { get; set; }
 }

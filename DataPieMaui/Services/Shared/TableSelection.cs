@@ -10,6 +10,7 @@ internal static class TableSelection
         ? SqlQueryBuilder.QuoteIdentifier(table.TableSchemaName, type) + "." + SqlQueryBuilder.QuoteIdentifier(table.Name, type)
         : table.Name;
     public static string Label(TableStruct table, string type) => type == "SQLSERVER" ? table.TableSchemaName + "." + table.Name : table.Name;
+    public static string Label(DefinitionObject item, string type) => type == "SQLITE" ? item.Name : item.DisplayName;
     public static TableStruct Resolve(IEnumerable<TableStruct> tables, string value, string type)
         => tables.SingleOrDefault(t => Key(t, type) == value)
             ?? throw new InvalidOperationException("Select a table in the current database. Refresh the schema if the table list changed.");

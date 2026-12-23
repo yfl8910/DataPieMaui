@@ -10,6 +10,8 @@ public sealed class DefinitionEditorSession(
     Func<string, string>? prepare = null)
 {
     public DefinitionObject Target { get; } = target;
+    // Only SQLite supplies its own validator; its schema is always "main".
+    public string TargetName => prepare is null ? Target.DisplayName : Target.Name;
     public string Database { get; } = database;
     public ObjectDefinition Original { get; private set; } = original;
     private string draft = original.Sql;

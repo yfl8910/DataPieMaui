@@ -122,7 +122,7 @@
                     return new QueryObject("table:" + key, table.Name, TableSelection.Label(table, Type), "Table",
                         Type == "SQLSERVER" ? key : SqlQueryBuilder.QuoteIdentifier(table.Name, Type), table);
                 }).Concat(schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o =>
-                    new QueryObject("view:" + o.Schema + "." + o.Name, o.Name, o.DisplayName, "View",
+                    new QueryObject("view:" + o.Schema + "." + o.Name, o.Name, TableSelection.Label(o, Type), "View",
                         Type == "SQLSERVER" ? SqlQueryBuilder.QuoteIdentifier(o.Schema, Type) + "." + SqlQueryBuilder.QuoteIdentifier(o.Name, Type)
                             : SqlQueryBuilder.QuoteIdentifier(o.Name, Type), null))).ToArray();
                 indexedSchema = schema;

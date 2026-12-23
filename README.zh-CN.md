@@ -18,7 +18,7 @@
 - 将查询或整张表导出为 Excel、CSV，批量导出多个表或视图。
 - 单文件导入 Excel、CSV、SQLite；从文件夹批量导入 CSV 和 XLSX，支持 SQL Server 字段长度校验。
 - 在数据库对象页浏览表、视图和存储过程，对表或视图执行分组、汇总和数据分析，并保存分析模板。
-- 从 Excel 工作表生成建表 SQL，审核后创建表；在独立 TAB 中删除表。
+- 从 Excel 工作表生成建表 SQL，审核后创建表；在“数据库对象”页删除表。
 - 批量运行无参数存储过程，或填写参数后单独执行 SQL Server 存储过程。
 - 按需查看视图和存储过程定义，支持的对象可编辑、查看差异并确认保存。
 - 将 SQL Server 数据库转换为 SQLite，显示转换进度并支持取消。
@@ -48,7 +48,7 @@ dotnet build DataPieMaui\DataPieMaui.csproj -t:Run -c Debug
 
 ### Database connection：数据库连接
 
-页面提供 SQL Server、SQLite、Saved connections 三个 TAB。
+有已保存的连接时，页面先显示连接列表，点击 **连接** 即可进入；点击 **新建连接** 打开 SQL Server / SQLite 表单。没有已保存的连接时直接显示表单。
 
 SQL Server 支持 Windows 或 SQL Server 身份验证。填写服务器和身份信息，点击 **Load databases** 选择数据库，再点击 **Connect and save**。
 
@@ -61,9 +61,9 @@ SQLite 提供两种操作：
 - **Browse file → Connect and save**：打开已有数据库，并保存连接配置。
 - **Create blank database and connect**：选择新 `.db` 文件的位置，创建有效的空白数据库并自动连接，不保存连接配置。
 
-创建数据库使用只返回路径的保存对话框，不会提前生成占位文件。真正已存在的文件不会被覆盖；取消选择不影响当前连接。空白数据库创建后，可进入 **Table design** 创建表。
+创建数据库使用只返回路径的保存对话框，不会提前生成占位文件。真正已存在的文件不会被覆盖；取消选择不影响当前连接。空白数据库创建后，可进入 **从 Excel 建表** 创建表。
 
-Saved connections 可重新连接或删除配置。删除连接配置不会删除数据库文件。
+在列表的 **更多** 中可查看连接详情或删除配置。已保存的 SQLite 连接打开失败时，该行会展开密码框，可输入密码后重试。删除连接配置不会删除数据库文件。
 
 ### SQL query：SQL 查询
 
@@ -90,7 +90,7 @@ SQL 工作台左侧显示可搜索的表与视图名称列表，完整架构名�
 
 **Batch import** 顺序导入文件夹中的 CSV 和 XLSX，可选择是否进行字段长度校验。如果某个文件失败，已导入的数据会保留，状态信息指出失败文件。
 
-**Query&Edit** 打开目标表的数据编辑标签页，**Export template** 导出只包含列结构的空白 Excel 模板。**更多** 菜单中的 **Clear data** 经确认后清空数据，保留表结构。永久删除表位于 Table design 页面。
+**Query&Edit** 打开目标表的数据编辑标签页，**Export template** 导出只包含列结构的空白 Excel 模板。**更多** 菜单中的 **Clear data** 经确认后清空数据，保留表结构。永久删除表位于“数据库对象”页的 **更多** 菜单。
 
 ### Batch export：批量导出
 
@@ -120,9 +120,9 @@ YEAR/MONTH/DAY 直接转换为 SQLite strftime 并转为整数。NULL 或无法�
 
 分发转换后的数据库时，应将生成的 `StoredProcedures` 文件夹一并保留在数据库旁。取消或失败可能留下不完整数据库，应重新转换后使用。
 
-### Table design：表设计
+### 从 Excel 建表
 
-该页面位于 Database migration 之后，使用“表格＋铅笔”图标，包含 **Create table / Drop table** 两个 TAB。切换时保留 Excel 选择和 SQL 草稿。
+该页面位于左侧导航的“导入导出”分组。切换页面时保留 Excel 选择和 SQL 草稿。
 
 **Create table**：选择 XLSX 或 XLS 文件和工作表，点击 **Generate SQL**。第一行作为列名，Sheet 名称作为默认表名，无需另填表名。程序只读取表头后的前 1,000 行数据推断字段类型，不足 1,000 行则读取全部；用户可在 SQL editor 中修改表名、类型和约束，审核后点击 Create table 并确认。
 
@@ -141,7 +141,7 @@ SQLite 使用 AUTOINCREMENT 时会自动创建系统表 `sqlite_sequence`，用�
 
 建表仅创建结构，不导入数据，不会自动覆盖同名表。成功后刷新共享表列表，再通过 Import data 导入数据。切换数据库连接会清空建表 SQL，便于针对新数据库重新生成。
 
-**Drop table**：选择表，点击 Drop table，在确认弹窗中核对数据库和表名。无需输入表名确认。操作会永久删除表结构及全部数据，取消不会删除。
+**删除表**：在“数据库对象”页选择表，点击 **更多 → 删除表**，在确认弹窗中核对数据库和表名。无需输入表名确认。操作会永久删除表结构及全部数据，取消不会删除。
 
 SQL Server 由数据库检查依赖限制；SQLite 先检查其他表的外键引用，避免级联删除数据。成功后刷新各页面表列表、清理失效选择和当前查询预览。
 
