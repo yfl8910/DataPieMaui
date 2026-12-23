@@ -10,6 +10,13 @@ namespace DataPieCore;
 internal static class SQLiteToTSql
 {
     private static readonly Regex Lexer=new(@"--[^\r\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|""(?:""""|[^""])*""|`(?:``|[^`])*`|[\p{L}_@][\p{L}\p{N}_$@]*|\d+(?:\.\d+)?|\|\||<>|!=|<=|>=|\S");
+    private static readonly HashSet<string> SqlConstructs = new(StringComparer.OrdinalIgnoreCase)
+    { "IN", "EXISTS", "OVER", "VALUES", "AS", "SELECT", "FROM", "WHERE", "AND", "OR", "NOT" };
+    private static readonly HashSet<string> CommonFunctions = new(StringComparer.OrdinalIgnoreCase)
+    { "COALESCE", "NULLIF", "ABS", "UPPER", "LOWER", "REPLACE", "ROUND", "COUNT", "SUM", "AVG", "MIN", "MAX", "ROW_NUMBER", "RANK", "DENSE_RANK", "LAG", "LEAD" };
+    private static readonly HashSet<string> ForbiddenTokens = new(StringComparer.OrdinalIgnoreCase)
+    { "PRAGMA", "ATTACH", "DETACH", "VACUUM", "RETURNING", "LIMIT", "CONFLICT", "RAISE", "CREATE", "ALTER", "DROP", "BEGIN", "COMMIT", "ROLLBACK", "GO", "GLOB", "MATCH", "REGEXP", "COLLATE", "ISNULL", "NOTNULL" };
+
     private static string Name(string token)=>token.StartsWith("[") ? token.Substring(1,token.Length-2).Replace("]]","]") : token.StartsWith("\"") ? token.Substring(1,token.Length-2).Replace("\"\"","\"") : token.StartsWith("`") ? token.Substring(1,token.Length-2).Replace("``","`") : token;
     private static string QuoteToken(string token) => token.StartsWith("\"") || token.StartsWith("`") ? SqlServerName(Name(token)) : token.StartsWith("'") ? "N"+token : token;
     private static List<string> Tokens(string sql)=>Lexer.Matches(sql).Cast<Match>().Select(m=>m.Value).Where(t=>!t.StartsWith("--")&&!t.StartsWith("/*")).ToList();
@@ -28,15 +35,14 @@ internal static class SQLiteToTSql
     private static string Rewrite(List<string> tokens)
     {
         var result=new List<string>();
-        var constructs=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {"IN","EXISTS","OVER","VALUES","AS","SELECT","FROM","WHERE","AND","OR","NOT"};
-        var common=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {"COALESCE","NULLIF","ABS","UPPER","LOWER","REPLACE","ROUND","COUNT","SUM","AVG","MIN","MAX","ROW_NUMBER","RANK","DENSE_RANK","LAG","LEAD"};
         for(int i=0;i<tokens.Count;i++)
         {
-            var token=tokens[i]; string upper=token.ToUpperInvariant();
+            var token = tokens[i];
             if(token=="||") throw new NotSupportedException("SQLite concatenation requires explicit NULL-semantics review.");
             if(token is "'" or "\"" or "`") throw new NotSupportedException("Unclosed SQL literal or identifier.");
-            if(i+1>=tokens.Count || tokens[i+1]!="(" || token.StartsWith("[") || token.StartsWith("\"") || token.StartsWith("`") || token.StartsWith("'") || !Regex.IsMatch(token,@"^[\p{L}_][\p{L}\p{N}_]*$") || constructs.Contains(token) || i>0&&tokens[i-1].Equals("INTO",StringComparison.OrdinalIgnoreCase))
+            if(i+1>=tokens.Count || tokens[i+1]!="(" || token.StartsWith("[") || token.StartsWith("\"") || token.StartsWith("`") || token.StartsWith("'") || !Regex.IsMatch(token,@"^[\p{L}_][\p{L}\p{N}_]*$") || SqlConstructs.Contains(token) || i>0&&tokens[i-1].Equals("INTO",StringComparison.OrdinalIgnoreCase))
             {result.Add(QuoteToken(token));continue;}
+            string upper = token.ToUpperInvariant();
             int end=i+2,depth=1;var args=new List<List<string>> {new()};
             for(;end<tokens.Count;end++)
             {
@@ -79,7 +85,7 @@ internal static class SQLiteToTSql
             }
             else if((upper=="MAX" || upper=="MIN") && a.Length>1)
                 expression="(CASE WHEN "+string.Join(" OR ",a.Select(x=>x+" IS NULL"))+" THEN NULL ELSE (SELECT "+upper+"(v) FROM (VALUES "+string.Join(", ",a.Select(x=>"("+x+")"))+") AS _values(v)) END)";
-            else if(common.Contains(upper))expression=upper+"("+string.Join(", ",a)+")";
+            else if(CommonFunctions.Contains(upper))expression=upper+"("+string.Join(", ",a)+")";
             else throw new NotSupportedException("Unsupported SQLite function: "+token);
             result.Add(expression);i=end;
         }
@@ -88,17 +94,18 @@ internal static class SQLiteToTSql
     internal static string Body(string sql,IReadOnlyCollection<string> parameters)
     {
         var tokens=Tokens(sql);
-        var forbidden=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {"PRAGMA","ATTACH","DETACH","VACUUM","RETURNING","LIMIT","CONFLICT","RAISE","CREATE","ALTER","DROP","BEGIN","COMMIT","ROLLBACK","GO","GLOB","MATCH","REGEXP","COLLATE","ISNULL","NOTNULL"};
-        if(tokens.Any(t=>forbidden.Contains(t)))throw new NotSupportedException("SQLite statement options, DDL or transaction commands require manual conversion.");
+        if (tokens.Any(ForbiddenTokens.Contains))throw new NotSupportedException("SQLite statement options, DDL or transaction commands require manual conversion.");
         foreach(var token in tokens.Where(t=>t.StartsWith("@")))if(!parameters.Contains(token,StringComparer.OrdinalIgnoreCase))throw new NotSupportedException("Parameter metadata missing for "+token);
-        bool beginning=true;
-        string statement="";
+        string statement = null;
         for(int i=0;i<tokens.Count;i++)
         {
-            if(tokens[i]==";"){beginning=true;statement="";continue;}
-            if(beginning && !new[]{"SELECT","UPDATE","DELETE","INSERT","WITH"}.Contains(tokens[i].ToUpperInvariant()))throw new NotSupportedException("Only SELECT, INSERT, UPDATE, DELETE and WITH statements are supported.");
-            if(beginning)statement=tokens[i].ToUpperInvariant();
-            beginning=false;
+            if (tokens[i] == ";") { statement = null; continue; }
+            if (statement == null)
+            {
+                statement = tokens[i].ToUpperInvariant();
+                if (statement is not ("SELECT" or "UPDATE" or "DELETE" or "INSERT" or "WITH"))
+                    throw new NotSupportedException("Only SELECT, INSERT, UPDATE, DELETE and WITH statements are supported.");
+            }
             if(statement=="UPDATE" && tokens[i].Equals("FROM",StringComparison.OrdinalIgnoreCase))throw new NotSupportedException("SQLite UPDATE FROM requires target/alias review.");
             if(tokens[i].Equals("main",StringComparison.OrdinalIgnoreCase)&&i+1<tokens.Count&&tokens[i+1]==".")throw new NotSupportedException("SQLite main schema qualification requires manual conversion.");
             if((tokens[i].Equals("INSERT",StringComparison.OrdinalIgnoreCase)||tokens[i].Equals("UPDATE",StringComparison.OrdinalIgnoreCase)) && i+1<tokens.Count && tokens[i+1].Equals("OR",StringComparison.OrdinalIgnoreCase))throw new NotSupportedException("SQLite conflict handling requires manual conversion.");

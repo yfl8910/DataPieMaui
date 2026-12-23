@@ -35,13 +35,14 @@
         <svg class="sql-design-wires" aria-hidden="true"></svg>
         @foreach (var table in Design.Tables)
         {
+            var selected = SelectedFields(table);
             <article class="sql-design-card sql-design-node" data-node="@table.Id" style="@NodeStyle(table)" @key="table.Id">
                 <div class="sql-design-card-heading sql-design-node-header">
                     <button type="button" class="sql-design-grip" title="@L("Drag to move; arrow keys also move the table", "拖动移动表，或使用方向键移动")" aria-label="@(L("Move table", "移动表") + " " + TableLabel(table.Id))">⠿</button>
                     <strong>@TableLabel(table.Id)</strong><button disabled="@Busy" aria-label="@(L("Remove table", "移除表") + " " + TableLabel(table.Id))" @onclick="() => RemoveTable(table)">×</button>
                 </div>
                 <div class="sql-design-select-actions">
-                    <button disabled="@Busy" @onclick="() => SelectAll(table)">@L("Select all", "全选")</button>
+                    <button disabled="@Busy" @onclick="() => AddOutputs(table, table.Columns)">@L("Select all", "全选")</button>
                     <button disabled="@Busy" @onclick="() => Design.Outputs.RemoveAll(o => o.Table == table.Id)">@L("Deselect all", "全不选")</button>
                 </div>
                 <div class="sql-design-field-search">
@@ -50,10 +51,10 @@
                     <button type="button" aria-pressed="@compactTables.Contains(table.Id)" title="@L("Show selected and joined fields", "仅显示已选及关联字段")" @onclick="() => ToggleCompact(table.Id)">@L("Selected", "已选")</button>
                 </div>
                 <div class="sql-design-columns">
-                    @foreach (var column in VisibleColumns(table))
+                    @foreach (var column in VisibleColumns(table, selected))
                     {
                         <div class="sql-design-column" @key="column.Name">
-                            <label><input type="checkbox" disabled="@Busy" checked="@Design.Outputs.Any(o => o.Table == table.Id && o.Field == column.Name)" @onchange="e => ToggleOutput(table, column, e.Value is true)" />@column.Name</label>
+                            <label><input type="checkbox" disabled="@Busy" checked="@selected.Contains(column.Name)" @onchange="e => ToggleOutput(table, column, e.Value is true)" />@column.Name</label>
                             <button class="sql-design-port @(connecting == (table.Id, column.Name) ? "selected" : "")" data-table="@table.Id" data-field="@column.Name"
                                     disabled="@Busy" aria-pressed="@(connecting == (table.Id, column.Name))" aria-label="@(L("Connect field", "连接字段") + " " + table.Label + "." + column.Name)"
                                     title="@L("Drag to another field, or click two fields to connect", "拖到另一字段，或依次点击两个字段以建立关联")"
@@ -70,10 +71,10 @@
         @if (selectedWire is { } wire && Design.Tables.FirstOrDefault(t => t.Id == wire.Target) is { } target)
         {
             <div class="sql-design-wire-menu" role="dialog" aria-label="@L("Join settings", "关联设置")" tabindex="-1" @ref="wirePanel"
-                 style="@FormattableString.Invariant($"left:{wire.X}px;top:{wire.Y}px")" @onkeydown='e => { if (e.Key == "Escape") DismissWireMenu(); }'>
+                 style="@FormattableString.Invariant($"left:{wire.X}px;top:{wire.Y}px")" @onkeydown='e => { if (e.Key == "Escape") selectedWire = null; }'>
                 <div class="sql-design-card-heading sql-design-wire-header">
                     <button type="button" class="sql-design-wire-grip" title="@L("Drag to move; arrow keys also move this card", "拖动移动，或使用方向键移动卡片")" aria-label="@L("Move join settings", "移动关联设置")">⠿</button>
-                    <strong>@L("Join fields", "关联字段")</strong><button type="button" aria-label="@L("Close", "关闭")" @onclick="DismissWireMenu">×</button>
+                    <strong>@L("Join fields", "关联字段")</strong><button type="button" aria-label="@L("Close", "关闭")" @onclick="() => selectedWire = null">×</button>
                 </div>
                 <label>@L("Left table", "左表")<select value="@wire.Join.LeftTable" @onchange="e => SetJoinTable(wire.Join, e.Value)">@foreach (var left in Design.Tables.TakeWhile(t => t.Id != target.Id)) { <option value="@left.Id">@TableLabel(left.Id)</option> }</select></label>
                 <label>@L("Left field", "左侧字段")<select @bind="wire.Join.LeftField" @bind:after="() => wire.Join.Suggested = false"><option value="">@L("Select field", "选择字段")</option>@foreach (var col in Columns(wire.Join.LeftTable)) { <option>@col.Name</option> }</select></label>
@@ -186,11 +187,14 @@
     }
     public void SetFieldSearch(Guid table, string value) { if (!Busy) fieldSearch[table] = value; }
     public void ToggleCompact(Guid table) { if (!Busy && !compactTables.Remove(table)) compactTables.Add(table); }
-    public IEnumerable<SqlDesignColumn> VisibleColumns(SqlDesignTable table)
+    private HashSet<string> SelectedFields(SqlDesignTable table) =>
+        Design.Outputs.Where(o => o.Table == table.Id).Select(o => o.Field).ToHashSet(StringComparer.Ordinal);
+
+    public IEnumerable<SqlDesignColumn> VisibleColumns(SqlDesignTable table) => VisibleColumns(table, SelectedFields(table));
+    private IEnumerable<SqlDesignColumn> VisibleColumns(SqlDesignTable table, HashSet<string> selected)
     {
         var joined = Design.Tables.SelectMany(t => t.Joins.Where(j => j.LeftTable == table.Id).Select(j => j.LeftField))
             .Concat(table.Joins.Select(j => j.RightField)).ToHashSet(StringComparer.Ordinal);
-        var selected = Design.Outputs.Where(o => o.Table == table.Id).Select(o => o.Field).ToHashSet(StringComparer.Ordinal);
         string search = fieldSearch.GetValueOrDefault(table.Id, "");
         return table.Columns.Where(c => joined.Contains(c.Name) || (!compactTables.Contains(table.Id) || selected.Contains(c.Name))
             && c.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
@@ -211,18 +215,24 @@
     private void ToggleOutput(SqlDesignTable table, SqlDesignColumn column, bool add)
     {
         if (Busy) return;
-        if (add && !Design.Outputs.Any(o => o.Table == table.Id && o.Field == column.Name))
+        if (add) AddOutputs(table, new[] { column });
+        else Design.Outputs.RemoveAll(o => o.Table == table.Id && o.Field == column.Name);
+    }
+    internal void AddOutputs(SqlDesignTable table, IReadOnlyList<SqlDesignColumn> columns)
+    {
+        if (Busy) return;
+        var selected = SelectedFields(table);
+        var used = Design.Outputs.Select(o => string.IsNullOrWhiteSpace(o.Alias) ? o.Field : o.Alias.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string prefix = "t" + (Design.Tables.IndexOf(table) + 1) + "_";
+        foreach (var column in columns)
         {
-            string alias = column.Name;
-            var used = Design.Outputs.Select(o => string.IsNullOrWhiteSpace(o.Alias) ? o.Field : o.Alias.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (used.Contains(alias)) alias = "t" + (Design.Tables.IndexOf(table) + 1) + "_" + column.Name;
-            string stem = alias;
-            for (int suffix = 2; used.Contains(alias); suffix++) alias = stem + "_" + suffix;
+            if (!selected.Add(column.Name)) continue;
+            string stem = used.Contains(column.Name) ? prefix + column.Name : column.Name;
+            string alias = stem;
+            for (int suffix = 2; !used.Add(alias); suffix++) alias = stem + "_" + suffix;
             Design.Outputs.Add(new() { Table = table.Id, Field = column.Name, Alias = alias == column.Name ? "" : alias });
         }
-        else if (!add) Design.Outputs.RemoveAll(o => o.Table == table.Id && o.Field == column.Name);
     }
-    private void SelectAll(SqlDesignTable table) { foreach (var col in table.Columns) ToggleOutput(table, col, true); }
     private void RemoveTable(SqlDesignTable table)
     {
         if (Busy) return;
@@ -253,26 +263,43 @@
         var later = earlier.Table == from.Table ? (Table: table, Field: field) : from;
         var target = Design.Tables.Single(t => t.Id == later.Table);
         target.Joins.RemoveAll(j => j.LeftField.Length == 0 && j.RightField.Length == 0);
-        if (!target.Joins.Any(j => j.LeftTable == earlier.Table && j.LeftField == earlier.Field && j.RightField == later.Field))
-            target.Joins.Add(new() { LeftTable = earlier.Table, LeftField = earlier.Field, RightField = later.Field });
-        var pair = target.Joins.First(j => j.LeftTable == earlier.Table && j.LeftField == earlier.Field && j.RightField == later.Field);
+        var pair = target.Joins.FirstOrDefault(j => j.LeftTable == earlier.Table && j.LeftField == earlier.Field && j.RightField == later.Field);
+        if (pair == null)
+        {
+            pair = new() { LeftTable = earlier.Table, LeftField = earlier.Field, RightField = later.Field };
+            target.Joins.Add(pair);
+        }
         SelectWire(target.Id, pair.LeftTable, pair.LeftField, pair.RightField, (target.X ?? DefaultX(target)) + 20, (target.Y ?? 16) + 30);
     }
     private double DefaultX(SqlDesignTable table) => 16 + Design.Tables.IndexOf(table) * 320;
     private string NodeStyle(SqlDesignTable table) => FormattableString.Invariant($"left:{table.X ?? DefaultX(table)}px;top:{table.Y ?? 16}px");
+    private static double Snap(double value) => Math.Max(0, Math.Round(value / 8) * 8);
+    private static bool SetPosition(SqlDesignTable table, double x, double y)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
+        (x, y) = (Snap(x), Snap(y));
+        if (table.X == x && table.Y == y) return false;
+        (table.X, table.Y) = (x, y);
+        return true;
+    }
+
     [JSInvokable]
     public void MoveTable(Guid id, double x, double y)
     {
-        if (Busy || disposed || !double.IsFinite(x) || !double.IsFinite(y) || Design.Tables.FirstOrDefault(t => t.Id == id) is not { } table) return;
-        table.X = Math.Max(0, Math.Round(x / 8) * 8);
-        table.Y = Math.Max(0, Math.Round(y / 8) * 8);
-        StateHasChanged();
+        if (!Busy && !disposed && Design.Tables.FirstOrDefault(t => t.Id == id) is { } table && SetPosition(table, x, y))
+            StateHasChanged();
     }
     public sealed record TablePosition(Guid Id, double X, double Y);
     [JSInvokable]
     public void MoveTables(TablePosition[] positions)
     {
-        foreach (var position in positions) MoveTable(position.Id, position.X, position.Y);
+        if (Busy || disposed) return;
+        var tables = Design.Tables.ToDictionary(t => t.Id);
+        bool changed = false;
+        foreach (var position in positions)
+            if (tables.TryGetValue(position.Id, out var table))
+                changed |= SetPosition(table, position.X, position.Y);
+        if (changed) StateHasChanged();
     }
     [JSInvokable]
     public void SelectWire(Guid target, Guid left, string leftField, string rightField, double x, double y)
@@ -289,7 +316,7 @@
     public void MoveWireMenu(double x, double y)
     {
         if (Busy || disposed || selectedWire is not { } wire || !double.IsFinite(x) || !double.IsFinite(y)) return;
-        selectedWire = (wire.Target, wire.Join, Math.Max(0, Math.Round(x / 8) * 8), Math.Max(0, Math.Round(y / 8) * 8));
+        selectedWire = (wire.Target, wire.Join, Snap(x), Snap(y));
         StateHasChanged();
     }
     [JSInvokable]

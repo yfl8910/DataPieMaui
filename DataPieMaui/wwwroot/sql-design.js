@@ -256,19 +256,21 @@ export function attach(id, receiver) {
         arrange() {
             // Columns follow the joins: the main table first, each joined table one column right of the
             // furthest table it joins to. Cards in a column stack top to bottom in join order.
-            const list = nodes(), depth = new Map();
-            const lefts = id => [...canvas.querySelectorAll(`[data-join-right="${id}"]`)].map(pair => pair.dataset.joinLeft);
-            list.forEach((node, i) => {
-                const known = lefts(node.dataset.node).map(left => depth.get(left)).filter(value => value !== undefined);
-                depth.set(node.dataset.node, i === 0 ? 0 : (known.length ? Math.max(...known) : 0) + 1);
-            });
-            const columnTop = new Map(), positions = [];
-            for (const node of list) {
-                const column = depth.get(node.dataset.node);
+            const parents = new Map(), depth = new Map(), columnTop = new Map(), positions = [];
+            for (const { dataset: { joinRight, joinLeft } } of canvas.querySelectorAll("[data-join-left]")) {
+                if (!parents.has(joinRight)) parents.set(joinRight, []);
+                parents.get(joinRight).push(joinLeft);
+            }
+            for (const node of nodes()) {
+                const id = node.dataset.node;
+                let column = positions.length ? 1 : 0;
+                for (const parent of parents.get(id) ?? [])
+                    column = Math.max(column, (depth.get(parent) ?? -1) + 1);
+                depth.set(id, column);
                 const x = padding + column * (node.offsetWidth + 64), y = columnTop.get(column) ?? padding;
                 columnTop.set(column, y + Math.ceil((node.offsetHeight + 32) / grid) * grid);
                 place(node, x, y);
-                positions.push({ id: node.dataset.node, x, y });
+                positions.push({ id, x, y });
             }
             call("MoveTables", positions);
         },

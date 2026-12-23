@@ -79,6 +79,8 @@ internal static class WorkspaceChecks
                 }));
                 component!.MoveTable(first.Id, 73, 25);
                 Check(first.X == 72 && first.Y == 24, "Canvas position was not retained on the design");
+                component.MoveTables([new(first.Id, 81, -7), new(second.Id, 322, 35), new(first.Id, double.NaN, 0), new(Guid.NewGuid(), 0, 0)]);
+                Check(first.X == 80 && first.Y == 0 && second.X == 320 && second.Y == 32, "Batch layout lost positions or accepted invalid coordinates");
                 component.ConnectFields(second.Id, "CustomerId", first.Id, "Id");
                 Check(second.Joins.Count == 1 && second.Joins[0].LeftTable == first.Id && second.Joins[0].LeftField == "Id",
                     "Dragging backwards created an invalid join order");
@@ -117,6 +119,12 @@ internal static class WorkspaceChecks
                 Check(root.ToHtmlString().Contains("sql-design-drawer") && root.ToHtmlString().Contains("Output alias"), "Output settings did not open on demand");
                 component.OpenPanel("outputs"); component.Render();
                 Check(!root.ToHtmlString().Contains("sql-design-drawer"), "Output settings remained visible after closing");
+                design.Outputs.Add(new() { Table = second.Id, Field = "CustomerId", Alias = "notes" });
+                design.Outputs[1].Alias = "T1_Notes";
+                component.AddOutputs(first, first.Columns);
+                component.AddOutputs(first, first.Columns);
+                Check(design.Outputs.Count == 4 && design.Outputs[1].Alias == "T1_Notes" && design.Outputs[3].Alias == "t1_Notes_2",
+                    "Select all duplicated fields or failed to preserve unique output aliases");
             });
         });
         await test("SQL designer suggests unique compatible key fields and leaves ambiguous matches unjoined", () =>
