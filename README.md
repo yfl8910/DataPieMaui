@@ -169,6 +169,8 @@ SQLite automatically creates the internal `sqlite_sequence` table when an AUTOIN
 
 ### Drop a table
 
+**Show structure** lists columns and indexes and can add, edit, or delete them after showing the SQL. SQLite databases have a **Back up** button, and risky table actions offer to back up first. See the [user guide](USER-GUIDE.md).
+
 Select the table in **Database objects**, then choose **More → Drop table**. Confirm before permanently deleting the table structure and all data. Cancel leaves it intact. SQLite incoming foreign keys block deletion; SQL Server enforces database dependencies. Successful deletion refreshes the table lists and clears stale selections and query previews. Use a Table editor tab to edit records.
 
 ### Table editor
@@ -308,7 +310,7 @@ The test project is a console-based regression runner. Run it with:
 dotnet run --project DataPieMaui.Tests\DataPieMaui.Tests.csproj -c Release
 ```
 
-Checks cover SQL Server script generation from metadata fixtures (types, defaults, primary keys, declaration normalization, dependency ordering, warnings and atomic file replacement), SQLite access, connection management, schema browsing and type formatting, table-editor insertion/defaults, editing, page selection, confirmed deletion and conflict rollback, query previews, import/export and length validation, Excel-based table creation and Id identity defaults, table deletion and foreign-key protection, procedure parameters, definition editing, conversion, cancellation, result snapshots, typed sorting, copy formatting, result-component updates, and desktop clipboard delegation. Workspace checks also exercise confirmation and cancellation, concurrent-operation protection, state retention, and rendering of the actual Razor pages. These checks use a test desktop adapter; they do not automate native window/file-picker interactions or require a live SQL Server instance.
+Checks cover SQL Server script generation from metadata fixtures (types, defaults, primary keys, declaration normalization, dependency ordering, warnings and atomic file replacement), SQLite access, connection management, schema browsing and type formatting, table-editor insertion/defaults, editing, page selection, confirmed deletion and conflict rollback, query previews, import/export and length validation, Excel-based table creation and Id identity defaults, table deletion and foreign-key protection, procedure parameters, definition editing, conversion, cancellation, result snapshots, typed sorting, copy formatting, result-component updates, and desktop clipboard delegation. Workspace checks also exercise confirmation and cancellation, concurrent-operation protection, state retention, and rendering of the actual Razor pages. These checks use a test desktop adapter; they do not automate native window/file-picker interactions or require a live SQL Server instance. Set `DATAPIE_TEST_SQLSERVER` to the connection string of a disposable server, such as a private LocalDB instance, to also check SQL Server structure changes in a temporary database.
 
 To also write static page previews to the ignored `tmp/ui-review/` directory, run:
 

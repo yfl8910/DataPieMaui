@@ -1,6 +1,6 @@
 namespace DataPieMaui.Services;
 
-public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? Sql = null, Shared.DefinitionEditorSession? Editor = null, Shared.ProcedureExecutionSession? Procedure = null, Shared.TableImportOptions? TableImport = null, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null);
+public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? Sql = null, Shared.DefinitionEditorSession? Editor = null, Shared.ProcedureExecutionSession? Procedure = null, Shared.TableImportOptions? TableImport = null, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null, Shared.BackupOption? Backup = null, Shared.StructureForm? Structure = null);
 
 public sealed class WorkspaceDialogs
 {
@@ -9,9 +9,10 @@ public sealed class WorkspaceDialogs
     public WorkspaceDialog? Current { get; private set; }
     public event Action? Changed;
 
-    public Task<bool> ConfirmAsync(string title, string message, string accept, string? chineseTitle = null, string? chineseMessage = null, string? chineseAccept = null, string? sql = null)
-        => ShowAsync(new(title, message, accept, true, Sql: sql, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: chineseAccept));
+    public Task<bool> ConfirmAsync(string title, string message, string accept, string? chineseTitle = null, string? chineseMessage = null, string? chineseAccept = null, string? sql = null, Shared.BackupOption? backup = null)
+        => ShowAsync(new(title, message, accept, true, Sql: sql, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: chineseAccept, Backup: backup));
     public Task<bool> ShowTableImportAsync(Shared.TableImportOptions options) => ShowAsync(new("Import file", "", "Import file", true, TableImport: options, ChineseTitle: "导入文件"));
+    public Task<bool> ShowStructureAsync(Shared.StructureForm form) => ShowAsync(new(form.Title, "", "Review SQL", true, Structure: form, ChineseTitle: form.ChineseTitle));
     public Task<bool> AlertAsync(string title, string message, string? chineseTitle = null, string? chineseMessage = null)
         => ShowAsync(new(title, message, "OK", false, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: "确定"));
     public Task<bool> ShowProcedureAsync(Shared.ProcedureExecutionSession session) => ShowAsync(new("Run with parameters", "", "Close", false, Procedure: session, ChineseTitle: "带参数运行"));

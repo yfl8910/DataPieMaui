@@ -23,6 +23,7 @@ public sealed class WorkspaceContext
     public QueryPreviewService Preview { get; }
     public DefinitionService Definitions { get; }
     public TableActionService TableActions { get; }
+    public TableStructureService Structure { get; }
     public ProcedureActionService ProcedureActions { get; }
     public string Section { get; internal set; } = "Connections";
     public string QuerySummary { get; internal set; } = "Run a preview to open the query results.";
@@ -42,6 +43,7 @@ public sealed class WorkspaceContext
         Preview = new QueryPreviewService(this);
         Definitions = new DefinitionService(this);
         TableActions = new TableActionService(this);
+        Structure = new TableStructureService(this);
         ProcedureActions = new ProcedureActionService(this);
         State.Changed += Notify;
         Dialogs.Changed += Notify;

@@ -101,10 +101,12 @@ public sealed class TableActionService(WorkspaceContext context)
     {
         table = Resolve(table);
         string label = TableSelection.Label(table, Type);
+        var backup = context.Structure.OfferBackup();
         if (!await context.Dialogs.ConfirmAsync("Clear table",
             $"Delete all data in {label} from {context.State.Connection}? The table structure will be kept. This action cannot be undone.", "Clear",
-            "清空表", $"将清空 {context.State.Connection} 中 {label} 的全部数据，并保留表结构。此操作无法撤销。", "清空")) return;
+            "清空表", $"将清空 {context.State.Connection} 中 {label} 的全部数据，并保留表结构。此操作无法撤销。", "清空", backup: backup)) return;
         watch.Start();
+        string? saved = await context.Structure.BackupAsync(backup);
         await Task.Run(() =>
         {
             using var access = context.Database.OpenAccess();
@@ -112,6 +114,7 @@ public sealed class TableActionService(WorkspaceContext context)
         });
         ForgetBatches(TableSelection.Key(table, Type));
         context.ClearResults();
+        context.State.SetStatus($"Table {label} cleared.{(saved == null ? "" : " Backup: " + saved)}", $"已清空表 {label}。{(saved == null ? "" : "备份：" + saved)}");
         context.QuerySummary = "Run a new preview after clearing the table.";
     });
 
@@ -119,10 +122,12 @@ public sealed class TableActionService(WorkspaceContext context)
     {
         table = Resolve(table);
         string key = TableSelection.Key(table, Type), label = TableSelection.Label(table, Type);
+        var backup = context.Structure.OfferBackup();
         if (!await context.Dialogs.ConfirmAsync("Drop table",
             $"Permanently delete table {label} and ALL its data from {context.State.Connection}? This cannot be undone.", "Drop table",
-            "删除表", $"将永久删除 {context.State.Connection} 中的表 {label} 及其全部数据。此操作无法撤销。", "删除表")) return;
+            "删除表", $"将永久删除 {context.State.Connection} 中的表 {label} 及其全部数据。此操作无法撤销。", "删除表", backup: backup)) return;
         watch.Start();
+        string? saved = await context.Structure.BackupAsync(backup);
         await context.Database.DropTableAsync(key);
         ForgetBatches(key);
         watch.Stop();
@@ -135,7 +140,7 @@ public sealed class TableActionService(WorkspaceContext context)
         context.Tables = context.Database.Schema.Tables.Select(t => t.Name).ToArray();
         if (!context.Database.Schema.Tables.Any(t => t.Name == table.Name))
             context.Exports.RemoveAll(x => x.Kind == "Table" && x.Name == table.Name);
-        context.State.SetStatus($"Table {label} deleted in {watch.Elapsed.TotalSeconds:F1} s.", $"已删除表 {label}，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
+        context.State.SetStatus($"Table {label} deleted in {watch.Elapsed.TotalSeconds:F1} s.{(saved == null ? "" : " Backup: " + saved)}", $"已删除表 {label}，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{(saved == null ? "" : "备份：" + saved)}");
         context.Notify();
         try { await context.RefreshSchemaAsync(); }
         catch (Exception ex)

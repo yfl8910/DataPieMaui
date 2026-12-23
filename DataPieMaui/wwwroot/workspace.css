@@ -151,7 +151,7 @@ dt { color: var(--muted); } dd { margin: 0; }
 .table-design-notes summary { cursor: pointer; }
 .schema-columns { overflow: auto; max-height: 60vh; margin: 12px 0; }
 .schema-columns table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.schema-columns th, .schema-columns td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.schema-columns th, .schema-columns td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: break-word; }
 .schema-columns th { position: sticky; top: 0; background: var(--head); }
 
 .workspace-tab-strip { display: flex; gap: 6px; align-items: center; flex: none; overflow-x: auto; padding: 6px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -179,7 +179,9 @@ dt { color: var(--muted); } dd { margin: 0; }
 .sidebar-hidden .object-browser-sidebar { border:0; padding:0; background:transparent; }
 .sidebar-hidden .object-browser-sidebar-heading { margin:0; }
 #object-browser-list-panel[hidden] { display:none; }
-.object-browser-source { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:10px; }
+.object-browser-source-row { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.object-browser-source-row button { flex:none; min-height:26px; padding:2px 9px; font-size:12px; }
+.object-browser-source { flex:1; min-width:0; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .object-browser-sidebar input[type=search] { padding:7px 9px; font-size:12px; }
 .object-browser-list { max-height:64vh; overflow:auto; display:block; margin-top:10px; }
 .object-browser-list summary { cursor:pointer; padding:8px 3px; font-size:13px; font-weight:600; color:var(--text-soft); }
@@ -193,6 +195,16 @@ dt { color: var(--muted); } dd { margin: 0; }
 .object-browser-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-bottom:10px; }
 .object-browser-heading .object-browser-actions { flex:none; margin:0; }
 .object-browser-actions button { min-height:30px; padding:5px 10px; font-size:12px; }
+.table-structure .object-browser-actions { margin: 4px 0 0; }
+.table-structure .object-browser-actions .active { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.structure-add { margin-left: auto; }
+.table-structure .schema-columns { margin: 8px 0 12px; }
+.structure-row-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.structure-row-actions button { min-height: 24px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.structure-form { display: grid; gap: 14px; }
+.structure-form p { margin: 0; }
+.structure-index-columns { display: grid; gap: 8px; justify-items: start; }
+.structure-index-columns > div { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 8px; width: 100%; }
 .object-browser-more { position:relative; }
 .object-browser-more summary { display:flex; align-items:center; cursor:pointer; padding:5px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; min-height:30px; }
 .object-browser-more > div { position:absolute; right:0; top:calc(100% + 5px); z-index:12; width:170px; padding:6px; background:white; border:1px solid var(--border); border-radius:9px; box-shadow:0 8px 24px #2330431a; }
@@ -277,7 +289,9 @@ dt { color: var(--muted); } dd { margin: 0; }
     #object-browser-list-panel { flex: 1; }
     .object-browser-list { flex: 1; min-height: 0; max-height: none; }
     .object-browser-detail > * { flex: none; }
-    .object-browser-detail > .schema-columns { flex: 0 1 auto; min-height: 120px; max-height: 45%; }
+    .object-browser-detail > .table-structure { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 150px; max-height: 50%; }
+    .table-structure > .object-browser-actions { flex: none; }
+    .table-structure > .schema-columns { flex: 0 1 auto; min-height: 0; max-height: none; }
     .object-browser-detail > .object-browser-preview { flex: 1 1 0; min-height: 120px; }
     .object-browser-preview .table-scroll { min-height: 0; max-height: none; }
 }

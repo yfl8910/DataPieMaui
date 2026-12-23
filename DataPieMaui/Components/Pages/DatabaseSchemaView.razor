@@ -15,7 +15,10 @@
                     @onclick="() => sidebarHidden = !sidebarHidden"><Icon Name="Panel" /></button>
         </div>
         <div id="object-browser-list-panel" hidden="@sidebarHidden">
-            <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
+            <div class="object-browser-source-row">
+                <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
+                @if (Type == "SQLITE") { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button> }
+            </div>
             <input type="search" @bind="search" @bind:event="oninput" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search objects by name or schema", "按名称或架构搜索对象")" />
             <nav class="object-browser-list" aria-label="@L("Database objects", "数据库对象")">
                 @foreach (var category in new[] { (Kind: "Table", Label: L("Tables", "表")), (Kind: "View", Label: L("Views", "视图")), (Kind: "Procedure", Label: L("Stored procedures", "存储过程")) })
@@ -64,13 +67,36 @@
             </div>
             @if (showStructure)
             {
-                <div id="table-structure" class="schema-columns">
-                    <TableDataGrid TRow="Column" Rows="columns" ColumnCount="7"
-                                   CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
-                        <ColumnHeader Context="column">@L(StructureHeaders[column].English, StructureHeaders[column].Chinese)</ColumnHeader>
-                    </TableDataGrid>
+                <div id="table-structure" class="table-structure">
+                    <div class="object-browser-actions">
+                        <button class="@(!showIndexes ? "active" : "")" aria-pressed="@Aria(!showIndexes)" @onclick="() => showIndexes = false">@L("Columns", "字段") <span>@columns.Count</span></button>
+                        <button class="@(showIndexes ? "active" : "")" aria-pressed="@Aria(showIndexes)" @onclick="() => showIndexes = true">@L("Indexes", "索引") <span>@indexes.Count</span></button>
+                        @if (showIndexes) { <button class="structure-add" @onclick="AddIndexAsync" disabled="@State.Busy">+ @L("New index", "新建索引")</button> }
+                        else { <button class="structure-add" @onclick="() => EditColumnAsync(null)" disabled="@State.Busy">+ @L("Add column", "新增字段")</button> }
+                    </div>
+                    <div class="schema-columns">
+                        @if (showIndexes)
+                        {
+                            <TableDataGrid TRow="TableIndex" Rows="indexes" ColumnCount="4" CellText="IndexCell" CellIsNull="@((TableIndex row, int column) => false)" EmptyText="@L("No indexes.", "没有索引。")">
+                                <ColumnHeader Context="column">@L(IndexHeaders[column].English, IndexHeaders[column].Chinese)</ColumnHeader>
+                                <TrailingCell Context="index">
+                                    @if (index.Constraint.Length == 0) { <span class="structure-row-actions"><button class="danger" data-drop-index="@index.Name" @onclick="() => DropIndexAsync(index)" disabled="@State.Busy">@L("Delete", "删除")</button></span> }
+                                </TrailingCell>
+                            </TableDataGrid>
+                        }
+                        else
+                        {
+                            <TableDataGrid TRow="Column" Rows="columns" ColumnCount="5"
+                                           CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
+                                <ColumnHeader Context="column">@L(StructureHeaders[column].English, StructureHeaders[column].Chinese)</ColumnHeader>
+                                <TrailingCell Context="column">
+                                    <span class="structure-row-actions"><button data-edit-column="@column.Name" @onclick="() => EditColumnAsync(column)" disabled="@State.Busy">@L("Edit", "修改")</button>
+                                    @if (!column.IsPrimaryKey) { <button class="danger" data-drop-column="@column.Name" @onclick="() => DropColumnAsync(column)" disabled="@State.Busy">@L("Delete", "删除")</button> }</span>
+                                </TrailingCell>
+                            </TableDataGrid>
+                        }
+                    </div>
                 </div>
-                <p class="muted object-browser-note">@L("Indexes, unique/check constraints and foreign key details are not loaded in this view.", "此处显示字段信息。")</p>
             }
         }
         else
@@ -135,17 +161,30 @@
         if (selected is { } item) await SelectAsync(item);
     }
     private IReadOnlyList<Column> columns = [];
+    private IReadOnlyList<TableIndex> indexes = [];
+    private bool showIndexes;
     private bool showStructure;
     private static readonly (string English, string Chinese)[] StructureHeaders =
-        [("Column", "字段"), ("Type", "类型"), ("Primary key", "主键"), ("Auto-generated ID", "自动生成 ID"),
-         ("Nullable", "允许空值"), ("Computed", "计算列"), ("Default", "默认值")];
+        [("Column", "字段"), ("Type", "类型"), ("Nullable", "允许空值"), ("Default", "默认值"), ("Notes", "说明")];
     private string StructureCell(Column column, int index) => index switch
     {
-        0 => column.Name, 1 => column.DisplayType(Type), 2 => YesNo(column.IsPrimaryKey),
-        3 => YesNo(column.IsIdentity), 4 => YesNo(column.IsNullable),
-        5 => column.IsComputed.HasValue ? YesNo(column.IsComputed.Value) : L("Not loaded", "未加载"),
-        6 => column.DefaultLoaded ? string.IsNullOrEmpty(column.Default) ? "None" : column.Default : L("Not loaded", "未加载"),
-        _ => ""
+        0 => column.Name, 1 => column.DisplayType(Type), 2 => YesNo(column.IsNullable),
+        3 => column.DefaultLoaded ? column.Default ?? "" : L("Not loaded", "未加载"),
+        _ => string.Join(" · ", new[]
+        {
+            column.IsPrimaryKey ? L("Primary key", "主键") : "", column.IsIdentity ? L("Auto-generated ID", "自动生成 ID") : "",
+            column.IsComputed == true ? L("Computed", "计算列") : ""
+        }.Where(text => text.Length > 0))
+    };
+    private static readonly (string English, string Chinese)[] IndexHeaders = [("Index", "索引"), ("Columns", "字段"), ("Unique", "唯一"), ("Notes", "说明")];
+    private string IndexCell(TableIndex index, int column) => column switch
+    {
+        0 => index.Name, 1 => string.Join(", ", index.Columns.Select(c => c.Name + (c.Descending ? " ↓" : ""))), 2 => YesNo(index.Unique),
+        _ => string.Join(" · ", new[]
+        {
+            index.Constraint switch { "" => "", "PRIMARY KEY" => L("Primary key", "主键"), _ => L("Unique constraint", "唯一约束") },
+            index.Details.Replace("WHERE", L("filtered", "带筛选条件"))
+        }.Where(text => text.Length > 0))
     };
     private IReadOnlyList<DefinitionObject> Definitions => Database.Schema?.DefinitionObjects ?? [];
     private DbSchema? indexedSchema;
@@ -316,22 +355,48 @@
     {
         watch.Start();
         if (showStructure) { showStructure = false; return; }
+        await LoadStructureAsync();
+    });
+    private async Task LoadStructureAsync()
+    {
         if (selected is not { Kind: "Table" } item) return;
         var table = SelectedTable();
         int version = selectionVersion;
-        IReadOnlyList<Column> loaded = columns;
-        if (Type == "SQLITE")
-        {
-            if (columns.Count == 0)
-                loaded = await Task.Run(() => { using var access = (SQLiteDbAccess)Database.OpenAccess(); return access.ReadSchemaColumns(item.Name); });
-        }
+        var structure = Context.Structure.Open(table);
+        IReadOnlyList<Column> loaded;
+        if (Type == "SQLITE") loaded = await Task.Run(() => { using var access = (SQLiteDbAccess)Database.OpenAccess(); return access.ReadSchemaColumns(item.Name); });
         else
         {
             await Database.EnsureColumnsAsync(table);
             loaded = table.Columns;
         }
-        if (version == selectionVersion && selected == item) { columns = loaded; showStructure = true; }
-    });
+        var found = await Task.Run(structure.ReadIndexes);
+        if (version == selectionVersion && selected == item) { columns = loaded; indexes = found; showStructure = true; }
+    }
+    public Task EditColumnAsync(Column? column) => ChangeStructureAsync(table =>
+        Context.Structure.EditAsync(table, StructureForm.ForColumn(TableSelection.Label(table, Type), Type, column)));
+    public Task AddIndexAsync() => ChangeStructureAsync(table =>
+        Context.Structure.EditAsync(table, new StructureForm { Table = TableSelection.Label(table, Type), DatabaseType = Type, IsIndex = true, Columns = columns }));
+    public Task DropColumnAsync(Column column) => ChangeStructureAsync(table =>
+        Context.Structure.DropAsync(table, $"Delete column {column.Name}", $"删除字段 {column.Name}", structure => structure.DropColumn(column.Name)));
+    public Task DropIndexAsync(TableIndex index) => ChangeStructureAsync(table =>
+        Context.Structure.DropAsync(table, $"Delete index {index.Name}", $"删除索引 {index.Name}", structure => structure.DropIndex(index)));
+    private async Task ChangeStructureAsync(Func<TableStruct, Task<bool>> change)
+    {
+        if (State.Busy || disposed || selected is not { Kind: "Table" } item) return;
+        var table = SelectedTable();
+        var connection = Database.Connection!;
+        Context.Structure.IsEditing = target => Workspace.Tabs.Items.Any(tab => tab.Editor?.MatchesSource(connection.ConnectionString, connection.DatabaseType, target.TableSchemaName, target.Name) == true);
+        if (!await change(table) || disposed || !ReferenceEquals(connection, Database.Connection)) return;
+        // The refresh cleared the selection. Return to the same table and list.
+        boundSchema = Database.Schema;
+        Context.ObjectBrowser.Bind(boundSchema);
+        selected = item;
+        await ReloadPreviewAsync();
+        if (disposed || selected != item) return;
+        try { await LoadStructureAsync(); }
+        catch (Exception ex) { await Dialogs.AlertAsync("Read table structure failed", ex.Message, "读取表结构失败"); }
+    }
     public Task ShowDefinitionAsync() => RunAsync("Read definition", async watch =>
     {
         if (selected is not { Kind: "View" or "Procedure" } item || !Definitions.Contains(item)) return;

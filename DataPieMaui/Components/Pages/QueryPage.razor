@@ -344,9 +344,12 @@
     public Task ExecuteSqlAsync() => RunAsync("Run SQL", async watch =>
     {
         var sql = Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
+        var backup = Context.Structure.OfferBackup(enabled: false);
         if (!await Dialogs.ConfirmAsync("Run SQL", "Run the SQL in the editor against the current database?", "Run",
-            "执行 SQL", "在当前数据库执行编辑器中的 SQL 吗？", "执行")) return;
+            "执行 SQL", "在当前数据库执行编辑器中的 SQL 吗？", "执行", backup: backup)) return;
         watch.Start();
+        string? saved = await Context.Structure.BackupAsync(backup);
+        watch.Restart();
         int count;
         try { count = await Task.Run(() =>
         {
@@ -363,8 +366,8 @@
         Workbench.Error = null; Workbench.Tab = "messages";
         Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
         Workbench.Message = L($"Affected rows: {count:N0}", $"受影响行数：{count:N0}");
-        State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {count:N0} rows affected",
-            $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。");
+        State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {count:N0} rows affected{(saved == null ? "" : ". Backup: " + saved)}",
+            $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{(saved == null ? "" : "备份：" + saved)}");
     });
     public Task ExportQueryAsync(bool csv, bool wholeTable) => wholeTable && !csv ? Context.TableActions.ExportExcelAsync(SelectedQueryTable()) : RunAsync("Export data", async watch =>
     {

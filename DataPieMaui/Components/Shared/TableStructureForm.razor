@@ -1,0 +1,51 @@
+@inherits LocalizedComponent
+@using DataPieMaui.Services.Shared
+<form @onsubmit="() => OnComplete.InvokeAsync(true)" class="structure-form">
+    <p class="muted">@Form.Table</p>
+    @if (Form.IsIndex)
+    {
+        <label>@L("Index name", "索引名称")<input aria-label="Index name" @bind="Form.Name" @bind:event="oninput" placeholder="@Form.SuggestedName" maxlength="128" /></label>
+        <div class="structure-index-columns">
+            <span>@L("Columns, in order", "字段（按顺序）")</span>
+            @foreach (var item in Form.IndexColumns)
+            {
+                <div @key="item">
+                    <select data-index-column @bind="item.Name" aria-label="@L("Column", "字段")">
+                        <option value="">@L("Select a column", "选择字段")</option>
+                        @foreach (var column in Form.Columns) { <option value="@column.Name">@column.Name</option> }
+                    </select>
+                    <select @bind="Order[item]" aria-label="@L("Order", "排序")"><option value="ASC">@L("Ascending", "升序")</option><option value="DESC">@L("Descending", "降序")</option></select>
+                    <button type="button" @onclick="() => Form.IndexColumns.Remove(item)" disabled="@(Form.IndexColumns.Count == 1)" title="@L("Remove", "移除")" aria-label="@L("Remove", "移除")">×</button>
+                </div>
+            }
+            <button type="button" @onclick="() => Form.IndexColumns.Add(new())">+ @L("Add column", "添加字段")</button>
+        </div>
+        <label class="option-check"><input type="checkbox" @bind="Form.Unique" /> @L("Unique: do not allow duplicate values", "唯一：不允许重复值")</label>
+    }
+    else
+    {
+        <label>@L("Column name", "字段名")<input aria-label="Column name" @bind="Form.Name" @bind:event="oninput" maxlength="128" /></label>
+        @if (Form.RenameOnly) { <p class="muted">@L("Primary key, auto-generated ID and computed columns can only be renamed.", "主键、自动生成 ID 和计算列只能改名。")</p> }
+        else
+        {
+            <label>@L("Type", "类型")<input aria-label="Column type" list="structure-types" @bind="Form.Type" @bind:event="oninput" /></label>
+            <datalist id="structure-types">@foreach (string type in Types) { <option value="@type"></option> }</datalist>
+            <label>@L("Default value (optional SQL expression)", "默认值（可选，SQL 表达式）")<input aria-label="Column default" @bind="Form.Default" @bind:event="oninput" placeholder="@L("For example 0 or 'New'", "例如 0 或 '新建'")" /></label>
+            <label class="option-check"><input type="checkbox" @bind="Form.Nullable" /> @L("Allow empty values (NULL)", "允许空值（NULL）")</label>
+        }
+    }
+    @if (Form.Error != null) { <p class="callout danger" role="alert">@L(Form.Error, Form.ChineseError ?? Form.Error)</p> }
+    <div class="actions dialog-actions">
+        <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+        <button type="submit" class="primary" data-accept>@L("Review SQL", "查看 SQL")</button>
+    </div>
+</form>
+@code {
+    [Parameter, EditorRequired] public StructureForm Form { get; set; } = default!;
+    [Parameter] public EventCallback<bool> OnComplete { get; set; }
+    private string[] Types => Form.DatabaseType == "SQLSERVER"
+        ? ["int", "bigint", "decimal(18,2)", "float", "bit", "nvarchar(50)", "nvarchar(200)", "nvarchar(max)", "varchar(50)", "date", "datetime2(0)", "uniqueidentifier"]
+        : ["INTEGER", "REAL", "NUMERIC", "TEXT", "DATE", "DATETIME", "BLOB"];
+    private sealed class OrderMap { public string this[IndexColumnInput item] { get => item.Descending ? "DESC" : "ASC"; set => item.Descending = value == "DESC"; } }
+    private readonly OrderMap Order = new();
+}

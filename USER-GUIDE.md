@@ -25,9 +25,28 @@ Connection loads an object list first; a table's fields are loaded when needed. 
 
 Open **Database objects**, enter an object name in the search box, and choose from the table, view, and procedure categories. Select an object to see its actions. **↻ Refresh objects** reloads the object list.
 
-- Table: click **Show structure** for columns, types, keys, defaults, and related details. The action area also offers import, export, and **Query&Edit**; **More** contains clear data and drop table.
+- Table: click **Show structure** to view and change columns and indexes (see below). The action area also offers import, export, and **Query&Edit**; **More** contains clear data and drop table.
 - View: query data or view its definition.
 - Procedure: run it or view its definition. The schema page's definition viewer is read-only; use the definition viewer in **Batch export** or **Stored procedures** to edit supported views or procedures.
+
+### Back up a SQLite database
+
+Click **Back up** beside the data source name to create a timestamped copy in the same folder as the database, for example `shop.backup-20260102-030405.db`. The copy is checked before it is kept. When you clear or drop a table, or change or delete a column, **Back up the database first** is selected by default. It is also offered, but not selected, when you execute SQL. If the backup fails, the action does not continue.
+
+To restore, open the backup from **Database connection**. A backup of an encrypted database uses the same password. Old backups are not removed automatically. Stored procedure scripts are separate files and are not included. For SQL Server, use the server's own backup features.
+
+### Change columns and indexes
+
+Click **Show structure**, then switch between **Columns** and **Indexes**:
+
+- **Add column**: enter a name, type, and default. A column that does not allow empty values needs a default to fill existing rows.
+- **Edit**: change the name, type, default, or whether empty values are allowed. Primary key, auto-generated ID, and computed columns can only be renamed.
+- **New index**: select columns in order and optionally make the index unique. Leave the name blank to generate one.
+- **Delete**: remove a column or index. Indexes that belong to a primary key or unique constraint cannot be removed separately.
+
+The complete SQL is shown before it runs. If the database rejects a change, everything is rolled back and your input is kept. Enclose text defaults in single quotes, for example `'New'`. Close the table's editing tab before changing its structure.
+
+In SQLite, changing a type, default, or empty-value rule rebuilds the table, which can take a while for large tables. A change to a numeric type is refused if it would alter codes with leading zeros, numbers longer than 15 digits, or non-numeric text. SQL Server converts data by its own rules, for example rounding when decimal places are reduced, and there is no automatic backup. After a rename, update SQL Server views, procedures, and external programs yourself.
 
 **Clear data** preserves the table structure; **Drop table** deletes the structure and data. Check the destination database and object in the confirmation dialog.
 

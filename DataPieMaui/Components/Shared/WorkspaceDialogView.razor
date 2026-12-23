@@ -21,9 +21,17 @@
         {
             <TableImportView Options="tableImport" OnComplete="Dialogs.Complete" />
         }
+        else if (dialog.Structure is { } structure)
+        {
+            <TableStructureForm Form="structure" OnComplete="Dialogs.Complete" />
+        }
         else
         {
             @if (!string.IsNullOrEmpty(dialog.Sql)) { <SqlDefinitionView Sql="@dialog.Sql" /> }
+            @if (dialog.Backup is { } backup)
+            {
+                <label class="option-check"><input type="checkbox" data-backup @bind="backup.Enabled" /> @L($"Back up the database first ({backup.Size})", $"先备份数据库（{backup.Size}）")</label>
+            }
             <div class="actions dialog-actions">
                 @if (dialog.CanCancel) { <button data-dismiss @onclick="() => Dialogs.Complete(false)">@L("Cancel", "取消")</button> }
                 <button class="primary" data-accept @onclick="() => Dialogs.Complete(true)">@L(dialog.Accept, dialog.ChineseAccept ?? dialog.Accept)</button>

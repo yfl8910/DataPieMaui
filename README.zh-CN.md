@@ -17,7 +17,8 @@
 - 查询结果支持动态列、类型排序、分页和完整结果搜索。
 - 将查询或整张表导出为 Excel、CSV，批量导出多个表或视图。
 - 单文件导入 Excel、CSV、SQLite；从文件夹批量导入 CSV 和 XLSX，支持 SQL Server 字段长度校验。
-- 在数据库对象页浏览表、视图和存储过程，查看表结构和数据预览。
+- 在数据库对象页浏览表、视图和存储过程，查看数据预览，新增、修改、删除字段和索引。
+- 一键备份 SQLite 数据库，危险操作前可自动备份。
 - 从 Excel 工作表生成建表 SQL，审核后创建表；在“数据库对象”页删除表。
 - 批量运行无参数存储过程，或填写参数后单独执行 SQL Server 存储过程。
 - 按需查看视图和存储过程定义，支持的对象可编辑、查看差异并确认保存。
@@ -216,6 +217,8 @@ dotnet publish DataPieMaui/DataPieMaui.csproj -c Release -p:PublishProfile=Folde
 ```powershell
 dotnet run --project DataPieMaui.Tests/DataPieMaui.Tests.csproj -c Release
 ```
+
+设置环境变量 `DATAPIE_TEST_SQLSERVER`（可丢弃的 SQL Server 或独立 LocalDB 实例的连接字符串）后，会额外在临时数据库中检查 SQL Server 结构修改；未设置时跳过。
 
 控制台检查覆盖查询快照、排序和复制、连接、空白数据库创建和文件保护、导入导出及长度校验、建表和 Id 自增、删除表及外键保护、过程参数、定义编辑、转换取消、操作确认、页面输入保留及 Razor 渲染。
 

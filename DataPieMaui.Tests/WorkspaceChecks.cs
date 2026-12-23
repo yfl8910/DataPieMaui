@@ -1021,7 +1021,7 @@ internal static class WorkspaceChecks
                 int loadedDefinitions = workspace.Context.Database.Schema!.ViewDefinitions.Count;
                 await browser!.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items")); browser.Render();
                 var html = component.ToHtmlString();
-                Check(html.Contains("Show structure") && !html.Contains("Primary key") && !html.Contains("table-structure\" class="), "Table structure was displayed before request");
+                Check(html.Contains("Show structure") && !html.Contains("Nullable") && !html.Contains("table-structure\" class="), "Table structure was displayed before request");
                 Check(html.Contains("object-browser-sidebar") && html.Contains("object-browser-preview") && html.Contains("Hide objects"),
                     "Object browser did not render a collapsible list and inline data preview");
                 workspace.Context.ObjectBrowser.Search = "Items";
@@ -1035,7 +1035,7 @@ internal static class WorkspaceChecks
                 workspace.Context.ObjectBrowser.Search = ""; workspace.Context.ObjectBrowser.SidebarHidden = false;
                 await browser.ToggleStructureAsync(); browser.Render();
                 html = component.ToHtmlString();
-                Check(html.Contains("Primary key") && html.Contains("Computed") && html.Contains("not loaded in this view"), "Column metadata or unloaded detail notice missing");
+                Check(html.Contains("Nullable") && html.Contains("Default") && html.Contains("Indexes") && html.Contains("Add column"), "Column metadata or structure actions missing");
                 await browser.ToggleStructureAsync(); browser.Render();
                 Check(workspace.Context.State.Status == "Read table structure completed.", "Hiding the structure was reported as canceled");
                 Check(!component.ToHtmlString().Contains("Primary key"), "Hide structure retained grid");
