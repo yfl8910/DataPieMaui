@@ -1,3 +1,4 @@
+using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
 using System;
 using System.Collections.Generic;
@@ -54,12 +55,12 @@ namespace DataPieCore
                 {
                     try
                     {
-                        using var command = SQLiteConnections.Command($"SELECT * FROM {Quote(view.ViewName)} LIMIT 0", connection);
+                        using var command = SQLiteConnections.Command($"SELECT * FROM {SQLiteName(view.ViewName)} LIMIT 0", connection);
                         using var reader = command.ExecuteReader();
                     }
                     catch (DbException ex)
                     {
-                        using var drop = SQLiteConnections.Command($"DROP VIEW {Quote(view.ViewName)}", connection);
+                        using var drop = SQLiteConnections.Command($"DROP VIEW {SQLiteName(view.ViewName)}", connection);
                         drop.ExecuteNonQuery();
                         created.Remove(view);
                         errors.Add($"{view.SchemaName}.{view.ViewName}: {ex.Message}");
@@ -102,7 +103,7 @@ namespace DataPieCore
             var body = tokens.Skip(position).ToList();
             string query = ConvertQuery(body, objects);
             string columnList = columns.Count == 0 ? "" : " (" + string.Join(" ", columns) + ")";
-            return $"CREATE VIEW {Quote(view.ViewName)}{columnList} AS {query}";
+            return $"CREATE VIEW {SQLiteName(view.ViewName)}{columnList} AS {query}";
         }
 
         internal static List<string> Tokenize(string sql)
@@ -143,7 +144,7 @@ namespace DataPieCore
                 string name = Unquote(body[i + 1]) + "." + Unquote(body[i + 3]);
                 if (!objects.Contains(name) || (i + 4 < body.Count && body[i + 4] == "."))
                     throw new NotSupportedException($"Unmapped or cross-database reference: {name}");
-                body[i + 1] = Quote(Unquote(body[i + 3]));
+                body[i + 1] = SQLiteName(Unquote(body[i + 3]));
                 body.RemoveRange(i + 2, 2);
             }
             return string.Join(" ", body);
@@ -408,7 +409,6 @@ namespace DataPieCore
             body.AddRange(Tokenize(prefix + " " + projection + " FROM " + pivot.Groups["table"].Value + " " + suffix));
         }
 
-        private static string Quote(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
         private static string Unquote(string name)
             => name.StartsWith("[") ? name.Substring(1, name.Length - 2).Replace("]]", "]")
                 : name.StartsWith("\"") ? name.Substring(1, name.Length - 2).Replace("\"\"", "\"") : name;

@@ -1,3 +1,4 @@
+using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
 using System;
 using System.Collections.Generic;
@@ -49,15 +50,7 @@ namespace DBUtil
         }
 
     
-        /// <summary>
-        /// 获取阅读器
-        /// </summary>
-        /// <param name="strSql">sql语句</param>
-        /// <returns>返回阅读器</returns>
-        public IDataReader GetDataReader(string strSql)
-        {
-            return OwnedDataReader.Open(this, strSql, null, 30);
-        }
+        public IDataReader GetDataReader(string strSql) => OwnedDataReader.Open(this, strSql, 30);
         public DataTable GetDataTable(string strSql)
         {
             using var command = SQLiteConnections.Command(strSql, (DbConnection)conn);
@@ -81,10 +74,9 @@ namespace DBUtil
 
         public int TruncateTable(string tableName)
         {
-            return ExecuteSql("DELETE FROM " + QuoteIdentifier(tableName));
+            return ExecuteSql("DELETE FROM " + SQLiteName(tableName));
         }
 
-        private static string QuoteIdentifier(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
 
         public bool BulkInsert(string tableName, IDataReader reader)
         {
@@ -102,7 +94,7 @@ namespace DBUtil
             using (var schema = connection.CreateCommand())
             {
                 schema.Transaction = transaction;
-                schema.CommandText = "PRAGMA table_info(" + QuoteIdentifier(tableName) + ")";
+                schema.CommandText = "PRAGMA table_info(" + SQLiteName(tableName) + ")";
                 using var columns = schema.ExecuteReader();
                 while (columns.Read())
                 {
@@ -117,7 +109,7 @@ namespace DBUtil
             {
                 using var indexes = connection.CreateCommand();
                 indexes.Transaction = transaction;
-                indexes.CommandText = "PRAGMA index_list(" + QuoteIdentifier(tableName) + ")";
+                indexes.CommandText = "PRAGMA index_list(" + SQLiteName(tableName) + ")";
                 using var indexReader = indexes.ExecuteReader();
                 while (indexReader.Read()) if (Convert.ToString(indexReader[3]) == "pk") hasPrimaryIndex = true;
             }
@@ -136,9 +128,9 @@ namespace DBUtil
             var ordinals = matched.Where(i => !string.Equals(names[i], identity, StringComparison.OrdinalIgnoreCase)).ToArray();
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = ordinals.Length == 0 ? "INSERT INTO " + QuoteIdentifier(tableName) + " DEFAULT VALUES"
-                : "INSERT INTO " + QuoteIdentifier(tableName) + " (" +
-                string.Join(",", ordinals.Select(i => QuoteIdentifier(destinationColumns[names[i]].Name))) + ") VALUES (" +
+            command.CommandText = ordinals.Length == 0 ? "INSERT INTO " + SQLiteName(tableName) + " DEFAULT VALUES"
+                : "INSERT INTO " + SQLiteName(tableName) + " (" +
+                string.Join(",", ordinals.Select(i => SQLiteName(destinationColumns[names[i]].Name))) + ") VALUES (" +
                 string.Join(",", Enumerable.Range(0, ordinals.Length).Select(i => "@p" + i)) + ")";
             var parameters = new DbParameter[ordinals.Length];
             for (int i = 0; i < parameters.Length; i++)

@@ -29,6 +29,16 @@ long Count(string path, string table)
 }
 try
 {
+    await Test("SQLite metadata and SQL Server output use their own identifier delimiters", () =>
+    {
+        string path = Path.Combine(root, "quoted-names.db");
+        SQLiteConnection.CreateFile(path);
+        Sql(path, "CREATE TABLE \"a]b\"\"c\" (\"f]x\"\"y\" TEXT);");
+        var export = SQLiteSqlServerExporter.Generate(Connection(path));
+        Check(export.Tables == 1 && export.Sql.Contains("CREATE TABLE [dbo].[a]]b\"c]") &&
+            export.Sql.Contains("[f]]x\"y] NVARCHAR(255)"), "Incorrect table or column escaping");
+        return Task.CompletedTask;
+    });
     await SqlCipherChecks.Run(root, Test);
     await Test("Import targets distinguish SQL Server schemas and quote qualified names", () =>
     {

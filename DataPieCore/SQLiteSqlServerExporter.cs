@@ -1,3 +1,4 @@
+using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
 using System;
 using System.Collections.Generic;
@@ -13,8 +14,6 @@ public sealed record SqlServerScriptExport(string Sql, int Tables, int Procedure
 public static class SQLiteSqlServerExporter
 {
     private const int TextSampleRows = 1000;
-    private static string Q(string name) => "[" + name.Replace("]", "]]") + "]";
-    private static string SQLiteName(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
     private static bool IsText(string type) => !type.Contains("INT") &&
         (type.Contains("CHAR") || type.Contains("TEXT") || type.Contains("CLOB"));
     private static Dictionary<string, string> InferTextTypes(DbConnection db, string table, List<object[]> columns)
@@ -55,7 +54,7 @@ public static class SQLiteSqlServerExporter
         foreach(var table in tables)
         {
             string name=Convert.ToString(table[0]); string definition=Convert.ToString(table[1]);
-            var columns=Rows(db,"PRAGMA table_xinfo("+Q(name)+")");
+            var columns=Rows(db,"PRAGMA table_xinfo("+SQLiteName(name)+")");
             if(columns.Count==0 || columns.Any(c=>Convert.ToInt32(c[6])!=0) || definition.TrimStart().StartsWith("CREATE VIRTUAL",StringComparison.OrdinalIgnoreCase))
             { warnings.Add(name+": generated/hidden columns or virtual table require manual conversion; table skipped."); continue; }
             var textTypes = InferTextTypes(db, name, columns);
@@ -71,20 +70,20 @@ public static class SQLiteSqlServerExporter
                 if(target=="DECIMAL(38,10)") warnings.Add(name+"."+columnName+": numeric precision mapped to DECIMAL(38,10); review before execution.");
                 bool key=Convert.ToInt32(column[5])>0;
                 if(column[4]!=DBNull.Value) warnings.Add(name+"."+columnName+": SQLite default omitted; translate it manually.");
-                fields.Add("    "+Q(columnName)+" "+target+(identity && key ? " IDENTITY(1,1)" : "")+(key || Convert.ToInt32(column[3])!=0 ? " NOT NULL" : " NULL"));
+                fields.Add("    "+SqlServerName(columnName)+" "+target+(identity && key ? " IDENTITY(1,1)" : "")+(key || Convert.ToInt32(column[3])!=0 ? " NOT NULL" : " NULL"));
             }
-            if(pk.Count>0) fields.Add("    PRIMARY KEY ("+string.Join(", ",pk.Select(c=>Q(Convert.ToString(c[1]))))+")");
-            sql.AppendLine("CREATE TABLE [dbo]."+Q(name)+" (").AppendLine(string.Join(",\n",fields)).AppendLine(");").AppendLine("GO").AppendLine(); exported.Add(name);
+            if(pk.Count>0) fields.Add("    PRIMARY KEY ("+string.Join(", ",pk.Select(c=>SqlServerName(Convert.ToString(c[1]))))+")");
+            sql.AppendLine("CREATE TABLE [dbo]."+SqlServerName(name)+" (").AppendLine(string.Join(",\n",fields)).AppendLine(");").AppendLine("GO").AppendLine(); exported.Add(name);
             if (System.Text.RegularExpressions.Regex.IsMatch(definition,@"\bCHECK\s*\(",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) warnings.Add(name+": CHECK constraints omitted; review manually.");
-            if (Rows(db,"PRAGMA index_list("+Q(name)+")").Any(row=>Convert.ToString(row[3])=="u")) warnings.Add(name+": UNIQUE constraints omitted; review manually.");
+            if (Rows(db,"PRAGMA index_list("+SQLiteName(name)+")").Any(row=>Convert.ToString(row[3])=="u")) warnings.Add(name+": UNIQUE constraints omitted; review manually.");
         }
         foreach(var name in exported)
         {
-            foreach(var key in Rows(db,"PRAGMA foreign_key_list("+Q(name)+")").GroupBy(c=>Convert.ToInt32(c[0])))
+            foreach(var key in Rows(db,"PRAGMA foreign_key_list("+SQLiteName(name)+")").GroupBy(c=>Convert.ToInt32(c[0])))
             {
                 var parts=key.OrderBy(c=>Convert.ToInt32(c[1])).ToList(); string parent=Convert.ToString(parts[0][2]);
                 if(!exported.Contains(parent) || parts.Any(c=>c[4]==DBNull.Value)) { warnings.Add(name+": foreign key to "+parent+" requires manual conversion."); continue; }
-                sql.AppendLine("ALTER TABLE [dbo]."+Q(name)+" ADD FOREIGN KEY ("+string.Join(", ",parts.Select(c=>Q(Convert.ToString(c[3]))))+") REFERENCES [dbo]."+Q(parent)+" ("+string.Join(", ",parts.Select(c=>Q(Convert.ToString(c[4]))))+");").AppendLine("GO").AppendLine();
+                sql.AppendLine("ALTER TABLE [dbo]."+SqlServerName(name)+" ADD FOREIGN KEY ("+string.Join(", ",parts.Select(c=>SqlServerName(Convert.ToString(c[3]))))+") REFERENCES [dbo]."+SqlServerName(parent)+" ("+string.Join(", ",parts.Select(c=>SqlServerName(Convert.ToString(c[4]))))+");").AppendLine("GO").AppendLine();
                 if(Convert.ToString(parts[0][5])!="NO ACTION" || Convert.ToString(parts[0][6])!="NO ACTION") warnings.Add(name+": foreign key cascading actions omitted; review manually.");
             }
         }

@@ -67,15 +67,7 @@ namespace DBUtil
             }
         }
 
-        /// <summary>
-        /// 获取阅读器
-        /// </summary>
-        /// <param name="strSql">sql语句</param>
-        /// <returns>返回阅读器</returns>
-        public IDataReader GetDataReader(string strSql)
-        {
-            return OwnedDataReader.Open(this, strSql, null, 10000);
-        }
+        public IDataReader GetDataReader(string strSql) => OwnedDataReader.Open(this, strSql, 10000);
 
         /// <summary>
         /// 返回查询结果的数据表

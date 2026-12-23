@@ -1,3 +1,4 @@
+using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -57,7 +58,7 @@ public partial class SqlServerDbAccess
     public static string QualifiedProcedureName(DefinitionObject target)
     {
         if (target.Kind != "Procedure" || string.IsNullOrEmpty(target.Schema)) throw new ArgumentException("A schema-qualified procedure is required.");
-        return "[" + target.Schema.Replace("]", "]]") + "].[" + target.Name.Replace("]", "]]") + "]";
+        return SqlServerName(target.Schema) + "." + SqlServerName(target.Name);
     }
     public IReadOnlyList<ProcedureParameter> ReadProcedureParameters(DefinitionObject target)
     {

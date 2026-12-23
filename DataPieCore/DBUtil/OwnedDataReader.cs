@@ -1,4 +1,3 @@
-using System;
 using System.Data;
 
 namespace DBUtil
@@ -18,30 +17,27 @@ namespace DBUtil
             this.access = access;
         }
 
-        public static IDataReader Open(IDbAccess access, string sql, IDbDataParameter[] parameters, int timeout)
+        public static IDataReader Open(IDbAccess access, string sql, int timeout)
         {
             var command = access.conn.CreateCommand();
             try
             {
                 command.CommandText = sql;
                 command.CommandTimeout = timeout;
-                if (parameters != null)
-                    foreach (var parameter in parameters)
-                    {
-                        if ((parameter.Direction == ParameterDirection.Input || parameter.Direction == ParameterDirection.InputOutput)
-                            && parameter.Value == null) parameter.Value = DBNull.Value;
-                        if (access is SQLiteDbAccess) SQLiteConnections.AddParameters(command, new[] { parameter });
-                        else command.Parameters.Add(parameter);
-                    }
                 if (access.conn.State != ConnectionState.Open) access.conn.Open();
                 return new OwnedDataReader(command.ExecuteReader(), command, access);
             }
             catch
             {
-                try { command.Parameters.Clear(); command.Dispose(); }
-                finally { access.conn.Close(); }
+                Release(command, access);
                 throw;
             }
+        }
+
+        private static void Release(IDbCommand command, IDbAccess access)
+        {
+            try { command.Dispose(); }
+            finally { access.conn.Close(); }
         }
 
         public override void Dispose()
@@ -49,11 +45,7 @@ namespace DBUtil
             if (disposed) return;
             disposed = true;
             try { Reader.Dispose(); }
-            finally
-            {
-                try { command.Parameters.Clear(); command.Dispose(); }
-                finally { access.conn.Close(); }
-            }
+            finally { Release(command, access); }
         }
         public override bool IsClosed => disposed || Reader.IsClosed;
     }

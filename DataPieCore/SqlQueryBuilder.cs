@@ -32,9 +32,12 @@ namespace DataPieCore
         {
             ArgumentNullException.ThrowIfNull(name);
             return IsSqlServer(databaseType)
-                ? "[" + name.Replace("]", "]]") + "]"
+                ? SqlServerName(name)
                 : "`" + name.Replace("`", "``") + "`";
         }
+
+        internal static string SqlServerName(string name) => "[" + name.Replace("]", "]]") + "]";
+        internal static string SQLiteName(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
 
         internal static string QuoteSqlServerTableName(string name)
         {

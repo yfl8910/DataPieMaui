@@ -1,3 +1,4 @@
+using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
 using System.Collections.Generic;
 using System;
@@ -49,7 +50,7 @@ namespace DBUtil
             var triggers = new List<string>();
             using (var reader = command.ExecuteReader()) while (reader.Read()) triggers.Add(reader.GetString(0));
             command.Parameters.Clear();
-            string quoted = "\"" + item.Name.Replace("\"", "\"\"") + "\"";
+            string quoted = SQLiteName(item.Name);
             List<string> Columns()
             {
                 command.CommandText = "PRAGMA main.table_info(" + quoted + ")";
@@ -62,11 +63,17 @@ namespace DBUtil
             command.CommandText = "SELECT name FROM main.sqlite_schema WHERE type='view'";
             var views = new List<string>();
             using (var reader = command.ExecuteReader()) while (reader.Read()) views.Add(reader.GetString(0));
+            // EXPLAIN checks references without evaluating the view.
+            void CheckView(string view)
+            {
+                command.CommandText = "EXPLAIN SELECT * FROM main." + SQLiteName(view);
+                using var reader = command.ExecuteReader();
+                while (reader.Read()) { }
+            }
             var validViews = new List<string>();
             foreach (string view in views)
             {
-                command.CommandText = "EXPLAIN SELECT * FROM main.\"" + view.Replace("\"", "\"\"") + "\"";
-                try { using var reader = command.ExecuteReader(); while (reader.Read()) { } validViews.Add(view); }
+                try { CheckView(view); validViews.Add(view); }
                 catch (DbException) { /* Existing invalid views must not block unrelated repairs. */ }
             }
             command.CommandText = "DROP VIEW main." + quoted; command.ExecuteNonQuery();
@@ -74,14 +81,8 @@ namespace DBUtil
             if (triggers.Count > 0 && !originalColumns.SequenceEqual(Columns(), StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException("This view has triggers. Keep its column names and order unchanged when editing.");
             foreach (string trigger in triggers) { command.CommandText = trigger; command.ExecuteNonQuery(); }
-            // Preparing checks missing columns/references without evaluating user SQL.
-            command.CommandText = "EXPLAIN SELECT * FROM main." + quoted;
-            using (var reader = command.ExecuteReader()) while (reader.Read()) { }
-            foreach (string view in validViews)
-            {
-                command.CommandText = "EXPLAIN SELECT * FROM main.\"" + view.Replace("\"", "\"\"") + "\"";
-                using var reader = command.ExecuteReader(); while (reader.Read()) { }
-            }
+            CheckView(item.Name);
+            foreach (string view in validViews) CheckView(view);
             var saved = ReadDefinition(item);
             transaction.Commit();
             return saved;
@@ -274,7 +275,7 @@ namespace DBUtil
                 var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var indexes = new List<string>();
                 bool hasPrimaryIndex = false;
-                using (var command = SQLiteConnections.Command("PRAGMA index_list(" + QuoteIdentifier(table) + ")", connection))
+                using (var command = SQLiteConnections.Command("PRAGMA index_list(" + SQLiteName(table) + ")", connection))
                 using (var reader = command.ExecuteReader())
                     while (reader.Read())
                     {
@@ -283,7 +284,7 @@ namespace DBUtil
                     }
                 foreach (string index in indexes)
                 {
-                    using var command = SQLiteConnections.Command("PRAGMA index_info(" + QuoteIdentifier(index) + ")", connection);
+                    using var command = SQLiteConnections.Command("PRAGMA index_info(" + SQLiteName(index) + ")", connection);
                     using var reader = command.ExecuteReader();
                     if (reader.Read())
                     {

@@ -3,110 +3,39 @@ using System.IO;
 
 namespace DBUtil
 {
-    /// <summary>
-    /// 根据不同的数据库创建数据库访问对象:IDBAccess
-    /// </summary>
     public static class DbAccessFactory
     {
-        /// <summary>
-        /// 创建IDB对象
-        /// <para>
-        /// 示例：DBUtil.IDbAccess iDb = DBUtil.DbAccessFactory.Create("Data Source=.;Initial Catalog=;User ID=sa;Password=sa;","SQLSERVER");
-        /// </para>
-        /// </summary>
-        /// <param name="connStr">
-        /// <para>连接字符串:</para>
-        /// <para>SQLSERVER:   Data Source=.;Initial Catalog=test;User ID=sa;Password=xx;</para>
-        /// <para>SQLITE:   Data Source=D:\demo.db;</para>
-        /// </param>
-        /// <param name="DBType">数据库类型:SQLSERVER、SQLITE</param>
-        /// <returns></returns>
         public static IDbAccess Create(string connStr, string DBType)
             => Create(connStr, DBType, reuseBulkConnection: false);
 
-        // One destination connection per batch, with a separate transaction for each file.
+        public static IDbAccess Create(string connStr, DataBaseType DBType)
+            => Create(connStr, DBType.ToString());
+
+        // Reuse the connection, but keep a separate transaction for each file.
         public static IDbAccess CreateBatchImportAccess(string connectionString, string databaseType)
             => Create(connectionString, databaseType, reuseBulkConnection: true);
 
-        private static IDbAccess Create(string connStr, string DBType, bool reuseBulkConnection)
-        {
-            DBType = (DBType ?? "").ToUpperInvariant();
-            if (DBType == "SQLSERVER")
+        private static IDbAccess Create(string connStr, string databaseType, bool reuseBulkConnection)
+            => (databaseType ?? "").ToUpperInvariant() switch
             {
-                return new SqlServerDbAccess(connStr, reuseBulkConnection);
-            }
-            else if (DBType == "SQLITE")
-            {
-                //使用单独一个方法,防止在下面代码访问不到的情况下仍会因没有sqlite组件而报错
-                return CreateSQLite(connStr, reuseBulkConnection);
-            }
-            else
-            {
-                throw new Exception("暂不支持这种(" + DBType + ")数据库!");
-            }
-        }
+                "SQLSERVER" => new SqlServerDbAccess(connStr, reuseBulkConnection),
+                "SQLITE" => new SQLiteDbAccess(connStr, reuseBulkConnection),
+                var type => throw new Exception($"暂不支持这种({type})数据库!")
+            };
 
-        /// <summary>
-        /// 创建IDB对象,注意.netcore中不支持oledb，这里也不再支持oledb、access
-        /// <para>
-        /// 示例：DBUtil.IDbAccess iDb = DBUtil.DbAccessFactory.Create("Data Source=.;Initial Catalog=test;User ID=sa;Password=sa;","SQLSERVER");
-        /// </para>
-        /// </summary>
-        /// <returns></returns>
-        public static IDbAccess Create(string connStr, DataBaseType DBType)
-        {
-            string dbtype = DBType.ToString();
-            return Create(connStr, dbtype);
-        }
-
-        /// <summary>
-        /// 创建Sqlite数据库文件,如果已存在就报错
-        /// <para>
-        /// 示例:DbAccessFactory.CreateSQLiteDB(@"D:\demo.db");
-        /// </para>
-        /// </summary>
-        /// <param name="absPath">文件绝对路径</param>
         public static void CreateSQLiteDB(string absPath)
         {
-            if (File.Exists(absPath))
-            {
-                throw new Exception("要创建的数据库文件已存在，请核对：" + absPath);
-            }
+            if (File.Exists(absPath)) throw new Exception("要创建的数据库文件已存在，请核对：" + absPath);
             System.Data.SQLite.SQLiteConnection.CreateFile(absPath);
         }
 
-        /// <summary>
-        /// 获取Sqlite数据库连接方式
-        /// <para>
-        /// 示例：DbAccessFactory.GetSQLiteConnectionString(@"D:\demo.db");//返回"Data Source=D:\demo.db"
-        /// </para>
-        /// </summary>
-        /// <param name="absPath">文件绝对路径</param>
-        /// <returns></returns>
         public static string GetSQLiteConnectionString(string absPath)
-        {
-            return GetSQLiteConnectionString(absPath, null);
-        }
-
-        /// <summary>
-        /// 获取Sqlite数据库连接方式
-        /// <para>
-        /// 示例：DbAccessFactory.GetSQLiteConnectionString(@"D:\demo.db","123456");//返回"Data Source=D:\demo.db;Password=123456"
-        /// </para>
-        /// </summary>
-        /// <param name="absPath">文件绝对路径</param>
-        /// <param name="pwd">sqlite文件密码</param>
-        /// <returns></returns>
+            => GetSQLiteConnectionString(absPath, null);
         public static string GetSQLiteConnectionString(string absPath, string pwd)
         {
             var builder = new System.Data.SQLite.SQLiteConnectionStringBuilder { DataSource = absPath };
             if (!string.IsNullOrEmpty(pwd)) builder.Password = pwd;
             return builder.ToString();
-        }
-
-        private static IDbAccess CreateSQLite(string connStr, bool reuseBulkConnection)
-        {
-            return new SQLiteDbAccess(connStr, reuseBulkConnection);
         }
     }
 }

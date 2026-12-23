@@ -1,3 +1,4 @@
+using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -82,7 +83,7 @@ public static class ExcelTableSql
                 }
             }
             bool sqlite = databaseType == "SQLITE";
-            string Quote(string name) => sqlite ? "\"" + name.Replace("\"", "\"\"") + "\"" : "[" + name.Replace("]", "]]") + "]";
+            string Quote(string name) => sqlite ? SQLiteName(name) : SqlServerName(name);
             string Type(int column) => sqlite ? kinds[column] switch { "integer" or "bool" => "INTEGER", "number" => "REAL", _ => "TEXT" }
                 : kinds[column] switch { "integer" => needsBigInt[column] ? "BIGINT" : "INT", "number" => "FLOAT", "bool" => "BIT", "date" => hasTime[column] ? "DATETIME2" : "DATE", _ => maxLengths[column] <= 255 ? "NVARCHAR(255)" : "NVARCHAR(MAX)" };
             return "CREATE TABLE " + Quote(sheet) + " (" + Environment.NewLine

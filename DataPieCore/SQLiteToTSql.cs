@@ -1,3 +1,4 @@
+using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -9,9 +10,8 @@ namespace DataPieCore;
 internal static class SQLiteToTSql
 {
     private static readonly Regex Lexer=new(@"--[^\r\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|""(?:""""|[^""])*""|`(?:``|[^`])*`|[\p{L}_@][\p{L}\p{N}_$@]*|\d+(?:\.\d+)?|\|\||<>|!=|<=|>=|\S");
-    private static string Q(string name)=>"["+name.Replace("]","]]")+"]";
     private static string Name(string token)=>token.StartsWith("[") ? token.Substring(1,token.Length-2).Replace("]]","]") : token.StartsWith("\"") ? token.Substring(1,token.Length-2).Replace("\"\"","\"") : token.StartsWith("`") ? token.Substring(1,token.Length-2).Replace("``","`") : token;
-    private static string QuoteToken(string token) => token.StartsWith("\"") || token.StartsWith("`") ? Q(Name(token)) : token.StartsWith("'") ? "N"+token : token;
+    private static string QuoteToken(string token) => token.StartsWith("\"") || token.StartsWith("`") ? SqlServerName(Name(token)) : token.StartsWith("'") ? "N"+token : token;
     private static List<string> Tokens(string sql)=>Lexer.Matches(sql).Cast<Match>().Select(m=>m.Value).Where(t=>!t.StartsWith("--")&&!t.StartsWith("/*")).ToList();
     private static string Unwrap(string text)
     {
