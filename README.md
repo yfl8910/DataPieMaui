@@ -97,7 +97,7 @@ The sidebar follows this order. Database operations become available after conne
 | Database objects | Browse object categories and column metadata; view definitions on demand |
 | SQL query | Generate SQL, preview results, run statements, and export |
 | Import data | Import a file/folder, export a template, or clear table data |
-| Batch export | Export selected tables/views to Excel or CSV |
+| Batch export | Export selected tables/views to Excel or CSV, with chosen fields, filters, and saved plans |
 | Stored procedures | Run procedures and inspect/edit supported definitions |
 | Database migration | Convert SQL Server to SQLite, export SQL Server object scripts, or generate SQL Server scripts from SQLite |
 | Table from Excel | Create table structure from Excel |

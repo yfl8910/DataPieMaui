@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\DataPieCore\DataPieCore.csproj" />
     <Compile Include="..\DataPieMaui\Services\ConnectionStore.cs" Link="Services\ConnectionStore.cs" />
+    <Compile Include="..\DataPieMaui\Services\ExportPlanStore.cs" Link="Services\ExportPlanStore.cs" />
     <Compile Include="..\DataPieMaui\Services\DatabaseConnectionInfo.cs" Link="Services\DatabaseConnectionInfo.cs" />
     <Compile Include="..\DataPieMaui\Services\DBConfig.cs" Link="Services\DBConfig.cs" />
     <Compile Include="..\DataPieMaui\Services\DatabaseOperations.cs" Link="Services\DatabaseOperations.cs" />

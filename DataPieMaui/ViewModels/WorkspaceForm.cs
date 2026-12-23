@@ -47,4 +47,5 @@ public sealed class SelectableObject(string name, string kind)
     public bool HideSchema { get; init; }
     public string DisplayName => HideSchema || string.IsNullOrEmpty(Schema) ? Name : Schema + "." + Name;
     public bool Selected { get; set; }
+    public Services.Shared.ExportSettings Export { get; set; } = new();
 }

@@ -1,0 +1,231 @@
+@using DataPieCore
+@using DataPieMaui.Components.Pages
+@using DataPieMaui.Services.Shared
+@inherits WorkspacePageBase
+@inject IJSRuntime JS
+@{
+    var items = Exports.Where(x => x.Selected).ToList();
+    var output = Service.Output;
+}
+<dialog id="export-dialog" open="@fallback" class="app-dialog export-dialog" aria-labelledby="export-dialog-title">
+    <h2 id="export-dialog-title">@L("Custom export", "自定义导出")</h2>
+    <div class="export-line">
+        <label for="export-plan">@L("Plan", "方案")</label>
+        <select id="export-plan" value="@Service.PlanId" disabled="@IsOperationRunning" @onchange="ChoosePlan">
+            <option value="0">@(Service.Plans.Count == 0 ? L("No saved plans", "还没有方案") : L("No plan", "不使用方案"))</option>
+            @foreach (var plan in Service.Plans) { <option value="@plan.Id">@plan.Name</option> }
+        </select>
+        @if (planName != null)
+        {
+            <input data-plan-name aria-label="@L("Plan name", "方案名称")" placeholder="@L("Plan name", "方案名称")" maxlength="50" @bind="planName" @bind:event="oninput" />
+            <button disabled="@IsOperationRunning" @onclick="() => SavePlanAsync(planName)">@L("Save", "保存")</button>
+            <button @onclick="() => planName = null">@L("Cancel", "取消")</button>
+        }
+        else if (CurrentPlan is { } current)
+        {
+            <button disabled="@(items.Count == 0 || IsOperationRunning)" @onclick="() => SavePlanAsync(current.Name)">@L("Save changes", "保存修改")</button>
+            <button disabled="@(items.Count == 0 || IsOperationRunning)" @onclick="@(() => planName = "")">@L("Save as", "另存为")</button>
+            <button class="danger" disabled="@IsOperationRunning" @onclick="DeletePlanAsync">@L("Delete", "删除")</button>
+        }
+        else
+        {
+            <button disabled="@(items.Count == 0 || IsOperationRunning)" @onclick="@(() => planName = "")">@L("Save as plan", "保存为方案")</button>
+        }
+    </div>
+    @if (Service.Missing.Count > 0)
+    {
+        <div class="callout danger" role="status">@L("Not in this database any more, skipped: ", "以下对象已不存在，已跳过：")@string.Join(L(", ", "、"), Service.Missing)</div>
+    }
+    <div class="object-list" role="group" aria-label="@L("Selected objects", "已选对象")">
+        @if (items.Count == 0) { <p class="empty">@L("Close this window and select tables or views, or choose a plan.", "请关闭窗口后勾选表或视图，或在上方选择方案。")</p> }
+        @foreach (var item in items)
+        {
+            <div class="object-row" @key="item">
+                <span class="object-choice">@item.DisplayName</span>
+                <span class="export-summary" title="@Summary(item)">@Summary(item)</span>
+                <button data-export-settings="@item.Name" aria-expanded="@Aria(open == item)" aria-label="@L($"Export settings: {item.DisplayName}", $"导出设置：{item.DisplayName}")" disabled="@IsOperationRunning" @onclick="() => ToggleAsync(item)">@(open == item ? L("Close", "收起") : L("Settings", "设置"))</button>
+            </div>
+            @if (open == item && item.Export.Available is { } fields)
+            {
+                var settings = item.Export;
+                <fieldset class="export-settings" tabindex="-1" @ref="settingsPanel" disabled="@IsOperationRunning" @key="settings">
+                    <div class="export-line">
+                        <span>@L("Fields", "字段")</span>
+                        <div class="export-fields">
+                            @foreach (var field in fields)
+                            {
+                                <label @key="field.Name"><input type="checkbox" checked="@settings.Includes(field.Name)" @onchange="e => Change(() => settings.Include(field.Name, e.Value is true))" />@field.Name</label>
+                            }
+                        </div>
+                    </div>
+                    <div class="export-line">
+                        <span>@L("Filter", "筛选")</span>
+                        <select aria-label="@L("Filter field", "筛选字段")" value="@settings.FilterColumn" @onchange="e => Change(() => settings.FilterBy((string)e.Value!, Type))">
+                            <option value="">@L("No filter", "不筛选")</option>
+                            @foreach (var field in fields) { <option value="@field.Name">@field.Name</option> }
+                            @if (settings.FilterColumn.Length > 0 && fields.All(f => f.Name != settings.FilterColumn)) { <option value="@settings.FilterColumn">@settings.FilterColumn</option> }
+                        </select>
+                        @if (fields.FirstOrDefault(f => f.Name == settings.FilterColumn) is { } filtered)
+                        {
+                            <select aria-label="@L("Filter condition", "筛选条件")" value="@settings.Operation" @onchange="e => Change(() => settings.Operation = (string)e.Value!)">
+                                @foreach (var operation in ExportQuery.Operations(filtered.Kind, Type)) { <option value="@operation">@OperationName(operation)</option> }
+                            </select>
+                            @if (settings.Operation == "DateRange")
+                            {
+                                <input type="date" aria-label="@L("Start date", "开始日期")" value="@settings.Value" @onchange="@(e => Change(() => settings.Value = (string?)e.Value ?? ""))" />
+                                <input type="date" aria-label="@L("End date", "结束日期")" value="@settings.EndValue" @onchange="@(e => Change(() => settings.EndValue = (string?)e.Value ?? ""))" />
+                            }
+                            else if (NeedsValue(settings.Operation))
+                            {
+                                <input aria-label="@L("Filter value", "筛选值")" value="@settings.Value" @oninput="@(e => Change(() => settings.Value = (string?)e.Value ?? ""))" />
+                            }
+                        }
+                    </div>
+                    <div class="export-line">
+                        <span>@L("Rows", "行数")</span>
+                        <select aria-label="@L("Rows to export", "导出行数")" value="@(settings.Rows ?? 0)" @onchange="e => Change(() => settings.Rows = int.Parse((string)e.Value!) is > 0 and var rows ? rows : null)">
+                            <option value="0">@L("All", "全部")</option>
+                            @foreach (int rows in new[] { 100, 1000, 10000 }) { <option value="@rows">@L($"First {rows:N0} rows", $"前 {rows:N0} 行")</option> }
+                        </select>
+                    </div>
+                </fieldset>
+            }
+        }
+    </div>
+    <fieldset class="export-output" disabled="@IsOperationRunning">
+        <div class="export-line">
+            <span>@L("Format", "格式")</span>
+            <div class="segments">
+                @foreach (bool csv in new[] { false, true }) { <button type="button" data-format="@(csv ? "csv" : "xlsx")" class="@(output.Csv == csv ? "active" : "")" aria-pressed="@Aria(output.Csv == csv)" @onclick="() => Change(() => output.Csv = csv)">@(csv ? "CSV" : "Excel")</button> }
+            </div>
+            @if (output.Csv)
+            {
+                <select aria-label="@L("Encoding", "编码")" value="@output.Encoding" @onchange="e => Change(() => output.Encoding = (string)e.Value!)">
+                    <option value="utf-8">@L("UTF-8 (opens in Excel)", "UTF-8（Excel 可直接打开）")</option><option value="gbk">GBK</option>
+                </select>
+                <select aria-label="@L("Separator", "分隔符")" value="@output.Separator" @onchange="e => Change(() => output.Separator = (string)e.Value!)">
+                    <option value=",">@L("Comma", "逗号分隔")</option><option value="@("\t")">@L("Tab", "制表符分隔")</option><option value=";">@L("Semicolon", "分号分隔")</option>
+                </select>
+            }
+            else
+            {
+                <select aria-label="@L("Files", "文件组织方式")" value="@(output.Separate ? "many" : "one")" @onchange="@(e => Change(() => output.Separate = (string)e.Value! == "many"))">
+                    <option value="one">@L("One file, one sheet per object", "合并为一个文件，每个对象一张工作表")</option><option value="many">@L("One file per object", "每个对象一个文件")</option>
+                </select>
+                <select aria-label="@L("Excel writer", "Excel 导出引擎")" value="@output.Engine" @onchange="e => Change(() => output.Engine = (string)e.Value!)">
+                    <option value="standard">@L("Standard writer", "标准引擎")</option><option value="mini">MiniExcel</option>
+                </select>
+            }
+        </div>
+        <div class="export-line">
+            <label for="export-folder">@L("Save to", "保存到")</label>
+            <input id="export-folder" value="@output.Folder" placeholder="@L("Choose when exporting", "导出时选择文件夹")" @onchange="@(e => Change(() => output.Folder = (string?)e.Value ?? ""))" />
+            <button type="button" @onclick="BrowseAsync">@L("Browse", "浏览")</button>
+        </div>
+        <div class="export-line">
+            <label for="export-name">@L("File name", "文件名")</label>
+            <input id="export-name" class="export-name" title="@L("Available: {date}, {time}", "可使用 {日期}、{时间}") @(output.OnePerObject ? L(", {name}", "、{名称}") : "")"
+                   placeholder="@(output.OnePerObject ? L("{name}", "{名称}") : Database.Connection?.DisplayName + L("_{date}", "_{日期}"))"
+                   value="@(output.OnePerObject ? output.ItemName : output.FileName)" @oninput="@(e => Change(() => SetName((string?)e.Value ?? "")))" />
+            <span class="muted export-example">@L("Creates: ", "生成：")@Service.ExampleFileName</span>
+        </div>
+    </fieldset>
+    <div class="actions export-footer">
+        <strong role="status">@(Service.Files.Count > 0 ? L($"Export completed · Files: {Service.Files.Count:N0}", $"导出完成，共 {Service.Files.Count:N0} 个文件")
+            : IsOperationRunning ? L(State.Status, State.ChineseStatus ?? State.Status) : L($"Selected: {items.Count:N0}", $"已选 {items.Count:N0} 个对象"))</strong>
+        <div class="actions">
+            @if (Service.Files.Count > 0)
+            {
+                @if (Service.Files.Count == 1) { <button disabled="@IsOperationRunning" @onclick="() => Service.OpenAsync(folder: false)">@L("Open file", "打开文件")</button> }
+                <button disabled="@IsOperationRunning" @onclick="() => Service.OpenAsync(folder: true)">@L("Open folder", "打开文件夹")</button>
+            }
+            <button data-dismiss disabled="@IsOperationRunning" @onclick="CloseAsync">@L("Close", "关闭")</button>
+            <button data-export disabled="@(items.Count == 0 || IsOperationRunning)" class="primary" @onclick="Service.ExportAsync">@L("Export", "导出")</button>
+        </div>
+    </div>
+</dialog>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    private ExportService Service => Context.Exporting;
+    private SelectableObject? open;
+    private string? planName;
+    private ElementReference settingsPanel;
+    private bool reveal, fallback;
+    private SavedExportPlan? CurrentPlan => Service.Plans.FirstOrDefault(p => p.Id == Service.PlanId);
+    protected override Task OnInitializedAsync() { Service.ClearFiles(); return Service.LoadPlansAsync(); }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try { await JS.InvokeVoidAsync("dataPie.showDialog", "export-dialog"); }
+            // A plain open dialog still works.
+            catch (JSException) { fallback = true; StateHasChanged(); }
+        }
+        // Focusing the panel scrolls it into view when its row is at the bottom of the list.
+        if (!reveal || settingsPanel.Context == null) return;
+        reveal = false;
+        await settingsPanel.FocusAsync();
+    }
+    private Task CloseAsync() => IsOperationRunning ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    // The finished export no longer matches the window once a choice changes.
+    private void Change(Action change)
+    {
+        if (IsOperationRunning) return;
+        change(); Service.ClearFiles(); Notify();
+    }
+    private void SetName(string value)
+    {
+        if (Service.Output.OnePerObject) Service.Output.ItemName = value; else Service.Output.FileName = value;
+    }
+    private async Task ToggleAsync(SelectableObject item)
+    {
+        if (open == item) { open = null; return; }
+        await Service.LoadColumnsAsync(item);
+        open = item;
+        reveal = item.Export.Available != null;
+    }
+    private void ChoosePlan(ChangeEventArgs e)
+    {
+        open = null; planName = null;
+        Service.SelectPlan(int.Parse((string)e.Value!));
+    }
+    private async Task SavePlanAsync(string name)
+    {
+        if (await Service.SavePlanAsync(name)) planName = null;
+    }
+    private Task DeletePlanAsync() => Service.DeletePlanAsync();
+    private Task BrowseAsync() => RunAsync("Select folder", async watch =>
+    {
+        if (await Desktop.FolderAsync() is not { } folder) return;
+        watch.Start(); Service.Output.Folder = folder; Service.ClearFiles();
+    });
+
+    private static bool NeedsValue(string operation) => operation is "Equals" or "Contains" or "GreaterOrEqual" or "LessOrEqual";
+    private string OperationName(string operation) => operation switch
+    {
+        "GreaterOrEqual" => L("At least", "不小于"),
+        "LessOrEqual" => L("At most", "不大于"),
+        "Today" => L("Today", "今天"),
+        "Yesterday" => L("Yesterday", "昨天"),
+        "ThisMonth" => L("This month", "本月"),
+        "LastMonth" => L("Last month", "上个月"),
+        "ThisYear" => L("This year", "今年"),
+        "LastYear" => L("Last year", "去年"),
+        "DateRange" => L("Date range", "日期范围"),
+        "IsNull" => L("Is empty (NULL)", "为空（NULL）"),
+        "IsNotNull" => L("Is not empty", "不为空"),
+        _ => FilterOperation(operation)
+    };
+    private string Summary(SelectableObject item)
+    {
+        var settings = item.Export;
+        var parts = new List<string>();
+        if (settings.Columns is { } columns) parts.Add(L($"{columns.Count} fields", $"{columns.Count} 个字段"));
+        if (settings.FilterColumn.Length > 0)
+            parts.Add($"{settings.FilterColumn} {OperationName(settings.Operation)}" + (settings.Operation == "DateRange" ? $" {settings.Value} – {settings.EndValue}" : NeedsValue(settings.Operation) ? " " + settings.Value : ""));
+        if (settings.Rows is { } rows) parts.Add(L($"first {rows:N0} rows", $"前 {rows:N0} 行"));
+        return parts.Count == 0 ? L("All data", "全部数据") : string.Join(" · ", parts);
+    }
+}

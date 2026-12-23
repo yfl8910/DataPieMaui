@@ -1,6 +1,7 @@
 @using DataPieCore
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
+@implements IDisposable
 @{
     var visibleItems = MatchingItems();
     var selectedTables = Exports.Count(x => x.Selected && x.Kind == "Table");
@@ -59,11 +60,18 @@
         <div class="actions">
             <button disabled="@(selectedCount == 0 || IsOperationRunning)" class="primary" @onclick='() => ExportBatchAsync(Form.ExcelExportMode)'>@L("Export Excel", "导出 Excel")</button>
             <button disabled="@(selectedCount == 0 || IsOperationRunning)" @onclick='() => ExportBatchAsync("csv")'>@L("CSV folder", "导出到 CSV 文件夹")</button>
+            <button data-custom-export disabled="@IsOperationRunning" title="@L("Choose fields, filters and file names, or use a saved plan", "选择字段、筛选条件和文件名，或使用已保存的方案")" @onclick="() => customizing = true">@L("Custom export…", "自定义导出…")</button>
         </div>
     </div>
 </section>
+@if (customizing) { <DataPieMaui.Components.Shared.ExportDialog OnClose="() => customizing = false" /> }
 
 @code {
+    private bool customizing;
+    // The custom export window changes the selection and reports its progress through the workspace.
+    protected override void OnInitialized() => Context.Changed += Refresh;
+    public void Dispose() => Context.Changed -= Refresh;
+    private void Refresh() { if (customizing) _ = InvokeAsync(StateHasChanged); }
     private List<SelectableObject> MatchingItems()
     {
         string keyword = Form.ExportSearch.Trim();

@@ -1,0 +1,198 @@
+using System.Data.SQLite;
+using System.Text;
+using DataPieCore;
+using DataPieMaui.Services;
+using DataPieMaui.Services.Shared;
+using DataPieMaui.ViewModels;
+using DBUtil;
+using Microsoft.Data.SqlClient;
+
+internal static class ExportChecks
+{
+    private static readonly DateTime Now = new(2026, 1, 15, 9, 30, 0);
+    private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Rejected(Action action, string text)
+    {
+        try { action(); }
+        catch (ExportException ex) when (ex.Message.Contains(text) && ex.ChineseMessage.Length > 0) { return; }
+        throw new Exception("Not rejected: " + text);
+    }
+
+    private static string Ids(IDbAccess access, ExportQuery query, ExportFilter? filter, int? rows = null)
+    {
+        query.CheckDates(access, filter);
+        using var reader = access.GetDataReader(query.Build(query.ReadColumns(access), ["Id"], filter, rows, Now));
+        var ids = new List<string>();
+        while (reader.Read()) ids.Add(reader.GetValue(0).ToString()!);
+        return string.Join(",", ids.Order());
+    }
+
+    private static void Filters(IDbAccess access, ExportQuery query)
+    {
+        void Expect(string expected, string column, string operation, string value = "", string end = "")
+        {
+            string actual = Ids(access, query, new(column, operation, value, end));
+            Check(actual == expected, $"{column} {operation} {value} => {actual}, expected {expected}");
+        }
+        Expect("1", "Name]`\"x", "Equals", "O'Brien"); Expect("2", "Name]`\"x", "Contains", "50%"); Expect("3", "Name]`\"x", "IsNull"); Expect("1,2,4", "Name]`\"x", "IsNotNull");
+        Expect("", "Name]`\"x", "Equals", "' OR 1=1 --");
+        Expect("2,3,4", "Amount", "GreaterOrEqual", "10.5"); Expect("1", "Amount", "LessOrEqual", "-1"); Expect("2", "Amount", "Equals", "10.5");
+        // 1: 2025-12-31 23:59, 2: 2026-01-01, 3: 2026-01-15 08:00, 4: 2026-02-01
+        Expect("1", "Day", "LastMonth"); Expect("2,3", "Day", "ThisMonth"); Expect("3", "Day", "Today"); Expect("", "Day", "Yesterday");
+        Expect("2,3,4", "Day", "ThisYear"); Expect("1", "Day", "LastYear"); Expect("1,2", "Day", "DateRange", "2025-12-31", "2026-01-01");
+        Check(Ids(access, query, null, 2).Split(',').Length == 2, "Row limit was ignored");
+        Rejected(() => Ids(access, query, new("Amount", "Equals", "1 OR 1=1")), "not valid"); Rejected(() => Ids(access, query, new("Amount", "Contains", "1")), "condition");
+        Rejected(() => Ids(access, query, new("Day", "DateRange", "2026-02-01", "2026-01-01")), "start and end"); Rejected(() => Ids(access, query, new("Amount", "Equals")), "enter a filter value");
+        Rejected(() => Ids(access, query, new("Gone", "IsNull")), "Gone"); var columns = query.ReadColumns(access);
+        Rejected(() => query.Build(columns, [], null, null, Now), "at least one"); Rejected(() => query.Build(columns, ["Id", "Old"], null, null, Now), "Old");
+    }
+
+    public static async Task Run(string root, Func<string, Func<Task>, Task> test)
+    {
+        root = Path.Combine(root, "export"); Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "data.db"), connection = new DBConfig { ProviderName = "SQLITE", DataBase = path }.GetConstring();
+        SQLiteConnection.CreateFile(path);
+        void Execute(string sql) { using var access = DbAccessFactory.Create(connection, "SQLITE"); access.ExecuteSql(sql); }
+        Execute("""
+            CREATE TABLE Orders(Id INTEGER PRIMARY KEY, "Name]`""x" TEXT, Amount REAL, Day TEXT);
+            INSERT INTO Orders VALUES(1,'O''Brien',-1,'2025-12-31 23:59:00'),(2,'50% off',10.5,'2026-01-01'),(3,NULL,20,'2026-01-15 08:00:00'),(4,'500',30,'2026-02-01');
+            CREATE VIEW Totals AS SELECT Id, Amount * 2 AS Twice FROM Orders;
+            CREATE TABLE Mixed(Id INTEGER, Day DATETIME); INSERT INTO Mixed VALUES(1,'2026-01-02'),(2,'2026/1/3');
+            CREATE TABLE Words(Id INTEGER, Word TEXT); INSERT INTO Words VALUES(1,'中文;a,b'),(2,'😀');
+            """);
+        await test("Export filters select fields, values, relative dates and row limits in SQLite", () =>
+        {
+            using var access = DbAccessFactory.Create(connection, "SQLITE");
+            Filters(access, new("SQLITE", null, "Orders"));
+            var view = new ExportQuery("SQLITE", null, "Totals");
+            Check(view.ReadColumns(access)[1].Kind == "Number" && Ids(access, view, new("Twice", "GreaterOrEqual", "40")) == "3,4", "Computed view column was not filtered as a number");
+            Rejected(() => Ids(access, new("SQLITE", null, "Mixed"), new("Day", "ThisMonth")), "2026/1/3");
+            return Task.CompletedTask;
+        });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Export filters work in SQL Server, also on a read-only connection", () => { SqlServer(server); return Task.CompletedTask; });
+
+        var desktop = new Desktop();
+        string store = Path.Combine(root, "store.db");
+        async Task<WorkspaceContext> Open()
+        {
+            var context = new WorkspaceController(desktop, store).Context;
+            await context.Database.ConnectAsync(new("SQLITE", connection, "Shop")); context.State.DatabaseType = "SQLITE"; context.LoadExportObjects(false);
+            await context.Exporting.LoadPlansAsync();
+            return context;
+        }
+        async Task<WorkspaceDialog> Dialog(WorkspaceContext context)
+        {
+            for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
+            return context.Dialogs.Current ?? throw new Exception("Dialog did not open");
+        }
+        SelectableObject Item(WorkspaceContext context, string name) => context.Exports.Single(x => x.Name == name);
+        string output = Path.Combine(root, "out"); Directory.CreateDirectory(output);
+
+        await test("Export writes chosen fields to dated files, asks before replacing and keeps files on failure", async () =>
+        {
+            var context = await Open(); var export = context.Exporting; string date = DateTime.Now.ToString("yyyy-MM-dd");
+            var orders = Item(context, "Orders"); orders.Selected = true;
+            await export.LoadColumnsAsync(orders);
+            orders.Export.Include("Day", false); Check(orders.Export.Columns!.Count == 3, "Field was not removed"); orders.Export.Include("Day", true); Check(orders.Export.Columns == null, "All fields were not recognized");
+            orders.Export.Include("Name]`\"x", false); orders.Export.FilterBy("Id", "SQLITE"); orders.Export.Value = "2";
+            await export.ExportAsync(); Check(export.Files.Count == 0 && context.State.Status == "Batch export canceled.", "Canceling the folder picker exported files");
+            desktop.Folder = output;
+            await export.ExportAsync();
+            string workbook = Path.Combine(output, $"Shop_{date}.xlsx");
+            Check(export.Files.SequenceEqual([workbook]) && export.Output.Folder == output && ExcelTableSql.Sheets(workbook).SequenceEqual(["Orders"]), "Workbook name or sheet is wrong");
+            await export.OpenAsync(folder: true); Check(desktop.Opened == (workbook, true), "Folder was not opened");
+
+            Item(context, "Totals").Selected = true; export.Output.Separate = true; await export.ExportAsync();
+            Check(export.Files.Select(Path.GetFileName).SequenceEqual(["Orders.xlsx", "Totals.xlsx"]), "Separate workbooks are wrong");
+            export.Output.Csv = true; export.Output.ItemName = "{名称}_{日期}"; await export.ExportAsync();
+            string csv = Path.Combine(output, $"Orders_{date}.csv");
+            Check(File.ReadAllBytes(csv).Take(3).SequenceEqual(Encoding.UTF8.Preamble.ToArray()) && File.ReadAllText(csv) == "Id,Amount,Day\r\n2,10.5,2026-01-01\r\n", "CSV is wrong: " + File.ReadAllText(csv));
+
+            foreach (var item in context.Exports) item.Selected = item.Name == "Words";
+            export.Output.ItemName = "words"; export.Output.Separator = ";"; await export.ExportAsync();
+            string words = Path.Combine(output, "words.csv"), before = File.ReadAllText(words);
+            Check(before.Contains("\"中文;a,b\"") && before.Contains("😀"), "Separator was not quoted");
+            export.Output.Encoding = "gbk"; var running = export.ExportAsync();
+            Check((await Dialog(context)).Message.Contains("words.csv"), "Replacement was not confirmed"); context.Dialogs.Complete(true);
+            for (int i = 0; i < 500 && context.Dialogs.Current?.Title != "Batch export failed"; i++) await Task.Delay(10);
+            Check(context.Dialogs.Current?.ChineseMessage?.Contains("UTF-8") == true, "Unsupported GBK character was not reported"); context.Dialogs.Complete(true); await running;
+            Check(File.ReadAllText(words) == before && export.Files.Count == 0 && !Directory.GetFiles(output, "~*").Any(), "A failed export changed the file or left temporary files");
+            Item(context, "Words").Export = new() { Rows = 1 }; running = export.ExportAsync(); await Dialog(context); context.Dialogs.Complete(true); await running;
+            Check(Encoding.GetEncoding(936).GetString(File.ReadAllBytes(words)) == "Id;Word\r\n1;\"中文;a,b\"\r\n", "GBK CSV is wrong");
+
+            Item(context, "Orders").Selected = true; running = export.ExportAsync();
+            Check((await Dialog(context)).ChineseMessage!.Contains("{名称}"), "Colliding file names were accepted"); context.Dialogs.Complete(true); await running;
+            export.Output.ItemName = ""; export.Output.Folder = Path.Combine(root, "missing"); running = export.ExportAsync();
+            Check((await Dialog(context)).Message.Contains("does not exist"), "Missing folder was accepted"); context.Dialogs.Complete(true); await running;
+        });
+        await test("Export plans restore objects, settings and output, and report missing objects", async () =>
+        {
+            var context = await Open(); var export = context.Exporting;
+            Check(export.Plans.Count == 0, "Unexpected plan");
+            foreach (string name in new[] { "Orders", "Mixed" }) Item(context, name).Selected = true;
+            Item(context, "Orders").Export = new() { Columns = ["Id", "Day"], FilterColumn = "Day", Operation = "LastMonth", Rows = 100 };
+            export.Output.Csv = true; export.Output.Folder = output; export.Output.Separator = "\t"; export.Output.ItemName = "{name}_{date}";
+            Check(await export.SavePlanAsync(" 月报 ") && export.PlanId > 0, "Plan was not saved");
+            await context.RefreshSchemaAsync();
+            Check(Item(context, "Orders") is { Selected: true, Export.Rows: 100 }, "Refreshing objects lost the export settings");
+            Execute("DROP TABLE Mixed");
+            context = await Open(); export = context.Exporting;
+            Check(export.Plans.Single().Name == "月报" && !context.Exports.Any(x => x.Selected), "Plan was not listed after a restart");
+            export.SelectPlan(export.Plans[0].Id);
+            Check(context.Exports.Count(x => x.Selected) == 1 && Item(context, "Orders").Export is { Columns: ["Id", "Day"], FilterColumn: "Day", Operation: "LastMonth", Rows: 100 }
+                && export.Output is { Csv: true, Separator: "\t", ItemName: "{name}_{date}" } && export.Output.Folder == output && export.Missing.SequenceEqual(["Mixed"]), "Plan was not restored");
+            // Editing the page must not change the stored plan.
+            export.Output.Separator = ";"; Item(context, "Orders").Export.Rows = 5; export.SelectPlan(0);
+            Check(export.PlanId == 0 && Item(context, "Orders") is { Selected: true, Export.Rows: 5 }, "Leaving a plan lost the current choices");
+            export.SelectPlan(export.Plans[0].Id); Check(export.Output.Separator == "\t" && Item(context, "Orders").Export.Rows == 100, "Unsaved edits changed the plan");
+            export.SelectPlan(0); foreach (var item in context.Exports) item.Selected = item.Name == "Words";
+            var saving = export.SavePlanAsync("月报"); await Dialog(context); context.Dialogs.Complete(false); Check(!await saving && export.Plans[0].Plan.Items[0].Name == "Orders", "Declined replacement changed the plan");
+
+            var other = new WorkspaceController(desktop, store).Context; string otherPath = Path.Combine(root, "other.db"); File.Copy(path, otherPath);
+            await other.Database.ConnectAsync(new("SQLITE", new DBConfig { ProviderName = "SQLITE", DataBase = otherPath }.GetConstring(), "Other")); await other.Exporting.LoadPlansAsync();
+            Check(other.Exporting.Plans.Count == 0, "Plan was offered for another database");
+
+            export.SelectPlan(export.Plans[0].Id); var deleting = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await deleting;
+            Check(export.Plans.Count == 0 && export.PlanId == 0, "Plan was not deleted");
+        });
+    }
+
+    private static void SqlServer(string server)
+    {
+        string name = "DataPieExport_" + Guid.NewGuid().ToString("N")[..8];
+        var builder = new SqlConnectionStringBuilder(server) { Pooling = false };
+        void On(string database, string sql) { builder.InitialCatalog = database; using var db = new SqlConnection(builder.ToString()); db.Open(); using var command = new SqlCommand(sql, db); command.ExecuteNonQuery(); }
+        On("master", $"CREATE DATABASE [{name}]");
+        try
+        {
+            On(name, "CREATE SCHEMA [drop]");
+            foreach (string type in new[] { "date", "datetime", "datetime2", "datetimeoffset" })
+            {
+                string time = type == "date" ? "" : " 08:00", late = type == "date" ? "" : " 23:59", zone = type == "datetimeoffset" ? " +08:00" : "";
+                On(name, $"CREATE TABLE [drop].Orders(Id int, [Name]]`\"x] nvarchar(20), Amount decimal(9,2), Day {type}, Data xml); INSERT INTO [drop].Orders VALUES(1,N'O''Brien',-1,'2025-12-31{late}{zone}',NULL),(2,N'50% off',10.5,'2026-01-01{(zone.Length > 0 ? " 00:00" + zone : "")}',NULL),(3,NULL,20,'2026-01-15{time}{zone}',NULL),(4,N'500',30,'2026-02-01{(zone.Length > 0 ? " 00:00" + zone : "")}',NULL)");
+                using (var access = DbAccessFactory.Create(ConnectionAccess.WithReadOnly(builder.ToString(), "SQLSERVER", true), "SQLSERVER"))
+                {
+                    var query = new ExportQuery("SQLSERVER", "drop", "Orders");
+                    Check(string.Join(",", query.ReadColumns(access).Select(c => c.Kind)) == "Number,Text,Number,Date,Other", "Field types are wrong for " + type);
+                    Filters(access, query); Check(Ids(access, query, new("Data", "IsNull")) == "1,2,3,4", "XML filter failed");
+                }
+                On(name, "DROP TABLE [drop].Orders");
+            }
+        }
+        finally { On("master", $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+    }
+
+    private sealed class Desktop : IDesktopServices
+    {
+        public string? Folder { get; set; }
+        public (string, bool) Opened { get; private set; }
+        public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
+        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public Task<string?> SelectNewFilePathAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public Task<string?> FolderAsync() => Task.FromResult(Folder);
+        public Task OpenFileAsync(string path, bool inFolder) { Opened = (path, inFolder); return Task.CompletedTask; }
+        public Task CopyTextAsync(string text) => Task.CompletedTask;
+        public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
+        public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;
+    }
+}

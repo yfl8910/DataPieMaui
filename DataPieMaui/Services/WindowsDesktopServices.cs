@@ -7,6 +7,12 @@ internal sealed class WindowsDesktopServices(Func<Window?> owner, Shared.Workspa
     public Task<string?> SaveAsync(string name, string extension) => MainThread.InvokeOnMainThreadAsync(() => WindowsFiles.SaveAsync(Owner, name, extension));
     public Task<string?> SelectNewFilePathAsync(string name, string extension) => MainThread.InvokeOnMainThreadAsync(() => NewFileDialog.Select(WinRT.Interop.WindowNative.GetWindowHandle(Owner.Handler?.PlatformView ?? throw new InvalidOperationException("The application window is not ready.")), name, extension));
     public Task<string?> FolderAsync() => MainThread.InvokeOnMainThreadAsync(() => WindowsFiles.FolderAsync(Owner));
+    public Task OpenFileAsync(string path, bool inFolder) => Task.Run(() =>
+    {
+        using var process = System.Diagnostics.Process.Start(inFolder
+            ? new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+            : new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+    });
     public Task CopyTextAsync(string text) => MainThread.InvokeOnMainThreadAsync(() => Clipboard.Default.SetTextAsync(text));
 
     public Task ShowTablePreviewAsync(QueryResultSession session)

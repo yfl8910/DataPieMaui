@@ -1,0 +1,220 @@
+using System.Diagnostics;
+using DataPieCore;
+using DataPieMaui.ViewModels;
+using DBUtil;
+
+namespace DataPieMaui.Services.Shared;
+
+/// <summary>Exports the selected tables and views and manages export plans.</summary>
+public sealed class ExportService(WorkspaceContext context)
+{
+    public ExportOutput Output { get; private set; } = new();
+    /// <summary>Files written by the last export.</summary>
+    public IReadOnlyList<string> Files { get; private set; } = [];
+    public IReadOnlyList<SavedExportPlan> Plans { get; private set; } = [];
+    public int PlanId { get; private set; }
+    /// <summary>Objects of the current plan that the database no longer has.</summary>
+    public IReadOnlyList<string> Missing { get; private set; } = [];
+    private ExportPlanStore Store => new(context.StorePath);
+    private DatabaseConnectionInfo Connection => context.Database.Connection ?? throw new InvalidOperationException("Connect to a database first.");
+    private IEnumerable<SelectableObject> Selected => context.Exports.Where(x => x.Selected);
+
+    /// <summary>Another database starts without choices or plans.</summary>
+    internal void Reset()
+    {
+        Output = new(); Files = []; Plans = []; PlanId = 0; Missing = [];
+    }
+    internal void ClearFiles() => Files = [];
+
+    private ExportQuery Query(SelectableObject item) => new(Connection.DatabaseType, item.Schema, item.Name);
+    public Task LoadColumnsAsync(SelectableObject item) => item.Export.Available != null ? Task.CompletedTask
+        : context.Operations.RunReadAsync("Read fields", async watch =>
+        {
+            watch.Start();
+            item.Export.Available = await Task.Run(() => { using var access = context.Database.OpenAccess(); return Query(item).ReadColumns(access); });
+        });
+
+    // Both spellings work, so that a plan survives a change of language.
+    private static string Expand(string template, DateTime now, string name) => FileNames.SafeFileName(template
+        .Replace("{日期}", "{date}").Replace("{时间}", "{time}").Replace("{名称}", "{name}")
+        .Replace("{date}", now.ToString("yyyy-MM-dd")).Replace("{time}", now.ToString("HHmmss")).Replace("{name}", name));
+    private string Extension => Output.Csv ? ".csv" : ".xlsx";
+    private string FileName(string name, DateTime now) => (Output.OnePerObject
+        ? Expand(string.IsNullOrWhiteSpace(Output.ItemName) ? "{name}" : Output.ItemName.Trim(), now, name)
+        : Expand(string.IsNullOrWhiteSpace(Output.FileName) ? Connection.DisplayName + "_{date}" : Output.FileName.Trim(), now, Connection.DisplayName)) + Extension;
+    public string ExampleFileName => context.Database.Connection == null ? "" : FileName(Selected.FirstOrDefault()?.Name ?? "Orders", DateTime.Now);
+
+    public Task ExportAsync() => context.Operations.RunAsync("Batch export", async watch =>
+    {
+        var items = Selected.ToArray();
+        if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
+        Files = [];
+        var output = Output.Copy();
+        var now = DateTime.Now;
+        if (string.IsNullOrWhiteSpace(output.Folder))
+        {
+            if (await context.Desktop.FolderAsync() is not { } folder) return;
+            Output.Folder = output.Folder = folder;
+        }
+        string directory = output.Folder.Trim();
+        if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
+            throw new ExportException("The destination folder does not exist: " + directory, "保存文件夹不存在：" + directory);
+        var duplicates = items.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = items.Select(item => duplicates.Contains(item.Name) ? item.DisplayName : item.Name).ToArray();
+        string[] files = output.OnePerObject ? names.Select(name => Path.GetFullPath(Path.Combine(directory, FileName(name, now)))).ToArray()
+            : [Path.GetFullPath(Path.Combine(directory, FileName("", now)))];
+        if (files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
+            throw new ExportException("Several objects would be written to the same file. Add {name} to the file name, or export them to different folders.", "多个对象会写入同一个文件。请在文件名中加入 {名称}，或分别导出到不同文件夹。");
+        // Report wrong settings before asking to replace anything.
+        var sources = await Task.Run(() => items.Zip(names, (item, name) => (Name: name, Query: BuildQuery(item, now))).ToArray());
+        var existing = files.Where(File.Exists).ToArray();
+        if (existing.Length > 0)
+        {
+            string list = string.Join("\n", existing.Take(5).Select(Path.GetFileName)) + (existing.Length > 5 ? "\n…" : "");
+            if (!await context.Dialogs.ConfirmAsync("Replace files", $"The destination already contains {existing.Length} of these files:\n{list}", "Replace",
+                "替换文件", $"目标文件夹中已有 {existing.Length} 个同名文件：\n{list}", "替换")) return;
+            foreach (var file in existing) EnsureNotOpen(file);
+        }
+        watch.Start();
+        bool running = true;
+        var progress = new Progress<int>(index =>
+        {
+            if (running) context.State.SetStatus($"Exporting {names[index]} ({index + 1} of {names.Length})…", $"正在导出 {names[index]}（{index + 1} / {names.Length}）…");
+        });
+        try { await Task.Run(() => Write(output, sources, files, progress)); }
+        finally { running = false; }
+        watch.Stop();
+        Files = files;
+        string destination = string.Join("; ", files);
+        context.State.SetStatus($"Batch export completed in {watch.Elapsed.TotalSeconds:F1} s · " + (files.Length > 1 ? "Files: " : "File: ") + destination,
+            $"批量导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{destination}");
+    });
+
+    private string BuildQuery(SelectableObject item, DateTime now)
+    {
+        var settings = item.Export;
+        if (settings.IsDefault) return TableSelection.SelectAll(item, Connection.DatabaseType);
+        using var access = context.Database.OpenAccess();
+        var query = Query(item);
+        // Fields may have changed since the settings were opened.
+        string sql = query.Build(query.ReadColumns(access), settings.Columns, settings.Filter, settings.Rows, now);
+        query.CheckDates(access, settings.Filter);
+        return sql;
+    }
+
+    private static void EnsureNotOpen(string path)
+    {
+        try { using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ExportException("The file is open in another program or cannot be changed: " + path, "文件正被其他程序打开，或无法修改：" + path);
+        }
+    }
+
+    // Existing files are replaced only after everything has been written.
+    private void Write(ExportOutput output, (string Name, string Query)[] sources, string[] files, IProgress<int> progress)
+    {
+        var temporary = files.Select(file => Path.Combine(Path.GetDirectoryName(file)!, "~" + Guid.NewGuid().ToString("N") + Path.GetExtension(file))).ToArray();
+        try
+        {
+            using var access = context.Database.OpenAccess();
+            for (int i = 0; i < files.Length; i++)
+            {
+                if (output.Csv)
+                {
+                    progress.Report(i);
+                    using var reader = access.GetDataReader(sources[i].Query);
+                    try { CsvExporter.SaveCsv(reader, temporary[i], output.Encoding, output.Separator.Single()); }
+                    catch (System.Text.EncoderFallbackException)
+                    {
+                        throw new ExportException($"{sources[i].Name} contains characters that GBK cannot store. Choose UTF-8.", $"{sources[i].Name} 中有 GBK 无法保存的字符，请改用 UTF-8。");
+                    }
+                    continue;
+                }
+                var sheets = output.Separate ? [sources[i]] : sources;
+                if (output.Engine == "mini") { progress.Report(i); ExcelIO.ExportSheetsWithMiniExcel(sheets, temporary[i], access); continue; }
+                using var workbook = new ExcelExporter(temporary[i]);
+                for (int sheet = 0; sheet < sheets.Length; sheet++)
+                {
+                    progress.Report(output.Separate ? i : sheet);
+                    using var reader = access.GetDataReader(sheets[sheet].Query);
+                    workbook.WriteSheet(sheets[sheet].Name, reader, new ExcelExportOptions { Formatted = false });
+                }
+                workbook.Complete();
+            }
+            for (int i = 0; i < files.Length; i++) File.Move(temporary[i], files[i], overwrite: true);
+        }
+        finally { foreach (var file in temporary) File.Delete(file); }
+    }
+
+    public Task OpenAsync(bool folder) => context.Operations.RunAsync(folder ? "Open folder" : "Open file", async watch =>
+    {
+        if (Files.Count == 0) return;
+        if (!File.Exists(Files[0])) throw new ExportException("The file was moved or deleted: " + Files[0], "文件已被移动或删除：" + Files[0]);
+        watch.Start();
+        await context.Desktop.OpenFileAsync(Files[0], folder);
+    });
+
+    public async Task LoadPlansAsync()
+    {
+        if (context.Database.Connection is not { } connection) return;
+        var plans = await Task.Run(() => Store.Load(ExportPlanStore.DatabaseKey(connection)));
+        if (ReferenceEquals(connection, context.Database.Connection)) Plans = plans;
+    }
+
+    public void SelectPlan(int id)
+    {
+        if (context.Operations.IsRunning) return;
+        var saved = Plans.FirstOrDefault(p => p.Id == id);
+        PlanId = saved?.Id ?? 0; Files = []; Missing = [];
+        // Leaving a plan keeps the current choices.
+        if (saved == null) { context.Notify(); return; }
+        foreach (var item in context.Exports) { item.Selected = false; item.Export = new(); }
+        var missing = new List<string>();
+        foreach (var entry in saved.Plan.Items)
+        {
+            var item = context.Exports.FirstOrDefault(x => x.Kind == entry.Kind && x.Schema == entry.Schema && x.Name == entry.Name);
+            if (item == null) { missing.Add(string.IsNullOrEmpty(entry.Schema) || Connection.DatabaseType == "SQLITE" ? entry.Name : entry.Schema + "." + entry.Name); continue; }
+            item.Selected = true; item.Export = Copy(entry.Settings);
+        }
+        Missing = missing;
+        Output = saved.Plan.Output.Copy();
+        context.Notify();
+    }
+
+    private static ExportSettings Copy(ExportSettings source) => new()
+    { Columns = source.Columns, FilterColumn = source.FilterColumn, Operation = source.Operation, Value = source.Value, EndValue = source.EndValue, Rows = source.Rows };
+
+    /// <summary>Returns whether the plan was saved.</summary>
+    public async Task<bool> SavePlanAsync(string name)
+    {
+        bool done = false;
+        await context.Operations.RunAsync("Save export plan", async watch =>
+        {
+            name = name.Trim();
+            if (name.Length == 0) throw new ExportException("Enter a plan name.", "请输入方案名称。");
+            var items = Selected.Select(x => new ExportPlanItem(x.Kind, x.Schema, x.Name, Copy(x.Export))).ToArray();
+            if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
+            if (Plans.Any(p => p.Id != PlanId && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                && !await context.Dialogs.ConfirmAsync("Replace export plan", $"A plan named {name} already exists.", "Replace", "替换导出方案", $"已有名为“{name}”的方案，要替换吗？", "替换")) return;
+            watch.Start();
+            string database = ExportPlanStore.DatabaseKey(Connection);
+            var plan = new ExportPlan(items, Output.Copy());
+            PlanId = await Task.Run(() => Store.Save(database, name, plan));
+            await LoadPlansAsync();
+            Missing = []; done = true;
+            context.State.SetStatus("Export plan saved: " + name, "已保存导出方案：" + name);
+        });
+        return done;
+    }
+
+    public Task DeletePlanAsync() => context.Operations.RunAsync("Delete export plan", async watch =>
+    {
+        if (Plans.FirstOrDefault(p => p.Id == PlanId) is not { } plan) return;
+        if (!await context.Dialogs.ConfirmAsync("Delete export plan", $"Delete the plan {plan.Name}? Exported files are kept.", "Delete", "删除导出方案", $"将删除方案“{plan.Name}”，已导出的文件不受影响。", "删除", danger: true)) return;
+        watch.Start();
+        await Task.Run(() => Store.Delete(plan.Id));
+        PlanId = 0; Missing = [];
+        await LoadPlansAsync();
+    });
+}

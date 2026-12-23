@@ -25,6 +25,7 @@ public sealed class WorkspaceContext
     public TableActionService TableActions { get; }
     public TableStructureService Structure { get; }
     public ProcedureActionService ProcedureActions { get; }
+    public ExportService Exporting { get; }
     public string Section { get; internal set; } = "Connections";
     public string QuerySummary { get; internal set; } = "Run a preview to open the query results.";
     public IReadOnlyList<Dbinfo> Connections { get; internal set; } = [];
@@ -45,6 +46,7 @@ public sealed class WorkspaceContext
         TableActions = new TableActionService(this);
         Structure = new TableStructureService(this);
         ProcedureActions = new ProcedureActionService(this);
+        Exporting = new ExportService(this);
         State.Changed += Notify;
         Dialogs.Changed += Notify;
     }
@@ -63,6 +65,10 @@ public sealed class WorkspaceContext
     {
         var selected = Exports.Where(x => preserveSelection && x.Selected)
             .Select(x => (x.Kind, x.Schema, x.Name)).ToHashSet();
+        var settings = Exports.Where(_ => preserveSelection).ToDictionary(x => (x.Kind, x.Schema, x.Name), x => x.Export);
+        // Fields may have changed.
+        foreach (var item in settings.Values) item.Available = null;
+        if (!preserveSelection) Exporting.Reset();
         bool sqlite = Database.Connection!.DatabaseType == "SQLITE";
         Exports.Clear();
         Exports.AddRange(Database.Schema!.Tables.Select(table => new SelectableObject(table.Name, "Table")
@@ -77,6 +83,7 @@ public sealed class WorkspaceContext
             HideSchema = sqlite,
             Selected = selected.Contains((o.Kind, o.Schema, o.Name))
         }));
+        foreach (var item in Exports) if (settings.TryGetValue((item.Kind, item.Schema, item.Name), out var kept)) item.Export = kept;
     }
 
     internal void ClearResults()

@@ -85,7 +85,14 @@ For a SQLite destination, shared columns are matched case-insensitively and extr
 
 ## 6. Batch export and stored procedures
 
-Under **Batch export**, select objects on the Tables or Views tab; Select all affects the current category. Choose **Excel (Standard)**, **Excel (MiniExcel)**, or **CSV folder**, then choose a destination. Per-object query and definition buttons do not change export selections.
+Under **Batch export**, select objects on the Tables or Views tab; Select all affects the current tab only. Click **Export Excel** or **CSV folder** and choose a destination to export all data. Per-object query and definition buttons do not change export selections.
+
+**Custom export…** opens a separate window. Its settings apply only to custom exports, not to the two export buttons on the page:
+
+- **Settings**: for a selected object, choose its fields, add one filter, or limit the rows. Date filters include **This month** and **Last month**, calculated when the export runs. In SQLite, dates must start like `2026-01-31`; other formats are reported instead of being skipped.
+- **Format**: Excel writes one workbook or one file per object. CSV writes one file per object, in UTF-8 by default; choose GBK for programs that need it.
+- **File name**: use `{date}` and `{time}`, and `{name}` when each object has its own file. You are asked before files are replaced, and a failed export keeps the old files.
+- **Export plan**: **Save as plan** stores the selected objects and all settings for next time. Plans are kept on this computer and belong to the current database; they no longer appear if its file path or server changes. Deleted objects are reported and skipped.
 
 Under **Stored procedures**, select and run procedures without parameters, or use **Run with parameters** for an individual SQL Server procedure. Enter values and click **Review and run…**; review and confirm. NULL and Omit are available. After a failure or timeout, check the database state before retrying. Some views and procedures support editing, diff review, and confirmed saving from the definition viewer.
 

@@ -8,11 +8,9 @@ namespace DataPieCore
 {
     public static class CsvExporter
     {
-        private static readonly char[] SpecialCharacters = { ',', '\n', '\r', '"' };
-
-        private static void WriteField(StreamWriter writer, string value)
+        private static void WriteField(StreamWriter writer, string value, char separator)
         {
-            if (value.IndexOfAny(SpecialCharacters) < 0)
+            if (value.AsSpan().IndexOfAny([separator, '\n', '\r', '"']) < 0)
             {
                 writer.Write(value);
                 return;
@@ -22,12 +20,12 @@ namespace DataPieCore
             writer.Write('"');
         }
 
-        private static void WriteRow(IDataReader reader, StreamWriter writer, bool isHeader = false)
+        private static void WriteRow(IDataReader reader, StreamWriter writer, bool isHeader = false, char separator = ',')
         {
             for (int column = 0; column < reader.FieldCount; column++)
             {
-                if (column > 0) writer.Write(',');
-                WriteField(writer, isHeader ? reader.GetName(column) : reader.GetValue(column)?.ToString() ?? "");
+                if (column > 0) writer.Write(separator);
+                WriteField(writer, isHeader ? reader.GetName(column) : reader.GetValue(column)?.ToString() ?? "", separator);
             }
             writer.WriteLine();
         }
@@ -35,12 +33,25 @@ namespace DataPieCore
         public static int SaveCsv(IDataReader reader, string filePath)
         {
             ArgumentNullException.ThrowIfNull(reader);
+            using var writer = CreateWriter(filePath);
+            return Save(reader, writer, ',');
+        }
+
+        /// <summary>GBK rejects characters it cannot store. UTF-8 has a byte order mark so that Excel recognizes it.</summary>
+        public static int SaveCsv(IDataReader reader, string filePath, string encoding, char separator)
+        {
+            ArgumentNullException.ThrowIfNull(reader);
+            using var writer = new StreamWriter(filePath, false, encoding == "gbk"
+                ? Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, DecoderFallback.ReplacementFallback) : new UTF8Encoding(true));
+            return Save(reader, writer, separator);
+        }
+
+        private static int Save(IDataReader reader, StreamWriter writer, char separator)
+        {
             var watch = Stopwatch.StartNew();
-            using (var writer = CreateWriter(filePath))
-            {
-                WriteRow(reader, writer, isHeader: true);
-                while (reader.Read()) WriteRow(reader, writer);
-            }
+            WriteRow(reader, writer, isHeader: true, separator);
+            while (reader.Read()) WriteRow(reader, writer, separator: separator);
+            writer.Flush();
             return (int)watch.Elapsed.TotalSeconds;
         }
 

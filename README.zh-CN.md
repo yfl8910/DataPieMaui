@@ -15,7 +15,7 @@
 - 保存和管理数据库连接，切换页面时保留输入内容。
 - 生成 SELECT、UPDATE、DELETE 语句，预览查询或执行 SQL。
 - 查询结果支持动态列、类型排序、分页和完整结果搜索。
-- 将查询或整张表导出为 Excel、CSV，批量导出多个表或视图。
+- 将查询或整张表导出为 Excel、CSV，批量导出多个表或视图，可选字段、筛选并保存为方案。
 - 单文件导入 Excel、CSV、SQLite；从文件夹批量导入 CSV 和 XLSX，支持 SQL Server 字段长度校验。
 - 在数据库对象页浏览表、视图和存储过程，查看数据预览，新增、修改、删除字段和索引。
 - 执行没有 WHERE 的 UPDATE/DELETE、TRUNCATE 和 DROP 前警告；可将连接设为只读。
@@ -96,7 +96,7 @@ SQL 工作台左侧显示可搜索的表与视图名称列表，完整架构名�
 
 ### Batch export：批量导出
 
-通过 **Tables / Views** TAB 选择对象，支持 Excel（Standard）或 Excel（MiniExcel）多工作表导出，以及每个对象一个文件的 CSV 导出。两个 TAB 的选择会保留；Select all 只作用于当前分类。CSV 同名文件覆盖前需要确认。
+通过 **Tables / Views** TAB 选择对象，支持 Excel（Standard）或 Excel（MiniExcel）多工作表导出，以及每个对象一个文件的 CSV 导出。两个 TAB 的选择会保留；Select all 只作用于当前分类。CSV 同名文件覆盖前需要确认。**自定义导出…** 在弹出窗口中设置字段、筛选、行数、CSV 编码和带日期的文件名，并可保存为导出方案。
 
 每个表或视图的 **Query data** 与导出勾选独立，复用查询结果标签页，不改变 SQL editor。视图旁的 **View definition** 按需读取 SQL 定义。
 
