@@ -40,8 +40,7 @@ namespace DBUtil
                 {
                     conn.Open();
                 }
-                int r = cmd.ExecuteNonQuery();
-                return r;
+                return cmd.ExecuteNonQuery();
             }
             finally
             {
@@ -59,64 +58,24 @@ namespace DBUtil
         {
             return OwnedDataReader.Open(this, strSql, null, 30);
         }
-        /// <summary>
-        /// 返回查询结果的数据集
-        /// </summary>
-        /// <param name="strSql">sql语句</param>
-        /// <returns>返回的查询结果集</returns>
-        private DataSet GetDataSet(string strSql) => GetDataSet(strSql, null);
-
-        private DataSet GetDataSet(string strSql, IDbDataParameter[] paraArr)
+        public DataTable GetDataTable(string strSql)
         {
             using var command = SQLiteConnections.Command(strSql, (DbConnection)conn);
             using var adapter = new SQLiteConnections.Adapter(command);
-            var result = new DataSet();
+            using var result = new DataSet();
             try
             {
-                if (paraArr != null) SQLiteConnections.AddParameters(command, paraArr);
                 if (conn.State != ConnectionState.Open) conn.Open();
                 adapter.Fill(result);
-                return result;
+                if (result.Tables.Count == 0) return null;
+                var table = result.Tables[0];
+                result.Tables.Remove(table);
+                return table;
             }
-            catch { result.Dispose(); throw; }
-            finally
-            {
-                command.Parameters.Clear();
-                conn.Close();
-            }
+            finally { conn.Close(); }
         }
-        /// <summary>
-        /// 返回查询结果的数据表
-        /// </summary>
-        /// <param name="strSql">sql语句</param>
-        /// <returns>返回的查询数据表</returns>
-        public DataTable GetDataTable(string strSql)
-        {
-            DataSet ds = GetDataSet(strSql);
-            if (ds.Tables.Count > 0)
-            {
-                DataTable dt = ds.Tables[0];
-                ds.Tables.Remove(dt);
-                return dt;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// 实现释放资源的方法
-        /// </summary>
-        public void Dispose()
-        {
-            conn?.Dispose();
-        }
-        /// <summary>
-        /// 根据当前的数据库类型和连接字符串创建一个新的数据库操作对象
-        /// </summary>
-        /// <returns></returns>
-        public IDbAccess CreateNewAccess()
-        {
-            return DbAccessFactory.Create(ConnectionString, DataBaseType);
-        }
+        public void Dispose() => conn?.Dispose();
+        public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DataBaseType);
 
         List<string> IDbAccess.ShowViews() => ShowViews();
 

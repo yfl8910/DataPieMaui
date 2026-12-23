@@ -14,7 +14,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     public void Cancel()
     {
         activeCapture?.Cancel();
-        Notify();
+        Context.Notify();
     }
     public Task PreviewObjectAsync(DefinitionObject target) => RunAsync("Query data", async watch =>
     {
@@ -25,13 +25,13 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     public Task PreviewObjectAsync(string name) => RunAsync("Query data", async watch =>
     {
         Required(name, "Select a table or view.");
-        var item = Exports.FirstOrDefault(x => x.Name == name)
+        var item = Context.Exports.FirstOrDefault(x => x.Name == name)
             ?? throw new InvalidOperationException("The table or view is not in the current database. Reconnect to refresh the schema.");
         await PreviewObjectAsync(item.Name, item.Schema, item.Kind + " · " + name, watch);
     });
     internal Task PreviewObjectAsync(SelectableObject item) => RunAsync("Query data", async watch =>
     {
-        if (!Exports.Contains(item)) throw new InvalidOperationException("The table is no longer available. Refresh the schema.");
+        if (!Context.Exports.Contains(item)) throw new InvalidOperationException("The table is no longer available. Refresh the schema.");
         await PreviewObjectAsync(item.Name, item.Schema, item.Kind + " · " + item.DisplayName, watch);
     });
 
@@ -77,7 +77,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         activeCapture = cancellation;
         try
         {
-            Notify();
+            Context.Notify();
             if (quick)
             {
                 var data = await Task.Run(() => QueryPreview.Load(connection.ConnectionString, connection.DatabaseType,
@@ -97,7 +97,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         finally
         {
             activeCapture = null;
-            Notify();
+            Context.Notify();
         }
     }
 
@@ -174,6 +174,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     }
     private void UpdateSummary(QueryResultSession results, string summary)
     {
-        if (ReferenceEquals(results, Context.Results)) QuerySummary = summary;
+        if (ReferenceEquals(results, Context.Results)) Context.QuerySummary = summary;
     }
 }

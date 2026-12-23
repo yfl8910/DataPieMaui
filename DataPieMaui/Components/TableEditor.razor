@@ -1,10 +1,8 @@
-@inherits LocalizedComponent
+@inherits DataGridPageBase
 @using System.Data
 @using System.Globalization
 @using DataPieCore
 @using DataPieMaui.Services.Shared
-@using Microsoft.JSInterop
-@inject IJSRuntime JS
 
 @implements IDisposable
 <CascadingValue Name="UiLanguage" Value="CurrentLanguage">
@@ -20,7 +18,7 @@
         <button @onclick="() => LoadAsync(Session.Page)" disabled="@(Session.IsBusy || DialogOpen)">@L("Refresh", "刷新")</button>
         <span role="status">@L($"Selected on this page: {selected.Count:N0}", $"本页已选 {selected.Count:N0} 行")</span>
     </div>
-    <SimpleSearch Fields="EditorSearchFields" Value="editorConditions" ValueChanged="SetEditorConditions" OnSearch="ApplyEditorConditionsAsync" OnClear="ClearAdvancedSearchAsync" Disabled="@(Session.IsBusy || DialogOpen)">
+    <SimpleSearch Fields="EditorSearchFields" @bind-Value="editorConditions" OnSearch="ApplyEditorConditionsAsync" OnClear="ClearAdvancedSearchAsync" Disabled="@(Session.IsBusy || DialogOpen)">
         <Actions><button type="button" @onclick="OpenAdvancedSearch">@L("Advanced filters", "高级筛选")</button></Actions>
     </SimpleSearch>
     @if (Session.AdvancedFilters is { } filters && filters.Groups.Any(group => group.Rules.Count > 0))
@@ -138,8 +136,6 @@ else if (DialogOpen)
 </div>
 </CascadingValue>
 @code {
-    [Parameter] public string InitialLanguage { get; set; } = "en";
-    protected override string CurrentLanguage => Language ?? InitialLanguage;
     private string IdentityNotice => Session.IdentityNotice switch
     {
         "Records are located using SQLite rowid and original values." => L(Session.IdentityNotice, "使用 SQLite rowid 和原始值定位记录。"),
@@ -153,48 +149,10 @@ else if (DialogOpen)
     private DataRow? editing;
     private bool confirmDelete, confirmDiscard, adding;
     private bool DialogOpen => editing != null || adding || confirmDelete || importOpen;
-    private bool searchDialogOpen;
-    public void OpenAdvancedSearch()
-    {
-        if (Session.IsBusy || DialogOpen) return;
-        dialogError = "";
-        searchDialogOpen = true;
-    }
-    private void CloseAdvancedSearch() { searchDialogOpen = false; dialogError = ""; }
+    protected override bool SearchBlocked => Session.IsBusy || DialogOpen;
 
-    public async Task ApplyAdvancedAsync(AnalysisFilterConfig config)
-    {
-        if (Session.IsBusy || DialogOpen) return;
-        Session.IsBusy = true;
-        try
-        {
-            await Task.Run(() => Session.SearchAdvanced(config));
-            editorConditions = [];
-            selected.Clear();
-            message = L("Advanced search applied to the entire table.", "已对整张表应用高级搜索。");
-            dialogError = "";
-            searchDialogOpen = false;
-        }
-        catch (Exception ex) { dialogError = ex.Message; }
-        finally { Session.IsBusy = false; }
-    }
-
-    public async Task ClearAdvancedSearchAsync()
-    {
-        if (Session.IsBusy || DialogOpen) return;
-        Session.IsBusy = true;
-        try
-        {
-            await Task.Run(() => Session.SearchAdvanced(null));
-            editorConditions = [];
-            selected.Clear();
-            dialogError = "";
-            message = L("Search cleared.", "已清除搜索。");
-        }
-        catch (Exception ex) { message = ex.Message; }
-        finally { Session.IsBusy = false; }
-    }
-
+    public Task ApplyAdvancedAsync(AnalysisFilterConfig config) => SearchTableAsync([], config, true);
+    public Task ClearAdvancedSearchAsync() => SearchTableAsync([], null, false);
     private bool importOpen;
     private TableImportOptions? importOptions;
     public void BeginImport()
@@ -257,25 +215,34 @@ else if (DialogOpen)
         return value.Length > 160 || value.Contains('\n') || value.Contains('\r');
     }
     private readonly HashSet<string> touched = [];
-    private string dialogError = "";
     private IReadOnlyList<SearchCondition> editorConditions = [];
     private IReadOnlyList<SearchField> EditorSearchFields => Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsSearchable(c.ColumnName))
         .Select(c => new SearchField(c.ColumnName, c.ColumnName, c.DataType == typeof(string) ? "Contains text" : c.DataType == typeof(DateTime) ? "yyyy-MM-dd or exact date/time" : "Exact value")).ToArray();
-    private void SetEditorConditions(IReadOnlyList<SearchCondition> value) => editorConditions = value;
     public Task SearchAsync() => ApplyEditorConditionsAsync(editorConditions);
     public Task ClearSearchAsync() => ApplyEditorConditionsAsync(Array.Empty<SearchCondition>());
-    private async Task ApplyEditorConditionsAsync(IReadOnlyList<SearchCondition> value)
+    private Task ApplyEditorConditionsAsync(IReadOnlyList<SearchCondition> value) => SearchTableAsync(value.ToArray(), null, false);
+
+    private async Task SearchTableAsync(SearchCondition[] conditions, AnalysisFilterConfig? filters, bool fromDialog)
     {
-        if (Session.IsBusy || DialogOpen) return;
+        if (SearchBlocked) return;
         Session.IsBusy = true;
         try
         {
-            var snapshot = value.ToArray();
-            await Task.Run(() => Session.Search(snapshot));
-            editorConditions = snapshot; selected.Clear();
-            message = Session.Conditions.Count == 0 ? L("Search cleared.", "已清除搜索。") : L("AND search applied to the entire table. Text matching follows database rules.", "已对整张表应用全部搜索条件。文本匹配遵循数据库规则。");
+            if (fromDialog) await Task.Run(() => Session.SearchAdvanced(filters));
+            else await Task.Run(() => Session.Search(conditions));
+            editorConditions = conditions;
+            selected.Clear();
+            if (fromDialog) CloseAdvancedSearch();
+            else if (conditions.Length == 0) dialogError = "";
+            message = fromDialog ? L("Advanced search applied to the entire table.", "已对整张表应用高级搜索。")
+                : Session.Conditions.Count == 0 ? L("Search cleared.", "已清除搜索。")
+                : L("AND search applied to the entire table. Text matching follows database rules.", "已对整张表应用全部搜索条件。文本匹配遵循数据库规则。");
         }
-        catch (Exception ex) { message = ex.Message; }
+        catch (Exception ex)
+        {
+            if (fromDialog) dialogError = ex.Message;
+            else message = ex.Message;
+        }
         finally { Session.IsBusy = false; }
     }
     private const string InitialMessage = "Select one record to edit, or select records to delete. All table records are available through paging.";
@@ -302,7 +269,6 @@ else if (DialogOpen)
         DateTimeOffset date => date.ToString("O", CultureInfo.InvariantCulture),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
     };
-    protected override async Task OnAfterRenderAsync(bool firstRender) => await JS.InvokeVoidAsync("tableEditorModal.sync");
     public void Select(DataRow row, bool value) { if (Session.IsBusy || DialogOpen) return; if (value) selected.Add(row); else selected.Remove(row); }
     private static string EditorCellText(DataRow row, int column) => QueryPreviewResult.ShortGridText(row[column])
         ?? NumericDisplay.Format(row[column], CultureInfo.CurrentCulture) ?? Format(row[column]);
@@ -416,11 +382,7 @@ else if (DialogOpen)
         finally { Session.IsBusy = false; }
     }
 
-    [Parameter] public IDesktopServices Desktop { get; set; } = default!;
-    [Parameter] public bool IsActive { get; set; } = true;
-    private bool disposed;
 
-    protected override bool ShouldRender() => IsActive;
     protected override void OnInitialized()
     {
         editorConditions = Session.Conditions.ToArray();

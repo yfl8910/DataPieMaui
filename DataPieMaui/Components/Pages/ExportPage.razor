@@ -49,7 +49,7 @@
             }
         </div>
         <div class="actions">
-            <button disabled="@(selectedCount == 0 || IsOperationRunning)" class="primary" @onclick='() => ExportBatchAsync(ExcelMode)'>@L("Export Excel", "导出 Excel")</button>
+            <button disabled="@(selectedCount == 0 || IsOperationRunning)" class="primary" @onclick='() => ExportBatchAsync(Form.ExcelExportMode)'>@L("Export Excel", "导出 Excel")</button>
             <button disabled="@(selectedCount == 0 || IsOperationRunning)" @onclick='() => ExportBatchAsync("csv")'>@L("CSV folder", "导出到 CSV 文件夹")</button>
         </div>
     </div>
@@ -63,7 +63,7 @@
     <details>
         <summary>@L("Advanced export options", "高级导出选项")</summary>
         <label>@L("Excel writer", "Excel 导出引擎")
-            <select @bind="ExcelMode">
+            <select @bind="Form.ExcelExportMode">
                 <option value="mini">MiniExcel</option>
                 <option value="standard">@L("Standard (plain workbook)", "标准（无额外样式）")</option>
             </select>
@@ -72,7 +72,6 @@
 </section>
 
 @code {
-    private string ExcelMode { get => Form.ExcelExportMode; set => Form.ExcelExportMode = value; }
     private List<SelectableObject> MatchingItems()
     {
         string keyword = Form.ExportSearch.Trim();

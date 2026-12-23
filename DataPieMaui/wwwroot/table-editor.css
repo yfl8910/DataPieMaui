@@ -2,17 +2,15 @@
 .editor-dialog { width: min(760px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; background: white; border-radius: 12px; box-shadow: 0 16px 60px #13233355; overflow: hidden; }
 .workspace-session .dialog-header, .workspace-session .dialog-actions { display: flex; align-items: center; gap: 12px; padding: 16px 20px; flex-shrink: 0; }
 .dialog-header { border-bottom: 1px solid #d8e0e9; justify-content: space-between; }
-.dialog-header h2 { font-size: 20px; margin: 0; }
+.dialog-header h2 { font-size: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog-body { overflow: auto; padding: 20px; min-height: 0; container-type: inline-size; }
 .editor-dialog[data-movable=true] { position: fixed; max-height: none; max-width: none; }
 .editor-dialog[data-movable=true] .dialog-body { flex: 1; }
 .editor-dialog[data-movable=true] .dialog-header { cursor: move; touch-action: none; user-select: none; }
-.editor-dialog[data-busy=true] .dialog-header { cursor: default; }
+.editor-dialog[data-busy=true] .dialog-header, .editor-dialog[data-maximized=true] .dialog-header { cursor: default; }
 .dialog-window-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.dialog-header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog-resize-handle { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: #748390; cursor: nwse-resize; touch-action: none; }
 .editor-dialog[data-maximized=true] .dialog-resize-handle { display: none; }
-.editor-dialog[data-maximized=true] .dialog-header { cursor: default; }
 .editor-dialog:has(.dialog-resize-handle) .dialog-actions { padding-right: 34px; }
 .dialog-body > p { margin-bottom: 16px; }
 .dialog-body input:not([type=checkbox]), .dialog-body select { min-width: 0; width: 100%; padding: 8px; font: inherit; border: 1px solid #cbd5df; border-radius: 6px; }

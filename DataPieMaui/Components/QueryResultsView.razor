@@ -1,10 +1,8 @@
-@inherits LocalizedComponent
+@inherits DataGridPageBase
 @using System.Data
 @using System.Globalization
 @using DataPieCore
 @using DataPieMaui.Services.Shared
-@using Microsoft.JSInterop
-@inject IJSRuntime JS
 
 @implements IDisposable
 <CascadingValue Name="UiLanguage" Value="CurrentLanguage">
@@ -64,10 +62,7 @@
 </div>
 </CascadingValue>
 @code {
-    [Parameter] public string InitialLanguage { get; set; } = "en";
-    protected override string CurrentLanguage => Language ?? InitialLanguage;
     private bool previewBusy;
-    private bool searchDialogOpen;
     private AnalysisFilterConfig? previewAdvanced;
     private Func<Func<string, object>, bool>? previewMatcher;
     private static bool SupportedPreviewType(Type type) => type == typeof(string) || type == typeof(bool) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
@@ -82,15 +77,8 @@
     private Func<Func<string, object>, bool> PreviewMatcher(AnalysisFilterConfig config, out IReadOnlyCollection<string> matchColumns) =>
         AnalysisFilters.CreatePreviewMatcher(config, ResolvePreviewColumn,
             AdvancedFields.Where(f => f.Kind == "Text").Select(f => ResolvePreviewColumn(f.Name)).ToArray(), out matchColumns);
-    private string dialogError = "";
     private void ValidateAdvanced(AnalysisFilterConfig config) => PreviewMatcher(config, out _);
-    public void OpenAdvancedSearch()
-    {
-        if (previewBusy) return;
-        dialogError = "";
-        searchDialogOpen = true;
-    }
-    private void CloseAdvancedSearch() { searchDialogOpen = false; dialogError = ""; }
+    protected override bool SearchBlocked => previewBusy;
     private void ClearAdvancedSearch() { if (!previewBusy) ClearSearch(); }
     public async Task ApplyAdvancedAsync(AnalysisFilterConfig config)
     {
@@ -99,39 +87,10 @@
         {
             var matcher = PreviewMatcher(config, out var matchColumns);
             var original = Preview.Current ?? throw new InvalidOperationException("The query result is no longer available.");
-            if (!original.HasFullResult) throw new InvalidOperationException(L("Full-result search is unavailable for this preview. Run the query again.", "此预览无法搜索完整结果，请重新执行查询。"));
-            previewBusy = true;
-            try
-            {
-                if (original.HasArchive)
-                {
-                    var columns = matchColumns.Select(name => int.Parse(name, CultureInfo.InvariantCulture)).ToArray();
-                    QueryResultSnapshot filteredSnapshot;
-                    try { filteredSnapshot = await SearchArchiveAsync(original, matcher, columns); }
-                    catch (Exception ex) when (IsObsoleteSearch(original, ex)) { return; }
-                    if (previewDisposed || !ReferenceEquals(Preview.Current, original)) return;
-                    previewSnapshot = filteredSnapshot; previewMatcher = null;
-                    previewOrder = previewSortColumn >= 0 ? filteredSnapshot.Sort(previewSortColumn, previewDescending) : Enumerable.Range(0, filteredSnapshot.RowCount).ToArray();
-                }
-                else
-                {
-                    previewSnapshot = original; previewMatcher = matcher;
-                    var indices = previewSortColumn >= 0 ? original.Sort(previewSortColumn, previewDescending) : Enumerable.Range(0, original.RowCount).ToArray();
-                    previewOrder = indices.Where(i => matcher(name => original.GetValue(i, int.Parse(name, CultureInfo.InvariantCulture)))).ToArray();
-                }
-                previewAdvanced = AnalysisFilters.Snapshot(config); previewSelected = null;
-                previewConditions = previewDraftConditions = []; previewMessage = L("Search applied to the complete query result.", "已搜索完整查询结果。");
-            }
-            finally { previewBusy = false; }
-            dialogError = "";
-            searchDialogOpen = false;
+            await SearchFullAsync(original, matcher, matchColumns, [], config);
         }
         catch (Exception ex) { dialogError = ex.Message; }
     }
-    private bool IsObsoleteSearch(QueryResultSnapshot original, Exception error) =>
-        (error is OperationCanceledException or ObjectDisposedException)
-        && (previewDisposed || !ReferenceEquals(Preview.Current, original));
-
     [Parameter, EditorRequired] public QueryResultSession Preview { get; set; } = default!;
     [Parameter] public Func<QueryResultSnapshot, bool, Task>? ExportSnapshot { get; set; }
     private string PreviewRowSummary
@@ -148,17 +107,14 @@
             return L($"Preview · {shown:N0} rows", $"预览 · {shown:N0} 行");
         }
     }
-    [Parameter] public IDesktopServices Desktop { get; set; } = default!;
-    [Parameter] public bool IsActive { get; set; } = true;
-    protected override bool ShouldRender() => IsActive;
     private QueryResultSnapshot? previewSnapshot;
     private CancellationTokenSource? archiveSearch;
     private int[] previewOrder = [];
     private const int PreviewPageSize = 100;
     private int previewSortColumn = -1;
-    private IReadOnlyList<SearchCondition> previewDraftConditions = [], previewConditions = [];
+    private IReadOnlyList<SearchCondition> previewConditions = [];
     private int? previewSelected;
-    private bool previewDescending, previewDisposed;
+    private bool previewDescending;
     private string previewMessage = "Click a column to sort.";
 
     protected override void OnInitialized()
@@ -166,13 +122,7 @@
         Preview.Changed += RefreshPreview;
         LoadPreview();
     }
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        try { await JS.InvokeVoidAsync("tableEditorModal.sync"); }
-        catch (JSDisconnectedException) { }
-        catch (ObjectDisposedException) when (previewDisposed) { }
-    }
-    private void RefreshPreview() => _ = InvokeAsync(() => { if (!previewDisposed) { LoadPreview(); StateHasChanged(); } });
+    private void RefreshPreview() => _ = InvokeAsync(() => { if (!disposed) { LoadPreview(); StateHasChanged(); } });
     private void LoadPreview()
     {
         if (previewSnapshot != null && Preview.Current is { } current && previewSnapshot.SharesPreviewWith(current))
@@ -185,34 +135,47 @@
         previewSnapshot = Preview.Current;
         previewOrder = Enumerable.Range(0, previewSnapshot?.RowCount ?? 0).ToArray();
         previewSortColumn = -1; previewSelected = null; previewDescending = false;
-        previewDraftConditions = previewConditions = Array.Empty<SearchCondition>();
+        previewConditions = Array.Empty<SearchCondition>();
         previewAdvanced = null; previewMatcher = null;
         dialogError = "";
         previewMessage = L("Click a column to sort.", "点击列名排序。");
     }
-    public void ApplySearch() => ApplyPreviewConditions(previewDraftConditions);
+    public void ApplySearch() => ApplyPreviewConditions(previewConditions);
     public async Task ApplyPreviewConditionsAsync(IReadOnlyList<SearchCondition> value)
     {
         if (previewBusy || Preview.Current is not { } original) return;
         var active = value.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray();
         if (active.Any(c => !int.TryParse(c.Column, out int index) || index < 0 || index >= original.ColumnCount || original.GetColumnType(index) == typeof(byte[]))) { dialogError = L("Select a supported search field.", "请选择受支持的搜索字段。"); return; }
-        if (!original.HasFullResult) { dialogError = L("Full-result search is unavailable for this preview. Run the query again.", "此预览无法搜索完整结果，请重新执行查询。"); return; }
         bool Matches(Func<string, object> get) => active.All(c =>
         {
             object value = get(c.Column);
             return value is not null and not DBNull && (NumericDisplay.Format(value, CultureInfo.CurrentCulture) ?? Convert.ToString(value, CultureInfo.CurrentCulture) ?? "").Contains(c.Text, StringComparison.OrdinalIgnoreCase);
         });
+        await SearchFullAsync(original, Matches, active.Select(c => c.Column), active, null);
+    }
+
+    private async Task SearchFullAsync(QueryResultSnapshot original, Func<Func<string, object>, bool> matcher,
+        IEnumerable<string> columns, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig? filters)
+    {
+        if (!original.HasFullResult) { dialogError = L("Full-result search is unavailable for this preview. Run the query again.", "此预览无法搜索完整结果，请重新执行查询。"); return; }
         previewBusy = true;
         try
         {
-            var matchColumns = active.Select(c => int.Parse(c.Column, CultureInfo.InvariantCulture)).ToArray();
-            var snapshot = original.HasArchive ? await SearchArchiveAsync(original, Matches, matchColumns) : original;
-            if (previewDisposed || !ReferenceEquals(Preview.Current, original)) return;
-            previewSnapshot = snapshot; previewMatcher = original.HasArchive ? null : Matches;
-            previewAdvanced = null; previewDraftConditions = previewConditions = active;
-            RebuildOrder(); dialogError = ""; previewMessage = L("Search applied to the complete query result.", "已搜索完整查询结果。");
+            var snapshot = original.HasArchive
+                ? await SearchArchiveAsync(original, matcher, columns.Select(c => int.Parse(c, CultureInfo.InvariantCulture)).ToArray())
+                : original;
+            if (disposed || !ReferenceEquals(Preview.Current, original)) return;
+            previewSnapshot = snapshot;
+            previewMatcher = original.HasArchive ? null : matcher;
+            previewAdvanced = AnalysisFilters.Snapshot(filters);
+            previewConditions = conditions;
+            RebuildOrder();
+            dialogError = "";
+            if (filters != null) CloseAdvancedSearch();
+            previewMessage = L("Search applied to the complete query result.", "已搜索完整查询结果。");
         }
-        catch (Exception ex) when (IsObsoleteSearch(original, ex)) { }
+        catch (Exception ex) when ((ex is OperationCanceledException or ObjectDisposedException)
+            && (disposed || !ReferenceEquals(Preview.Current, original))) { }
         catch (Exception ex) { dialogError = ex.Message; }
         finally { previewBusy = false; }
     }
@@ -223,13 +186,13 @@
         var active = value.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray();
         if (active.Any(c => !int.TryParse(c.Column, out int index) || index < 0 || index >= previewSnapshot.ColumnCount || previewSnapshot.GetColumnType(index) == typeof(byte[]))) return;
         previewAdvanced = null; previewMatcher = null;
-        previewDraftConditions = previewConditions = active;
+        previewConditions = active;
         RebuildOrder(); previewMessage = L("AND search covers loaded preview rows only. Matches displayed text, ignoring case.", "全部条件均须匹配，搜索范围为已加载的预览行。按显示文本匹配，忽略大小写。");
     }
     public void ClearSearch()
     {
         previewSnapshot = Preview.Current;
-        previewDraftConditions = previewConditions = Array.Empty<SearchCondition>();
+        previewConditions = Array.Empty<SearchCondition>();
         previewAdvanced = null; previewMatcher = null;
         dialogError = "";
         RebuildOrder(); previewMessage = L("Search cleared.", "已清除搜索。");
@@ -238,7 +201,7 @@
     {
         if (previewSnapshot == null) return;
         var indices = previewSortColumn >= 0 ? previewSnapshot.Sort(previewSortColumn, previewDescending) : Enumerable.Range(0, previewSnapshot.RowCount).ToArray();
-        previewOrder = indices.Where(i => (previewMatcher == null || previewMatcher(name => previewSnapshot.GetValue(i, int.Parse(name, CultureInfo.InvariantCulture)))) && previewConditions.All(c =>
+        previewOrder = previewMatcher == null && previewConditions.Count == 0 ? indices : indices.Where(i => (previewMatcher == null || previewMatcher(name => previewSnapshot.GetValue(i, int.Parse(name, CultureInfo.InvariantCulture)))) && previewConditions.All(c =>
         {
             int column = int.Parse(c.Column, CultureInfo.InvariantCulture);
             return !previewSnapshot.IsNull(i, column) && previewSnapshot.FormatCell(i, column).Contains(c.Text, StringComparison.OrdinalIgnoreCase);
@@ -278,7 +241,7 @@
 
     public void Dispose()
     {
-        previewDisposed = true;
+        disposed = true;
         Preview.Changed -= RefreshPreview;
         archiveSearch?.Cancel();
     }

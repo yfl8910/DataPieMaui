@@ -109,22 +109,8 @@ namespace DBUtil
             }
         }
 
-        /// <summary>
-        /// 实现释放资源的方法
-        /// </summary>
-        public void Dispose()
-        {
-            conn?.Dispose();
-        }
-
-        /// <summary>
-        /// 根据当前的数据库类型和连接字符串创建一个新的数据库操作对象
-        /// </summary>
-        /// <returns></returns>
-        public IDbAccess CreateNewAccess()
-        {
-            return DbAccessFactory.Create(ConnectionString, DataBaseType);
-        }
+        public void Dispose() => conn?.Dispose();
+        public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DataBaseType);
 
         #region 批量插入操作
 
