@@ -92,7 +92,7 @@
                 <span role="status">@L("Running…", "运行中…")</span>
                 @* A fixed place: in the toolbar it would wrap the buttons and move the editor. *@
                 @if (Context.Preview.CanCancel) { <button class="sql-cancel" data-cancel-sql @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
-                else if (Context.Operations.CanCancel) { <button class="sql-cancel" data-cancel-sql @onclick="Context.Operations.Cancel">@L("Cancel", "取消")</button> }
+                else if (Context.Operations.CanCancel) { <button class="sql-cancel" data-cancel-sql @onclick="Context.Operations.Cancel">@(Context.Operations.IsBackingUp ? L("Cancel backup", "取消备份") : L("Cancel", "取消"))</button> }
             }
         </div>
         @foreach (var tab in Queries.Items)
@@ -315,8 +315,7 @@
     }
     private void ClearPreview()
     {
-        Results.Current?.CancelCapture();
-        Results.Set(null);
+        Queries.Active.ClearResults();
         Workbench.Error = null;
         Workbench.Message = "";
         Workbench.Tab = "results";
@@ -409,7 +408,7 @@
         query.Error = null; query.Tab = "results";
         try
         {
-            await Context.Preview.LoadAsync(query.Results, sql, "SQL designer", watch, openResults: false, quick: true);
+            await Context.Preview.LoadAsync(query.Results, sql, "SQL designer", watch, openResults: false);
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException) { State.SetStatus("Query canceled.", "查询已取消。"); }
@@ -455,23 +454,26 @@
             saved = await Context.Structure.BackupAsync(backup);
         }
         query.Error = null; query.Message = ""; query.Tab = "results";
+        var before = query.Results.Current;
+        // The results read before a failure or cancellation are shown.
+        string Kept() => ReferenceEquals(before, query.Results.Current) || query.Results.Current == null ? ""
+            : L($" Results read before that are kept: {query.Results.Items.Count}.", $"已保留之前读取的 {query.Results.Items.Count} 个结果。");
         try
         {
-            await Context.Preview.LoadAsync(query.Results, sql, "SQL query", watch, openResults: false, quick: true);
-            query.Message = query.Results.Current is { Truncated: true }
-                ? L("Showing the first 100 rows. Full result has not been loaded.", "已显示前 100 行，完整结果尚未读取。")
-                : L($"{query.Results.Current?.TotalRows ?? 0:N0} rows", $"{query.Results.Current?.TotalRows ?? 0:N0} 行");
+            await Context.Preview.LoadAsync(query.Results, sql, "SQL query", watch, openResults: false);
+            var (english, chinese) = QueryPreviewService.Summary(query.Results);
+            query.Message = L(english, chinese);
             if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
-            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
+            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Items.Sum(item => item.TotalRows));
         }
         catch (OperationCanceledException)
         {
-            query.Message = L("Query canceled.", "查询已取消。");
+            query.Message = L("Query canceled.", "查询已取消。") + Kept();
             State.SetStatus("Query canceled.", "查询已取消。");
         }
         catch (Exception ex)
         {
-            query.Error = ErrorText(ex); query.Tab = "messages";
+            query.Error = ErrorText(ex); query.Tab = "messages"; query.Message = Kept().Trim();
             State.SetStatus("Query failed.", "查询失败，请查看消息。");
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
         }

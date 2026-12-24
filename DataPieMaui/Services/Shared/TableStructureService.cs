@@ -15,9 +15,7 @@ public sealed class TableStructureService(WorkspaceContext context)
     internal async Task<string?> BackupAsync(BackupOption? option)
     {
         if (option is not { Enabled: true }) return null;
-        string connection = context.Database.Connection!.ConnectionString;
-        context.State.SetStatus("Backing up the database…", "正在备份数据库…");
-        return await Task.Run(() => SQLiteBackup.Create(connection, DateTime.Now));
+        return await context.Operations.BackupAsync(context.Database.Connection!.ConnectionString);
     }
 
     public Task BackupDatabaseAsync() => context.Operations.RunAsync("Back up database", async watch =>
@@ -25,8 +23,12 @@ public sealed class TableStructureService(WorkspaceContext context)
         if (OfferBackup() is not { } option) return;
         option.Enabled = true;
         watch.Start();
-        string? path = await BackupAsync(option);
-        context.State.SetStatus("Database backed up to " + path, "数据库已备份到 " + path);
+        try
+        {
+            string? path = await BackupAsync(option);
+            context.State.SetStatus("Database backed up to " + path, "数据库已备份到 " + path);
+        }
+        catch (BackupCanceledException) { context.State.SetStatus("Backup canceled. No backup was kept.", "已取消备份，未保留备份文件。"); }
     });
 
     internal TableStructure Open(TableStruct table)
@@ -55,6 +57,13 @@ public sealed class TableStructureService(WorkspaceContext context)
                     watch.Start();
                     backup = await BackupAsync(option) ?? backup;
                     await Task.Run(() => structure.Execute(plan));
+                }
+                catch (BackupCanceledException ex)
+                {
+                    // Back to the input, as after declining the confirmation.
+                    watch.Reset();
+                    context.State.SetStatus(ex.Message, ex.ChineseMessage);
+                    continue;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

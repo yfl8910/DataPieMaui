@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using DataPieCore;
 using DataPieMaui.ViewModels;
 
 namespace DataPieMaui.Services.Shared;
@@ -19,6 +20,37 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
         cancellation!.Cancel();
         State.SetStatus("Canceling…", "正在取消…");
     }
+    /// <summary>Whether the operation that can be stopped is a backup.</summary>
+    public bool IsBackingUp { get; private set; }
+
+    /// <summary>Copies the database. Canceling also cancels the rest of the operation.</summary>
+    internal async Task<string> BackupAsync(string connectionString)
+    {
+        var gate = new object();
+        bool finished = false;
+        long shown = 0;
+        IsBackingUp = true;
+        try
+        {
+            return await RunCancelableAsync(cancellation => SQLiteBackup.Create(connectionString, DateTime.Now, percent =>
+            {
+                lock (gate)
+                {
+                    if (finished || cancellation.IsCancellationRequested || percent < 100 && Environment.TickCount64 - shown < 250) return;
+                    shown = Environment.TickCount64;
+                    if (percent == 100) State.SetStatus("Checking the backup…", "正在检查备份…");
+                    else State.SetStatus($"Backing up the database… {percent}%", $"正在备份数据库… {percent}%");
+                }
+            }, cancellation), "Backing up the database…", "正在备份数据库…");
+        }
+        catch (OperationCanceledException ex) { throw new BackupCanceledException(ex); }
+        finally
+        {
+            lock (gate) finished = true;
+            IsBackingUp = false;
+        }
+    }
+
     /// <summary>Runs one step of an operation in the background and lets the user stop it.</summary>
     internal async Task<T> RunCancelableAsync<T>(Func<CancellationToken, T> step, string status, string chineseStatus)
     {
@@ -45,6 +77,7 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
                 State.SetStatus(title + (watch.IsRunning || watch.ElapsedTicks > 0 ? " completed." : " canceled."),
                     watch.IsRunning || watch.ElapsedTicks > 0 ? "操作已完成。" : "操作已取消。");
         }
+        catch (BackupCanceledException ex) { State.SetStatus(ex.Message, ex.ChineseMessage); }
         catch (OperationCanceledException)
         {
             if (State.StatusVersion == initialVersion) State.SetStatus(title + " canceled.", "操作已取消。");
@@ -90,6 +123,7 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
                 State.SetStatus(started ? $"{title} completed in {watch.Elapsed.TotalSeconds:F1} s" : title + " canceled.",
                     started ? $"操作已完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。" : "操作已取消。");
         }
+        catch (BackupCanceledException ex) { State.SetStatus(ex.Message, ex.ChineseMessage); }
         catch (OperationCanceledException)
         {
             if (State.Converting) SetConversionCanceled();
@@ -114,4 +148,9 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     private void SetConversionCanceled() => State.SetStatus(
         "Conversion canceled before publishing.",
         "转换已取消，尚未发布输出。");
+}
+
+internal sealed class BackupCanceledException(Exception inner) : OperationCanceledException("Backup canceled. No backup was kept and nothing else was changed.", inner), ILocalizedError
+{
+    public string ChineseMessage => "已取消备份，未保留备份文件，也没有执行后续操作。";
 }

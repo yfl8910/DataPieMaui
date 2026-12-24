@@ -16,7 +16,17 @@
     {
         @if (Preview.Current is { } origin)
         {
-            <div class="preview-origin">
+            <div class="preview-origin @(Preview.Items.Count > 1 ? "preview-results" : "")">
+                @if (Preview.Items.Count > 1)
+                {
+                    <div class="preview-result-tabs" role="group" aria-label="@L("Query results", "查询结果")">
+                        @for (int i = 0; i < Preview.Items.Count; i++)
+                        {
+                            var item = Preview.Items[i];
+                            <button data-result="@(i + 1)" aria-pressed="@Aria(item == origin)" @onclick="() => Preview.Show(item)">@ResultTitle(item, i + 1)</button>
+                        }
+                    </div>
+                }
                 <span title="@origin.Connection">@origin.Connection · @(origin.Source == "SQL query" ? L("SQL query", "SQL 查询") : origin.Source)</span>
                 @if (origin.ExecutedAt is { } executedAt) { <time datetime="@executedAt.ToString("O")">@executedAt.ToLocalTime().ToString("g")</time> }
             </div>
@@ -107,7 +117,16 @@
             return L($"Preview · {shown:N0} rows", $"预览 · {shown:N0} 行");
         }
     }
+    private string ResultTitle(QueryResultSnapshot item, int number)
+    {
+        string rows = item.TotalRows.ToString("N0") + (item.HasFullResult ? "" : "+");
+        return L($"Result {number} · {rows} rows", $"结果 {number} · {rows} 行");
+    }
     private protected QueryResultSnapshot? previewSnapshot;
+    private QueryResultSnapshot? loadedResult;
+    // Search and sorting of each result, kept while another one is shown.
+    private sealed record ResultView(QueryResultSnapshot? Snapshot, int[] Order, int SortColumn, bool Descending, AnalysisFilterConfig? Filters, Func<Func<string, object>, bool>? Matcher);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<QueryResultSnapshot, ResultView> views = new();
     private CancellationTokenSource? archiveSearch;
     private protected int[] previewOrder = [];
     private const int PreviewPageSize = 100;
@@ -120,8 +139,12 @@
         LoadPreview();
     }
     private void RefreshPreview() => _ = InvokeAsync(() => { if (!disposed) { LoadPreview(); StateHasChanged(); } });
-    private void LoadPreview()
+    private protected void LoadPreview()
     {
+        // Another result was updated or removed.
+        if (loadedResult != null && ReferenceEquals(loadedResult, Preview.Current)) return;
+        var left = loadedResult;
+        loadedResult = Preview.Current;
         if (previewSnapshot != null && Preview.Current is { } current && previewSnapshot.SharesPreviewWith(current))
         {
             previewSnapshot = current;
@@ -129,11 +152,17 @@
         }
         archiveSearch?.Cancel();
         searchDialogOpen = false;
+        if (left != null && Preview.Contains(left)) views.AddOrUpdate(left, new(previewSnapshot, previewOrder, previewSortColumn, previewDescending, previewAdvanced, previewMatcher));
+        dialogError = "";
+        if (Preview.Current != null && views.TryGetValue(Preview.Current, out var view))
+        {
+            (previewSnapshot, previewOrder, previewSortColumn, previewDescending, previewAdvanced, previewMatcher) = view;
+            return;
+        }
         previewSnapshot = Preview.Current;
         previewOrder = Enumerable.Range(0, previewSnapshot?.RowCount ?? 0).ToArray();
         previewSortColumn = -1; previewDescending = false;
         previewAdvanced = null; previewMatcher = null;
-        dialogError = "";
     }
     private async Task SearchFullAsync(QueryResultSnapshot original, Func<Func<string, object>, bool> matcher,
         IEnumerable<string> columns, AnalysisFilterConfig filters)

@@ -24,7 +24,12 @@
 .sql-result-tabs { border-bottom:1px solid var(--border); }
 .sql-result-tabs > span { margin-left:auto; font-size:12px; color:var(--muted); }
 .workspace-session.sql-inline-results { min-height:140px; overflow:hidden; }
-.workspace-session.sql-inline-results .preview-origin { display:none; }
+.workspace-session.sql-inline-results .preview-origin:not(.preview-results) { display:none; }
+/* The connection is already shown above the page. */
+.sql-inline-results .preview-results > :not(.preview-result-tabs) { display:none; }
+.preview-result-tabs { display:flex; flex-wrap:wrap; gap:4px; max-height:58px; overflow-y:auto; scrollbar-width:thin; }
+.workspace-session .preview-result-tabs button { flex:none; min-height:26px; padding:3px 9px; font-size:12px; white-space:nowrap; }
+.preview-result-tabs button:focus-visible { outline-offset:-2px; }
 .workspace-session.sql-inline-results .preview-page { padding:6px 0; gap:6px; }
 .sql-inline-results .table-scroll table { font-size:11px; line-height:1.35; }
 .sql-inline-results .table-scroll th { padding:3px 7px; }

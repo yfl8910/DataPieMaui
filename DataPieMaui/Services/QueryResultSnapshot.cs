@@ -65,12 +65,36 @@ public sealed class QueryResultSnapshot : IDisposable
 
 public sealed class QueryResultSession
 {
+    private QueryResultSnapshot[] items = [];
+    /// <summary>The results of the SQL that ran last, in order.</summary>
+    public IReadOnlyList<QueryResultSnapshot> Items => items;
+    /// <summary>The result shown now.</summary>
     public QueryResultSnapshot? Current { get; private set; }
+    /// <summary>How many further results were not kept.</summary>
+    public int Omitted { get; private set; }
     public event Action? Changed;
-    public void Set(QueryResultSnapshot? snapshot)
+    public void Set(QueryResultSnapshot? snapshot) => Set(snapshot == null ? [] : [snapshot]);
+    public void Set(QueryResultSnapshot[] snapshots, int omitted = 0)
     {
-        var previous = Current; Current = snapshot;
+        Omitted = omitted;
+        Update(snapshots, snapshots.FirstOrDefault());
+    }
+    public bool Contains(QueryResultSnapshot snapshot) => Array.IndexOf(items, snapshot) >= 0;
+    public void Show(QueryResultSnapshot snapshot)
+    {
+        if (Contains(snapshot) && !ReferenceEquals(snapshot, Current)) Update(items, snapshot);
+    }
+    /// <summary>Replaces one result and keeps the others. Does nothing when it is no longer here.</summary>
+    internal bool Replace(QueryResultSnapshot old, QueryResultSnapshot snapshot)
+    {
+        if (!Contains(old)) return false;
+        Update(items.Select(item => ReferenceEquals(item, old) ? snapshot : item).ToArray(), ReferenceEquals(Current, old) ? snapshot : Current);
+        return true;
+    }
+    private void Update(QueryResultSnapshot[] snapshots, QueryResultSnapshot? current)
+    {
+        var previous = items; items = snapshots; Current = current;
         try { Changed?.Invoke(); }
-        finally { if (!ReferenceEquals(previous, snapshot)) previous?.Dispose(); }
+        finally { foreach (var item in previous) if (!snapshots.Contains(item)) item.Dispose(); }
     }
 }

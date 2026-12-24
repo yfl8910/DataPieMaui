@@ -41,6 +41,8 @@ public static class SqlRisk
 
     private static bool Is(this SQLiteTableSql.Token token, HashSet<string> words) => !token.Quoted && words.Contains(token.Text);
 
+    internal static bool StartsStatement(SQLiteTableSql.Token token) => token.Is(StatementWords);
+
     public static IReadOnlyList<SqlWarning> Analyze(string sql, string databaseType)
     {
         bool sqlServer = databaseType == "SQLSERVER";

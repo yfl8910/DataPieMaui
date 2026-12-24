@@ -23,6 +23,8 @@ internal static class TestAccess
 internal sealed class PreviewHarness : QueryResultsView
 {
     public void Initialize() => base.OnInitialized();
+    /// <summary>Takes over the shown result, for sessions that change while nothing is rendered.</summary>
+    public void Reload() => LoadPreview();
     public object[] Shown(int column) => previewOrder.Select(i => previewSnapshot!.GetValue(i, column)).ToArray();
     public string Error => dialogError;
     public Task SearchAsync(params (string Column, string Text)[] contains) => ApplyAdvancedAsync(new([new(contains.Select((c, i) => new AnalysisFilterRule("r" + i, c.Column, "Contains", [c.Text])).ToArray())]));

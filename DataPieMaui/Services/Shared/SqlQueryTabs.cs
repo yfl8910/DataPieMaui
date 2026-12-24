@@ -23,7 +23,11 @@ public sealed class SqlQueryTab
     /// <summary>Whether its SQL is being executed without reading a result.</summary>
     internal bool Executing { get; set; }
     internal bool IsBlank => string.IsNullOrWhiteSpace(Sql);
-    internal void Release() { Results.Current?.CancelCapture(); Results.Set(null); }
+    internal void ClearResults()
+    {
+        foreach (var result in Results.Items) result.CancelCapture();
+        Results.Set(null);
+    }
 }
 
 public sealed class TooManyQueriesException() : InvalidOperationException($"Up to {SqlQueryTabs.Limit} queries can be open. Close one first."), DataPieCore.ILocalizedError
@@ -116,7 +120,7 @@ public sealed class SqlQueryTabs
     internal void Load(IReadOnlyList<SqlDraft> drafts)
     {
         ForgetClosed();
-        foreach (var tab in items) tab.Release();
+        foreach (var tab in items) tab.ClearResults();
         items.Clear();
         foreach (var draft in drafts.Take(Limit)) items.Add(new(this, draft.Number) { Sql = draft.Sql, FileName = draft.FileName });
         if (items.Count == 0) items.Add(new(this, 1));
@@ -128,7 +132,7 @@ public sealed class SqlQueryTabs
     private void ForgetClosed()
     {
         var last = closed; closed = null;
-        last?.Tab.Release();
+        last?.Tab.ClearResults();
     }
 }
 

@@ -743,6 +743,7 @@ try
     await ExportChecks.Run(root, Test);
     await SqlEditorChecks.Run(root, Test);
     await SqlDraftChecks.Run(root, Test);
+    await MultiResultChecks.Run(root, Test);
     await MessageChecks.Run(root, Test);
     await SQLiteImportChecks.Run(root, Test);
     await SqlFormattingChecks.Run(Test);

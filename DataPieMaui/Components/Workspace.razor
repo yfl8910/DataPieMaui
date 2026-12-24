@@ -95,7 +95,7 @@
                 <button data-restore-query @onclick="RestoreQuery">@L("Undo", "撤销关闭")</button>
             }
             @if (Controller.Context.State.Converting) { <button class="danger" @onclick="Controller.Conversion.CancelConversion">@L("Cancel conversion", "取消转换")</button> }
-            @if (Controller.Context.Operations.CanCancel) { <button class="danger" data-cancel-execution @onclick="Controller.Context.Operations.Cancel">@L("Cancel execution", "取消执行")</button> }
+            @if (Controller.Context.Operations.CanCancel) { <button class="danger" data-cancel-execution @onclick="Controller.Context.Operations.Cancel">@(Controller.Context.Operations.IsBackingUp ? L("Cancel backup", "取消备份") : L("Cancel execution", "取消执行"))</button> }
             @if (Controller.Context.Preview.CanCancel) { <button @onclick="Controller.Context.Preview.Cancel">@L("Cancel query", "取消查询")</button> }
         </footer>
     </div>

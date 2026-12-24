@@ -17,16 +17,16 @@ public static class QueryPreview
     }
 
     internal static (QueryPreviewResult Preview, QueryResultArchive Archive) LoadFull(string connectionString, string databaseType,
-        string sql, int limit, Action<QueryPreviewResult> previewReady, CancellationToken cancellation)
+        string sql, int limit, Action<QueryPreviewResult> previewReady, CancellationToken cancellation, int resultIndex = 0)
     {
         cancellation.ThrowIfCancellationRequested();
         ConnectionAccess.EnsureQueryAllowed(connectionString, databaseType, sql);
         using var access = DbAccessFactory.Create(connectionString, databaseType);
-        return LoadFull(access, sql, limit, previewReady, cancellation);
+        return LoadFull(access, sql, limit, previewReady, cancellation, resultIndex);
     }
 
     public static (QueryPreviewResult Preview, QueryResultArchive Archive) LoadFull(IDbAccess access, string sql, int limit,
-        Action<QueryPreviewResult> previewReady = null, CancellationToken cancellation = default)
+        Action<QueryPreviewResult> previewReady = null, CancellationToken cancellation = default, int resultIndex = 0)
     {
         ValidateLimit(limit);
         QueryResultArchive archive = null;
@@ -34,7 +34,15 @@ public static class QueryPreview
         {
             var preview = Execute(access.conn, sql, 1000, cancellation, (_, reader) =>
             {
-                archive = QueryResultArchive.Capture(reader, limit, previewReady, cancellation, out var first);
+                for (int skip = resultIndex; reader.FieldCount == 0 || skip > 0;)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (reader.FieldCount > 0) skip--;
+                    if (reader.NextResult()) continue;
+                    if (resultIndex == 0) break;
+                    throw new QueryResultMissingException();
+                }
+                archive = QueryResultArchive.Capture(DBUtil.SqlServerValueReader.Wrap(reader), limit, previewReady, cancellation, out var first);
                 return first;
             });
             return (preview, archive);
@@ -52,7 +60,7 @@ public static class QueryPreview
         ValidateLimit(limit);
         return Execute(access.conn, sql, commandTimeout, cancellation, (command, reader) =>
         {
-            var result = QueryPreviewResult.Read(reader, limit);
+            var result = QueryPreviewResult.Read(DBUtil.SqlServerValueReader.Wrap(reader), limit);
             if (result.Truncated) command.Cancel();
             return result;
         });
@@ -63,7 +71,8 @@ public static class QueryPreview
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
     }
 
-    private static T Execute<T>(IDbConnection connection, string sql, int timeout, CancellationToken cancellation,
+    /// <summary>The reader is not wrapped: SQL Server values depend on the columns of each result.</summary>
+    internal static T Execute<T>(IDbConnection connection, string sql, int timeout, CancellationToken cancellation,
         Func<IDbCommand, IDataReader, T> read)
     {
         if (timeout < 0) throw new ArgumentOutOfRangeException(nameof(timeout));
@@ -76,7 +85,7 @@ public static class QueryPreview
             command.CommandTimeout = timeout;
             using var registration = DbCommandCancellation.Register(command, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            using var reader = DBUtil.SqlServerValueReader.Wrap(command.ExecuteReader());
+            using var reader = command.ExecuteReader();
             T result = read(command, reader);
             cancellation.ThrowIfCancellationRequested();
             return result;
@@ -86,4 +95,10 @@ public static class QueryPreview
             throw new OperationCanceledException("Query canceled.", ex, cancellation);
         }
     }
+}
+
+/// <summary>The SQL returned fewer results than when it ran first.</summary>
+public sealed class QueryResultMissingException() : InvalidOperationException("The query no longer returns this result. Run it again."), ILocalizedError
+{
+    public string ChineseMessage => "再次执行后没有返回这个结果，请重新运行查询。";
 }
