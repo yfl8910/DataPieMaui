@@ -15,19 +15,26 @@ A Windows desktop workspace for querying, importing, exporting, designing tables
 
 - Connect to SQL Server using Windows or SQL Server authentication, open a local SQLite database, or create a blank SQLite database and connect automatically without saving its connection configuration.
 - Navigate between Blazor pages without losing SQL or form inputs; review operations in shared confirmation dialogs and a persistent status bar.
-- Save and manage database connections.
-- Browse tables, views, and stored procedures in a dedicated Database objects page, with search, type filtering, and column details.
-- Generate SELECT, UPDATE, and DELETE statements and execute SQL.
-- Preview query results in the main workspace with dynamic columns, typed sorting, pagination, and full-result search.
+- Save, rename, edit, and delete connections. The most recently used come first, and a connection can be made read-only.
+- Browse tables, views, and stored procedures in a dedicated Database objects page, with search, type filtering, and a data preview.
+- Add, change, and delete table columns and indexes after reviewing the SQL.
+- Back up a SQLite database with one click, or before a risky action.
+- Write SQL with highlighting, formatting, and suggestions for tables, views, columns, and keywords. Run everything or only the selection, and keep up to 10 queries open.
+- Keep SQL drafts and the last 20 statements for each database, and open or save `.sql` files.
+- Join tables, choose fields, and add filters in a visual SQL designer.
+- Confirm SQL that may change data or structure, with warnings for UPDATE/DELETE without WHERE, TRUNCATE, and DROP. Cancel SQL while it runs.
+- Preview query results below the editor with dynamic columns, typed sorting, and full-result search.
 - Export queries and tables to Excel or CSV; export multiple tables or views to worksheets or separate CSV files.
+- Customize an export with chosen fields, filters, row limits, CSV encoding, and dated file names, and save it as a plan.
 - Import Excel, CSV, or a matching table from a SQLite database through Import a file; use Batch import for CSV/XLSX folders. Optional field-length validation reports SQL Server field-length problems.
 - Design tables from Excel worksheets, review CREATE TABLE SQL, and open a separate table data editor from SQL query, Import data or Database objects.
 - Add, edit, and delete table records in editor tabs, with full-table paging, current-page selection, modal dialogs, and conflict checks; drop entire tables through Database objects.
 - Run selected procedures without parameters, or run SQL Server procedures individually with typed parameter inputs, review, OUTPUT values, and RETURN codes.
 - View and edit supported SQL Server and SQLite view/procedure definitions with diff review and explicit save confirmation.
-- Convert SQL Server databases to SQLite, with warnings for unsupported view or procedure SQL.
+- Convert SQL Server databases to SQLite, with progress, cancellation, and warnings for unsupported view or procedure SQL.
 - Export SQL Server schemas, supported tables, primary keys, defaults, views and stored procedures to a creation script, with skipped-object and dependency warnings.
 - Generate a SQL Server schema/procedure script from SQLite without copying rows or executing it against a server.
+- Switch the interface between English and Simplified Chinese.
 
 ## SQLite passwords
 
@@ -94,17 +101,17 @@ The sidebar follows this order. Database operations become available after conne
 | Menu | Purpose |
 | --- | --- |
 | Database connection | Connect, create a blank SQLite database, or manage saved connections |
-| Database objects | Browse object categories and column metadata; view definitions on demand |
-| SQL query | Generate SQL, preview results, run statements, and export |
+| Database objects | Browse objects, preview data, change columns and indexes, back up SQLite, and view definitions |
+| SQL query | Write or design SQL in several queries, preview results, run statements, and export |
 | Import data | Import a file/folder, export a template, or clear table data |
 | Batch export | Export selected tables/views to Excel or CSV, with chosen fields, filters, and saved plans |
+| Table from Excel | Create table structure from Excel |
 | Stored procedures | Run procedures and inspect/edit supported definitions |
 | Database migration | Convert SQL Server to SQLite, export SQL Server object scripts, or generate SQL Server scripts from SQLite |
-| Table from Excel | Create table structure from Excel |
 | About | Application information and the error log folder |
 
 1. Open **Database connection** and connect to SQL Server or SQLite. In the **SQLite** tab, **Create blank database and connect** opens a save picker, creates a valid empty `.db` file and connects without saving its connection configuration. Existing files are never overwritten; choose a new filename. Canceling the picker preserves the current connection. Use **Table from Excel** afterward to create tables.
-2. Open **SQL query**, select a table to generate SQL or enter your own statement, and click **Run query**.
+2. Open **SQL query**, double-click a table to generate SELECT or enter your own statement, and click **Run query**.
 3. View the first 100 rows below the editor and click column headers to sort them. Use **Load full result** to search or export everything.
 4. Use the export buttons for the full query result, or **Batch export** for selected tables and views.
 5. Use **Import data** for its **Import a file** and **Batch import** tabs; **Clear data** empties the target table while keeping its structure.
@@ -115,9 +122,29 @@ On **Import data**, select a **Target table** and click **Query&Edit** to open a
 
 When saved connections exist, **Database connection** opens on the **Saved connections** list: click **Connect** on a row, or **New connection** for the SQL Server and SQLite forms. Without saved connections it opens the form directly. If a saved SQLite connection fails, its row expands so you can enter the password. **More → Connection details** shows a read-only connection string with passwords hidden. **More → Edit** changes the name, the SQLite file, or the SQL Server server, database, and authentication; leave the password blank to keep the saved one. **Read-only** blocks changes through that connection. Saving does not test the connection, and an open connection keeps its current settings until you reconnect. Removing a saved connection removes its configuration, not the database.
 
-Successful exports append the output file's full path to the bottom status message alongside the completion information. Batch CSV export lists the generated file paths. Shared workspace failures display the full exception, including inner exceptions and stack traces, and send it to Trace; this does not create a dedicated on-disk log file.
+Successful exports append the output file's full path to the bottom status message alongside the completion information. Batch CSV export lists the generated file paths. Failures show a short message in a dialog; the call stack goes to the [error log](#local-data-and-conversion). A failed Excel or CSV export keeps an existing file with the same name.
 
-On **SQL query**, **Query&Edit** beside the table selector opens the selected table in the same independent editor. It uses the selected table, not the SQL text or query result, and preserves the SQL draft, preview and selection. SQL Server choices distinguish schemas; generated SELECT/UPDATE/DELETE statements and whole-table exports use the selected schema-qualified table.
+### SQL query
+
+The left side lists tables and views with a search box; double-click a name to generate SELECT. SQL Server names distinguish schemas. The [user guide](USER-GUIDE.md#3-query-search-and-export) explains each step.
+
+- **Editor:** line numbers, highlighting, **Format**, and suggestions while you type. Ctrl+Space opens the suggestions and Ctrl+Enter runs the query. When part of the SQL is selected, only that part runs.
+- **Queries:** **New query** or Ctrl+T keeps up to 10 queries open, each with its own SQL, results, and messages. One query runs at a time.
+- **Drafts and files:** the SQL of all queries is saved for each database and restored after reconnecting. Ctrl+O and Ctrl+S open and save `.sql` files.
+- **History:** the last 20 statements per database, including failed ones. Drafts and history are stored on this computer as plain text; clear **Save on this computer** to turn this off and delete them.
+- **More:** SELECT, UPDATE, and DELETE templates, `.sql` files, **Execute SQL…**, and **Clear editor**.
+
+**SQL designer** builds a SELECT from several tables or views. Tick the output fields, then set aliases, order, sorting, and AND filters. Connect two fields to join their tables with INNER JOIN or LEFT JOIN; when field names and types suggest a single match, the join is added automatically. **Preview data** shows the first 100 rows, and **Use this SQL** places the statement in the editor.
+
+### SQL safeguards and read-only connections
+
+**Run query** runs a plain query directly. UPDATE or DELETE without WHERE, TRUNCATE, and DROP list their effect and ask first; other statements that may change data or structure show their SQL and ask, too. While **Execute SQL…** is running it can be canceled: unfinished changes are rolled back, and statements committed earlier are kept.
+
+**Read-only** on a new or saved connection blocks changes to data and structure through that connection, and the header shows a badge. SQLite enforces this itself. For SQL Server the app blocks write statements and stored procedures, so use a database account with read permission only when you need a strict limit.
+
+### Batch export
+
+**Export Excel** and **CSV folder** export all data of the selected tables and views. **Custom export…** opens a separate window for one export: choose fields, a filter, or a row limit for each object, the file format, CSV encoding and separator, and a file name with `{date}`, `{time}`, or `{name}`. **Save as plan** stores the objects and settings for the current database. Closing the window clears settings that were not saved as a plan.
 
 ### Import data layout and validation
 
@@ -145,13 +172,13 @@ If opening a modal via JavaScript fails or times out, its controls remain availa
 
 ### Database objects
 
-**Database objects** is an independent sidebar page in the **Browse and query** navigation group. The searchable object list is on the left and the selected object's actions and data preview are on the right; **↻ Refresh objects** reloads the list.
+**Database objects** is an independent sidebar page in the **Browse and query** navigation group. The searchable object list is on the left and the selected object's actions and data preview are on the right; **↻ Refresh objects** reloads the list. For SQLite, **Back up** creates a checked, timestamped copy beside the database file.
 
 Objects are grouped into **Tables**, **Views**, and **Stored procedures**, with a matching-object count for each category. Names include the schema where available and sort by schema and name within each category. Search matches object names and schemas.
 
-Select a table to inspect column names, types, primary keys, auto-generated IDs, nullability, computed fields, and defaults. SQL Server character lengths, decimal precision/scale, and temporal scale are formatted from metadata; spatial columns are included. SQLite defaults, generated columns, and rowid identity details load only when a table is selected. Indexes, unique/check constraints, and foreign key details are explicitly marked as not loaded, rather than absent.
+Select a table to preview its first 100 rows. **Show structure** lists column names, types, primary keys, auto-generated IDs, nullability, computed fields, and defaults, and its **Indexes** tab lists the indexes. SQL Server character lengths, decimal precision/scale, and temporal scale are formatted from metadata; spatial columns are included. SQLite defaults, generated columns, and rowid identity details load only when a table is selected. Check constraints and foreign keys are not listed.
 
-Table structure is read-only here: column renaming, type changes, and constraint editing are not implemented. Select a table and click **Query&Edit** to open its data editor; this is also available from Import data. **View definition** loads one view or procedure definition into a read-only dialog on request; opening this page does not load SQL bodies. For supported definition editing, use the definition actions on **Batch export** or **Stored procedures**. SQLite procedure parameter metadata is shown as not loaded. **↻ Refresh objects** reloads the cached object list and clears the selected details.
+Columns can be added, renamed, changed, or deleted, and indexes can be created or deleted. The complete SQL is shown first, and a rejected change is rolled back. Changing a type, default, or empty-value rule in SQLite rebuilds the table. Check constraints and foreign keys cannot be edited here. See [Change columns and indexes](USER-GUIDE.md#change-columns-and-indexes). Select a table and click **Query&Edit** to open its data editor; this is also available from Import data. **View definition** loads one view or procedure definition into a read-only dialog on request; opening this page does not load SQL bodies. For supported definition editing, use the definition actions on **Batch export** or **Stored procedures**. SQLite procedure parameter metadata is shown as not loaded. **↻ Refresh objects** reloads the cached object list and clears the selected details.
 
 The table action bar shows **Import file → Export Excel → Query&Edit → Show structure → More**; **More** contains **Clear Data** and **Drop table**. Import opens a dialog bound to the selected table and appends `.xlsx`, `.xls`, `.csv`, or `.db` data using the existing import pipeline; length validation is optional and off by default. SQLite source databases must contain a table with the same name. Export Excel exports all table rows using MiniExcel and reports the full output path in the status bar. Clear Data requires confirmation and removes all rows while keeping the table structure, using the same operation as Import data. Drop table requires confirmation and removes both structure and data; SQL Server targets are schema-qualified, and SQLite tables referenced by foreign keys are rejected. Successful deletion clears the selected details and stale query results and refreshes the schema. Shared table actions and import/button components are reused by the existing import and query export workflows.
 
@@ -169,9 +196,7 @@ SQLite automatically creates the internal `sqlite_sequence` table when an AUTOIN
 
 ### Drop a table
 
-**Show structure** lists columns and indexes and can add, edit, or delete them after showing the SQL. SQLite databases have a **Back up** button, and risky table actions offer to back up first. See the [user guide](USER-GUIDE.md).
-
-Select the table in **Database objects**, then choose **More → Drop table**. Confirm before permanently deleting the table structure and all data. Cancel leaves it intact. SQLite incoming foreign keys block deletion; SQL Server enforces database dependencies. Successful deletion refreshes the table lists and clears stale selections and query previews. Use a Table editor tab to edit records.
+Select the table in **Database objects**, then choose **More → Drop table**. Confirm before permanently deleting the table structure and all data. Cancel leaves it intact. For SQLite, the confirmation offers **Back up the database first**, which is not selected by default. SQLite incoming foreign keys block deletion; SQL Server enforces database dependencies. Successful deletion refreshes the table lists and clears stale selections and query previews. Use a Table editor tab to edit records.
 
 ### Table editor
 
@@ -179,7 +204,7 @@ Query results and table editing share the Table editor component. SQL queries an
 
 There is no standalone Table Edit menu. Open a **Table editor** tab using **SQL query → Table → Query&Edit**, **Import data → Target table → Query&Edit**, or select a table on **Database objects** and click **Query&Edit**. SQL Server table choices include the schema. Each editor tab stays bound to its original database and table, even if the main workspace changes connections.
 
-The editor reads 100 records per page and can page through the entire table; it does not share the query preview's 100-row limit. Rows are ordered by the primary key or discovered unique identifier when available. Composite primary keys are supported. SQL Server tables without primary keys use an enabled, unfiltered unique index with nonnullable key columns when available. Ordinary keyless SQLite tables use an unshadowed internal rowid, which is kept out of the grid and export. Otherwise original comparable column values locate records; zero or multiple affected rows roll back the whole edit/delete transaction. Unsupported fields remain read-only without disabling other editable fields. If no usable comparison columns or rowid exist, editing remains unavailable. The editor does not offer arbitrary SQL. Its inline search supports multiple AND conditions; **Advanced filters** additionally supports typed comparisons, ranges, multiple values and NULL checks, combined with AND. Applying simple search replaces the editor's advanced filters. Search runs against the entire table before counts/paging; paging, refresh, editing and exporting preserve applied conditions. Invalid values retain prior results and active filters. **Clear search** returns to the full table. Read-only query previews search the complete captured result; text comparisons ignore case and sorting uses the displayed matches.
+The editor reads 100 records per page and can page through the entire table; it does not share the query preview's 100-row limit. **Count matching rows** shows the total and the number of pages. Opening a table that is already open in the same connection returns to its tab, with filters, page, and drafts intact. For common key types, moving to the next or previous page continues from the last key, so rows are not skipped after earlier records are deleted. Rows are ordered by the primary key or discovered unique identifier when available. Composite primary keys are supported. SQL Server tables without primary keys use an enabled, unfiltered unique index with nonnullable key columns when available. Ordinary keyless SQLite tables use an unshadowed internal rowid, which is kept out of the grid and export. Otherwise original comparable column values locate records; zero or multiple affected rows roll back the whole edit/delete transaction. Unsupported fields remain read-only without disabling other editable fields. If no usable comparison columns or rowid exist, editing remains unavailable. The editor does not offer arbitrary SQL. Its inline search supports multiple AND conditions; **Advanced filters** additionally supports typed comparisons, ranges, multiple values and NULL checks, combined with AND. Applying simple search replaces the editor's advanced filters. Search runs against the entire table before counts/paging; paging, refresh, editing and exporting preserve applied conditions. Invalid values retain prior results and active filters. **Clear search** returns to the full table. Read-only query previews search the complete captured result; text comparisons ignore case and sorting uses the displayed matches.
 
 #### Add records
 
@@ -214,7 +239,7 @@ Drafts block paging and refresh. Closing an editor with a modified draft asks wh
 
 For operations with a save picker or confirmation dialog, elapsed-time measurement starts after the final confirmation, excluding time spent choosing a destination or waiting to confirm.
 
-The main workspace serializes its operations and disables navigation and operation buttons while one runs; conversion cancellation remains available in the status bar. Each independent table editor has its own operation guard and remains bound to its original connection. Confirmation dialogs support keyboard focus and Escape to cancel. Native Windows file pickers remain in use for opening files and choosing export destinations.
+While a query or preview is being read, you can switch pages, browse objects, and open table editors; operations that write or change the connection wait until it finishes. Writing operations run one at a time and disable the page while they run; converting a database and executing SQL can be canceled from the status bar. Each independent table editor has its own operation guard and remains bound to its original connection. Confirmation dialogs support keyboard focus and Escape to cancel. Native Windows file pickers remain in use for opening files and choosing export destinations.
 
 ### Local data and conversion
 
@@ -333,7 +358,7 @@ These checks exercise dragging, resizing, viewport bounds, maximize/restore, bus
 ## UI architecture
 
 - `Components/Workspace.razor` hosts the editor tabs; `Components/TableEditor.razor` provides paging, page selection, and add/edit/delete dialogs. `DataPieCore/TableEditorSession.cs` owns the bound connection/table, metadata, validation, parameterized writes, and conflict checks.
-- `Components/Pages/DatabaseSchemaView.razor` is the independent schema-browser page. It uses cached object lists, selected-table SQLite detail reads, and single-object definition loading; table-structure editing is not implemented.
+- `Components/Pages/DatabaseSchemaView.razor` is the independent schema-browser page. It uses cached object lists, selected-table SQLite detail reads, single-object definition loading, and column and index changes.
 - `Components/TableEditor.razor` renders both read-only previews and editable table sessions. `Components/Shared/TableDataGrid.razor` shares grid rendering across both modes. The old Query results page and host are removed. `IDesktopServices.ShowTablePreviewAsync` reuses the preview tab; `CopyTextAsync` supplies clipboard access.
 - `MainPage.cs` hosts the main `BlazorWebView` and provides a native fallback when WebView2 is missing.
 - `Components/Workspace.razor` provides navigation and the status bar; `Components/Pages/` contains the business pages, and `Components/Shared/` contains shared controls and dialogs.
