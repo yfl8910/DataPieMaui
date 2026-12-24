@@ -184,6 +184,53 @@ internal static class SqlProtectionChecks
                 context.Dialogs.Complete(true); await clear;
             });
         });
+        const string slow = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<4000000000) INSERT INTO C SELECT count(*) FROM c;";
+        await test("Canceling SQL rolls back unfinished changes and keeps committed statements", async () =>
+        {
+            string encrypted = Path.Combine(root, "cancel-cipher.db");
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = encrypted, Password = "pw", Pooling = false }.ToString())) { db.Open(); using var create = db.CreateCommand(); create.CommandText = "CREATE TABLE C(A INTEGER)"; create.ExecuteNonQuery(); }
+            Scalar("CREATE TABLE C(A INTEGER)");
+            foreach (string value in new[] { connection, ConnectionCredentials.WithSqlitePassword("Data Source=" + encrypted, "pw") })
+            {
+                long Rows() { using var access = DbAccessFactory.Create(value, "SQLITE"); return Convert.ToInt64(access.GetDataTable("SELECT COUNT(*) FROM C").Rows[0][0]); }
+                async Task<bool> Canceled(string sql, int delay = 1500)
+                {
+                    using var source = new CancellationTokenSource();
+                    var run = Task.Run(() => { using var access = DbAccessFactory.Create(value, "SQLITE"); return access.ExecuteSql(sql, source.Token); });
+                    await Task.Delay(delay); source.Cancel();
+                    try { await run.WaitAsync(TimeSpan.FromSeconds(10)); return false; } catch (OperationCanceledException) { return true; }
+                }
+                Check(await Canceled("INSERT INTO C VALUES(1);" + slow) && Rows() == 1, "The finished statement was lost or the canceled one was kept");
+                Check(await Canceled("BEGIN; INSERT INTO C VALUES(2);" + slow + "COMMIT;") && Rows() == 1, "An open transaction was kept");
+                Check(await Canceled(string.Concat(Enumerable.Repeat("INSERT INTO C VALUES(3);", 100_000))) && Rows() is > 1 and < 100_001, "A script of short statements did not stop");
+                using (var access = DbAccessFactory.Create(value, "SQLITE")) using (var source = new CancellationTokenSource())
+                {
+                    access.ExecuteSql("DELETE FROM C WHERE A=3", source.Token); Check(Rows() == 1, "A statement that was not canceled failed");
+                    source.Cancel(); try { access.ExecuteSql("DELETE FROM C", source.Token); throw new Exception("Canceled statement ran"); } catch (OperationCanceledException) { }
+                }
+                Check(Rows() == 1, "A statement ran after being canceled");
+            }
+        });
+        await test("Execute SQL can be canceled from the workspace", async () =>
+        {
+            var workspace = new WorkspaceController(desktop, Path.Combine(root, "store.db")); var context = workspace.Context; var runner = context.Operations;
+            await context.Database.ConnectAsync(new("SQLITE", connection, "data")); context.State.DatabaseType = "SQLITE"; await context.RefreshSchemaAsync();
+            var page = new QueryPage { Workspace = workspace }; object? before = Scalar("SELECT COUNT(*) FROM C");
+            await Microsoft.AspNetCore.Components.Dispatcher.CreateDefault().InvokeAsync(async () =>
+            {
+                context.Form.Sql = slow; var run = page.ExecuteSqlAsync();
+                for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
+                Check(!runner.CanCancel, "Canceling was offered before the confirmation"); context.Dialogs.Complete(true);
+                for (int i = 0; i < 500 && !runner.CanCancel; i++) await Task.Delay(10);
+                Check(runner.CanCancel && context.State.ChineseStatus == "正在执行 SQL…", "Canceling was not offered"); await Task.Delay(100);
+                runner.Cancel(); Check(!runner.CanCancel, "Canceling was offered twice"); await run.WaitAsync(TimeSpan.FromSeconds(10));
+                Check(context.State.ChineseStatus == "SQL 执行已取消。" && context.SqlWorkbench is { Error: null, Tab: "messages" } bench && bench.Message.Contains("rolled back") && !runner.IsRunning && !context.State.Busy, "Cancellation was not reported");
+                Check(Equals(Scalar("SELECT COUNT(*) FROM C"), before), "Canceled SQL changed data");
+                context.Form.Sql = "INSERT INTO C VALUES(9)"; run = page.ExecuteSqlAsync();
+                for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
+                context.Dialogs.Complete(true); await run; Check(context.SqlWorkbench.Message.Contains("1") && !runner.CanCancel, "SQL did not run after a cancellation");
+            });
+        });
         if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Read-only SQL Server connections read but cannot change anything", () => SqlServer(server));
     }
 
@@ -208,6 +255,14 @@ internal static class SqlProtectionChecks
             string details = string.Join(",", access.ReadTable("s", "T").Columns.Select(c => $"{c.Name}:{c.DisplayType("SQLSERVER")}:{(c.IsPrimaryKey ? "P" : "")}{(c.IsIdentity ? "I" : "")}{(c.IsNullable ? "N" : "")}{(c.IsComputed == true ? "C" : "")}{c.Default}"));
             Check(details == "K2:nvarchar(20):P,K1:int:PI,V:decimal(9,3):N((7)),W:int:NC", "Columns are wrong: " + details);
             try { access.ReadTable("s", "Missing"); throw new Exception("Missing table was read"); } catch (InvalidOperationException) { }
+            // A canceled script must not leave its transaction or locks behind, even in a pooled connection.
+            string pooled = new SqlConnectionStringBuilder(builder.ToString()) { Pooling = true, InitialCatalog = name }.ToString();
+            foreach (string sql in new[] { "UPDATE T SET A=50 WHERE Id=1; WAITFOR DELAY '00:01:00'", "BEGIN TRAN; UPDATE T SET A=60; WAITFOR DELAY '00:01:00'; COMMIT" })
+            {
+                using var source = new CancellationTokenSource(1500); var watch = System.Diagnostics.Stopwatch.StartNew(); bool canceled = false;
+                try { using var writer = DbAccessFactory.Create(pooled, "SQLSERVER"); writer.ExecuteSql(sql, source.Token); } catch (OperationCanceledException) { canceled = true; }
+                Check(canceled && watch.Elapsed.TotalSeconds < 15 && Convert.ToInt32(On(name, "SET LOCK_TIMEOUT 2000; SELECT SUM(A) FROM T")) == 52, "Canceled SQL Server script left changes or locks");
+            }
             var structure = new TableStructure(locked, "SQLSERVER", "dbo", "T");
             Check(structure.ReadIndexes().Count == 1 && QueryPreview.Load(locked, "SQLSERVER", "SELECT * FROM T", 10).RowCount == 2, "Read failed");
             using (var session = TableEditorSession.Open(locked, "SQLSERVER", "dbo", "T")) Check(!session.CanEdit && !session.CanInsert && session.Data.Rows.Count == 2, "Table editor allowed changes");

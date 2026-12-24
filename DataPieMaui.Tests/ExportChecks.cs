@@ -175,7 +175,7 @@ internal static class ExportChecks
 
             foreach (var item in context.Exports) item.Selected = false;
             await export.SelectPlanAsync(export.Plans[0].Id); var deleting = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await deleting;
-            Check(export.Plans.Count == 0 && export.PlanId == 0, "Plan was not deleted");
+            Check(export.Plans.Count == 0 && Empty(), "Plan was not deleted or its objects were kept");
         });
         await test("Closing a custom export clears its objects and settings and asks only when something would be lost", async () =>
         {

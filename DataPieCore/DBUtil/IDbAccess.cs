@@ -32,7 +32,7 @@ namespace DBUtil
         /// </summary>
         /// <param name="strSql">要执行的sql语句</param>
         /// <returns>受影响的行数</returns>
-        int ExecuteSql(string strSql);
+        int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default);
 
         /// <summary>
         /// 向一个表中添加一行数据

@@ -43,7 +43,6 @@
         }
         <div class="sql-workbench-toolbar" role="toolbar" aria-label="@L("SQL tools", "SQL 工具")">
             <button class="primary" disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="RunEditorAsync" title="Ctrl+Enter">▷ @(hasSelection ? L("Run selection", "运行选中") : L("Run query", "运行查询"))</button>
-            @if (Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
             <button disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
             <button disabled="@string.IsNullOrWhiteSpace(Form.Sql)" @onclick="CopySqlAsync">@L("Copy SQL", "复制 SQL")</button>
             <details class="sql-more"><summary><span aria-hidden="true" class="sql-more-dots">⋯</span>@L("More", "更多")<span class="sql-more-chevron" aria-hidden="true"></span></summary><div>
@@ -91,6 +90,9 @@
             @if (QueryBusy)
             {
                 <span role="status">@L("Running…", "运行中…")</span>
+                @* A fixed place: in the toolbar it would wrap the buttons and move the editor. *@
+                @if (Context.Preview.CanCancel) { <button class="sql-cancel" data-cancel-sql @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
+                else if (Context.Operations.CanCancel) { <button class="sql-cancel" data-cancel-sql @onclick="Context.Operations.Cancel">@L("Cancel", "取消")</button> }
             }
         </div>
         @foreach (var tab in Queries.Items)
@@ -217,7 +219,8 @@
         }
     }
     private QueryObject? SelectedObject => QueryObjects.FirstOrDefault(o => o.Key == Workbench.SelectedObject);
-    private bool renderedBusy;
+    private (bool Busy, bool CanCancel) RunState => (QueryBusy, Context.Preview.CanCancel || Context.Operations.CanCancel);
+    private (bool Busy, bool CanCancel) renderedState;
     private SqlCodeEditor? editor;
     private bool hasSelection;
     private int historyChoice;
@@ -244,7 +247,7 @@
     private async Task LoadHistoryAsync() { await Context.SqlHistory.LoadAsync(); await InvokeAsync(StateHasChanged); }
     protected override void OnInitialized()
     {
-        renderedBusy = QueryBusy;
+        renderedState = RunState;
         Queries.ResultsChanged += RefreshResults;
         Queries.Changed += RefreshResults;
         Context.Changed += RefreshBusy;
@@ -252,8 +255,8 @@
     // The workspace does not re-render this page when only the busy state changes, for example after connecting.
     private void RefreshBusy()
     {
-        if (renderedBusy == QueryBusy) return;
-        renderedBusy = QueryBusy;
+        if (renderedState == RunState) return;
+        renderedState = RunState;
         RefreshResults();
     }
     protected override void OnParametersSet()
@@ -515,11 +518,22 @@
         watch.Restart();
         int count;
         query.Executing = true; Queries.OnResultsChanged();
-        try { count = await Task.Run(() =>
+        try
         {
-            using var access = Database.OpenAccess();
-            return access.ExecuteSql(sql);
-        }); }
+            count = await Context.Operations.RunCancelableAsync(cancellation =>
+            {
+                using var access = Database.OpenAccess();
+                return access.ExecuteSql(sql, cancellation);
+            }, "Running SQL…", "正在执行 SQL…");
+        }
+        catch (OperationCanceledException)
+        {
+            query.Error = null; query.Tab = "messages";
+            query.ElapsedMilliseconds = watch.ElapsedMilliseconds;
+            query.Message = L("Execution canceled. Unfinished changes were rolled back; statements committed before that are kept.", "执行已取消。未完成的修改已回滚，之前已提交的语句不会撤销。");
+            State.SetStatus("SQL execution canceled." + (saved == null ? "" : " Backup: " + saved), "SQL 执行已取消。" + (saved == null ? "" : "备份：" + saved));
+            return;
+        }
         catch (Exception ex)
         {
             query.Error = ErrorText(ex); query.Tab = "messages";

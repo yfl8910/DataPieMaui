@@ -10,6 +10,24 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     public bool IsReadRunning => Volatile.Read(ref readers) > 0;
     public bool IsRunning => operationGate.CurrentCount == 0 || IsReadRunning;
     internal event Action? ReadCompleted;
+    private CancellationTokenSource? cancellation;
+    /// <summary>Whether the running operation can be stopped now.</summary>
+    public bool CanCancel => cancellation is { IsCancellationRequested: false };
+    public void Cancel()
+    {
+        if (!CanCancel) return;
+        cancellation!.Cancel();
+        State.SetStatus("Canceling…", "正在取消…");
+    }
+    /// <summary>Runs one step of an operation in the background and lets the user stop it.</summary>
+    internal async Task<T> RunCancelableAsync<T>(Func<CancellationToken, T> step, string status, string chineseStatus)
+    {
+        using var source = new CancellationTokenSource();
+        cancellation = source;
+        State.SetStatus(status, chineseStatus);
+        try { return await Task.Run(() => step(source.Token)); }
+        finally { cancellation = null; }
+    }
 
     // Actions start the watch once the user's choices are made. An action that returns without starting it is reported as canceled.
     public async Task RunReadAsync(string title, Func<Stopwatch, Task> action, Action<Exception>? reportFailure = null)

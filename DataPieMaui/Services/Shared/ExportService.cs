@@ -267,10 +267,10 @@ public sealed class ExportService(WorkspaceContext context)
     public Task DeletePlanAsync() => context.Operations.RunAsync("Delete export plan", async watch =>
     {
         if (Plans.FirstOrDefault(p => p.Id == PlanId) is not { } plan) return;
-        if (!await context.Dialogs.ConfirmAsync("Delete export plan", $"Delete the plan {plan.Name}? Exported files are kept.", "Delete", "删除导出方案", $"将删除方案“{plan.Name}”，已导出的文件不受影响。", "删除", danger: true)) return;
+        if (!await context.Dialogs.ConfirmAsync("Delete export plan", $"Delete the plan {plan.Name}? The selected objects and settings are cleared as well. Exported files are kept.", "Delete", "删除导出方案", $"将删除方案“{plan.Name}”，并清空已选对象和设置。已导出的文件不受影响。", "删除", danger: true)) return;
         watch.Start();
         await Task.Run(() => Store.Delete(plan.Id));
-        PlanId = 0; Missing = [];
+        Clear();
         await LoadPlansAsync();
     });
 }

@@ -67,7 +67,7 @@
 .sql-keyword { color:var(--green); } .sql-function { color:#8a4fc7; } .sql-string { color:#1f7a4d; } .sql-number { color:#b05c00; } .sql-comment { color:var(--muted); } .sql-name { color:#0f6a8a; } .sql-param { color:#b03a6b; }
 @media(max-width:1000px) { .sql-object-panel { flex-basis:160px; } .sql-workspace-content { padding:12px; } }
 .sql-result-tabs > span { margin-left:0; }
-.sql-result-tabs > [role=status] { animation:sql-appear 0s .2s backwards; }
+.sql-result-tabs > :is([role=status], .sql-cancel) { animation:sql-appear 0s .2s backwards; }
 @keyframes sql-appear { from { visibility:hidden; } }
 .sql-result-tabs > button { padding:5px 8px; min-height:30px; }
 .sql-result-tabs > button[title] { font-size:12px; }

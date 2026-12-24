@@ -40,8 +40,9 @@ namespace DBUtil
         /// 执行sql语句
         /// </summary>
         /// <param name="strSql">要执行的sql语句</param>
+        /// <param name="cancellation">取消时未提交的修改会回滚，并抛出 OperationCanceledException</param>
         /// <returns>受影响的行数</returns>
-        public int ExecuteSql(string strSql)
+        public int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default)
         {
             ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
             try
@@ -54,7 +55,7 @@ namespace DBUtil
                 if (conn.State != ConnectionState.Open)
                     conn.Open();
 
-                return cmd.ExecuteNonQuery();
+                return DbCommandCancellation.ExecuteNonQuery(cmd, cancellation);
             }
             finally
             {
