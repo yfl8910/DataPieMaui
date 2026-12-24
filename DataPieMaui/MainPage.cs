@@ -21,6 +21,7 @@ public sealed class MainPage : ContentPage
         var desktop = new WindowsDesktopServices(() => Window, tabs);
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DataPie");
         Directory.CreateDirectory(directory);
+        ErrorLog.Start(Path.Combine(directory, "logs"));
         Workspace = new WorkspaceController(desktop, Path.Combine(directory, "connections.db"), tabs);
         try { _ = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch
@@ -64,5 +65,5 @@ public sealed class MainPage : ContentPage
         Workspace.Tabs.Release();
         Workspace.Context.ClearResults();
     }
-    public void Release() { Close(); webView?.Handler?.DisconnectHandler(); }
+    public void Release() { Close(); webView?.Handler?.DisconnectHandler(); ErrorLog.Flush(); }
 }

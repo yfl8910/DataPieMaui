@@ -47,6 +47,7 @@ public sealed class WorkspaceController
             return;
         }
         if (Context.State.Converting) _ = Conversion.CancelConversion();
-        else Context.State.Status = "An operation is running. Please wait until it finishes before closing the window.";
+        else Context.State.SetStatus("An operation is running. Please wait until it finishes before closing the window.",
+            "操作正在运行，请等待完成后再关闭窗口。");
     }
 }

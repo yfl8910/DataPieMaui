@@ -45,7 +45,7 @@ namespace DataPieMaui.Services
         public void Save(Dbinfo record, bool onlyIfMissing = false, bool used = false)
         {
             if (string.IsNullOrWhiteSpace(record.Dbname) || string.IsNullOrWhiteSpace(record.ConnectionStrings))
-                throw new ArgumentException("Please provide a name and connection string.");
+                throw new Shared.UserException("Please provide a name and connection string.", "请填写连接名称和连接信息。");
             if (record.Dbtype != "SQLSERVER" && record.Dbtype != "SQLITE")
                 throw new ArgumentException("Unsupported database type.");
             using var connection = Open();

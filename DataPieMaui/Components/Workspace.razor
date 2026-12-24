@@ -47,7 +47,7 @@
             }
             <main class="page-content @(Controller.Context.Section == "Query" ? "sql-workspace-content" : Controller.Context.Section == "DatabaseSchema" ? "object-workspace-content" : Controller.Context.Section == "Export" ? "fill-workspace-content" : "")" hidden="@(Tabs.Active != null)">
                 <CascadingValue Value="Controller" IsFixed="true">
-                    <ErrorBoundary @ref="boundary">
+                    <LoggedErrorBoundary @ref="boundary">
                         <ChildContent>
                             <fieldset class="page-fields" disabled="@(Controller.Context.State.Busy && Controller.Context.Section != "Query")">
                                 @switch (Controller.Context.Section)
@@ -65,13 +65,13 @@
                             </fieldset>
                         </ChildContent>
                         <ErrorContent><div class="callout danger">@L("The page could not be displayed.", "无法显示此页面。") <button @onclick="Recover">@L("Reload page", "重新加载页面")</button></div></ErrorContent>
-                    </ErrorBoundary>
+                    </LoggedErrorBoundary>
                 </CascadingValue>
             </main>
             @foreach (var tab in Tabs.Items)
             {
                 <section class="workspace-session" hidden="@(Tabs.Active != tab)" @key="tab" aria-label="@TabTitle(tab)">
-                    <ErrorBoundary>
+                    <LoggedErrorBoundary>
                         <ChildContent>
                             @if (tab.Preview is { } preview)
                             {
@@ -83,7 +83,7 @@
                             }
                         </ChildContent>
                         <ErrorContent><div class="callout danger">@L("Close and reopen this page to try again.", "请关闭并重新打开此页面。")</div></ErrorContent>
-                    </ErrorBoundary>
+                    </LoggedErrorBoundary>
                 </section>
             }
         </div>
@@ -111,7 +111,7 @@
     private bool disposed;
     private bool navigationCollapsed;
     private bool hasRenderedTabs;
-    private ErrorBoundary? boundary;
+    private LoggedErrorBoundary? boundary;
     private WorkspaceTabs Tabs => Controller.Tabs;
     private SqlQueryTabs Queries => Controller.Context.SqlWorkbench.Queries;
     private void RestoreQuery()

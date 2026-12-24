@@ -1,5 +1,6 @@
 @using System.Reflection
-@inherits LocalizedComponent
+@using DataPieMaui.Services.Shared
+@inherits WorkspacePageBase
 <section class="card">
     <span class="version-tag">@L($"Version {Version}", $"版本 {Version}")</span>
     <h2>DataPieMaui(杨福来)</h2>
@@ -14,9 +15,25 @@
 
         <dt>@L("Website", "网站")</dt>
         <dd><a href="https://github.com/yfl8910/DataPieMaui" target="_blank" rel="noopener noreferrer">github.com/yfl8910/DataPieMaui</a></dd>
+
+        @if (ErrorLog.Folder != null)
+        {
+            <dt>@L("Error log", "错误日志")</dt>
+            <dd><button data-open-log disabled="@Workspace.Context.State.Busy" @onclick="OpenLogFolderAsync">@L("Open log folder", "打开日志文件夹")</button>
+                <p class="muted">@L("Stays on this computer. Records what failed and where, without passwords, SQL, or data.", "仅保存在本机，只记录出错的操作和位置，不含密码、SQL 和数据内容。")</p></dd>
+        }
     </dl>
 </section>
 @code {
+    public Task OpenLogFolderAsync() => RunAsync("Open log folder", async watch =>
+    {
+        if (ErrorLog.Folder is not { } folder) return;
+        watch.Start();
+        // The folder is created with the first error.
+        Directory.CreateDirectory(folder);
+        await Desktop.OpenFileAsync(folder, false);
+        State.SetStatus("Log folder opened.", "已打开日志文件夹。");
+    });
     internal static string Version { get; } = typeof(AboutPage).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(attribute => attribute.Key == "ApplicationDisplayVersion")?.Value
         ?? typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "";

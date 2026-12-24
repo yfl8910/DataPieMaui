@@ -49,7 +49,7 @@ public sealed class SqlCompletionService(WorkspaceContext context)
         // Suggestions are optional. A broken view or a lost connection must not interrupt typing.
         catch (Exception ex)
         {
-            System.Diagnostics.Trace.TraceWarning("Columns of {0} are not available: {1}", item.Name, ex.Message);
+            System.Diagnostics.Trace.TraceWarning("Columns of {0} are not available: {1}", item.Name, ex);
             return [];
         }
     }

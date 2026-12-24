@@ -281,7 +281,6 @@ else
         Form.CreateTableSql = "";
         Form.GeneratedTableSql = null;
         Context.ClearResults();
-        QuerySummary = "Run a preview to open the query results.";
         Form.ExportTab = "Table";
         Form.ExportSearch = "";
         Form.ProcedureTab = "WithoutParameters";
@@ -362,7 +361,7 @@ else
     }
     private Task OpenSqliteAsync(bool save) => RunAsync("Connect to SQLite", async watch =>
     {
-        if (!File.Exists(Form.SqlitePath)) throw new FileNotFoundException("Select an existing SQLite database.");
+        if (!File.Exists(Form.SqlitePath)) throw new UserException("Select an existing SQLite database.", "请选择已有的 SQLite 数据库文件。");
         var path = Path.GetFullPath(Form.SqlitePath); watch.Start();
         await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = "SQLITE", ConnectionStrings = NewConnectionString(new DBConfig { ProviderName = "SQLITE", DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring(), "SQLITE") }, save);
         Form.NewReadOnly = false;

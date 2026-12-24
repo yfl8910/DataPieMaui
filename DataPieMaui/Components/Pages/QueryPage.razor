@@ -316,7 +316,6 @@
         Workbench.Error = null;
         Workbench.Message = "";
         Workbench.Tab = "results";
-        QuerySummary = "Run a preview to open the query results.";
         State.SetStatus("SQL cleared.", "SQL 已清空。");
     }
     private Task GenerateSelectedAsync(string kind) => SelectedObject is { } item ? GenerateObjectAsync(item.Key, kind) : Task.CompletedTask;
@@ -455,7 +454,9 @@
         try
         {
             await Context.Preview.LoadAsync(query.Results, sql, "SQL query", watch, openResults: false, quick: true);
-            query.Message = Context.QuerySummary;
+            query.Message = query.Results.Current is { Truncated: true }
+                ? L("Showing the first 100 rows. Full result has not been loaded.", "已显示前 100 行，完整结果尚未读取。")
+                : L($"{query.Results.Current?.TotalRows ?? 0:N0} rows", $"{query.Results.Current?.TotalRows ?? 0:N0} 行");
             if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
         }
@@ -475,7 +476,7 @@
     {
         // SQLite reports its own message when a query tries to write.
         if (Database.IsReadOnly && ex is System.Data.SQLite.SQLiteException { ResultCode: System.Data.SQLite.SQLiteErrorCode.ReadOnly }) ex = new ReadOnlyConnectionException();
-        return L(ex.Message, (ex as ILocalizedError)?.ChineseMessage ?? ex.Message);
+        return L(ex);
     }
 
     private Task<bool> ConfirmRiskAsync(IReadOnlyList<SqlWarning> warnings, BackupOption? backup, string sql) => Dialogs.ConfirmAsync("Risky SQL",

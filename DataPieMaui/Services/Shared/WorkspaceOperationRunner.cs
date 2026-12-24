@@ -55,8 +55,8 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
             reportFailure?.Invoke(ex);
             if (State.StatusVersion == initialVersion)
             {
-                if (reportFailure == null && Dialogs.Current == null) await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败");
-                else State.SetStatus(title + " failed: " + ex.Message, "读取失败：" + ex.Message);
+                if (reportFailure == null && Dialogs.Current == null) await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败", ex.Chinese());
+                else State.SetStatus(title + " failed: " + ex.Message, "读取失败：" + ex.Chinese());
             }
         }
         finally
@@ -100,7 +100,7 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
             watch.Stop();
             Trace.TraceError("{0} failed: {1}", title, ex);
             State.SetStatus(title + " failed.", "操作失败，请查看提示。");
-            await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败", (ex as BatchImportException)?.ChineseMessage ?? (ex as DataPieCore.ILocalizedError)?.ChineseMessage);
+            await Dialogs.AlertAsync(title + " failed", ex.Message, "操作失败", ex.Chinese());
         }
         finally
         {

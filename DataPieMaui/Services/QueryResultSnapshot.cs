@@ -38,13 +38,13 @@ public sealed class QueryResultSnapshot : IDisposable
     public QueryResultSnapshot SearchFull(Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int>? matchColumns = null,
         CancellationToken cancellation = default)
     {
-        if (archive == null) throw new InvalidOperationException("The full query result is not available. Run the query again to enable full-result search.");
+        if (archive == null) throw new Shared.UserException("The full query result is not available. Run the query again to enable full-result search.", "完整查询结果不可用，请重新查询后再搜索完整结果。");
         return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, archive, executedAt: ExecutedAt);
     }
     public bool HasArchive => archive != null;
     public void Export(string path, bool csv)
     {
-        if (archive == null) throw new InvalidOperationException("The full query result is unavailable.");
+        if (archive == null) throw new Shared.UserException("The full query result is unavailable.", "完整查询结果不可用，请重新查询。");
         archive.Export(path, csv);
     }
     internal bool SharesPreviewWith(QueryResultSnapshot other) => ReferenceEquals(data, other.data);

@@ -15,7 +15,7 @@ internal sealed class DatabaseOperations
     public void EnsureWritable() { if (IsReadOnly) throw new ReadOnlyConnectionException(); }
     public IDbAccess OpenAccess() => Connection is { } connection
         ? DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType)
-        : throw new InvalidOperationException("Connect to a database first.");
+        : throw new Shared.UserException("Connect to a database first.", "请先连接数据库。");
 
     public async Task ConnectAsync(DatabaseConnectionInfo connection, IProgress<string>? progress = null)
     {
@@ -62,7 +62,7 @@ internal sealed class DatabaseOperations
     public async Task PrepareColumnsAsync(TableStruct table)
     {
         try { await EnsureColumnsAsync(table); }
-        catch (Exception ex) { Trace.TraceWarning("Columns of {0} were not prepared: {1}", table.Name, ex.Message); }
+        catch (Exception ex) { Trace.TraceWarning("Columns of {0} were not prepared: {1}", table.Name, ex); }
     }
 
     private async Task ReadColumnsAsync(TableStruct table)
@@ -76,7 +76,7 @@ internal sealed class DatabaseOperations
                 ? sqlServer.ReadTable(table.TableSchemaName, table.Name).Columns
                 : ((SQLiteDbAccess)access).ReadSchemaColumns(table.Name);
         });
-        if (!ReferenceEquals(owner, Schema) || owner == null || !owner.Tables.Contains(table)) throw new InvalidOperationException("The database schema changed. Refresh and select the table again.");
+        if (!ReferenceEquals(owner, Schema) || owner == null || !owner.Tables.Contains(table)) throw new Shared.UserException("The database schema changed. Refresh and select the table again.", "数据库结构已变化，请刷新后重新选择表。");
         table.Columns = columns; table.ColumnsLoaded = true;
         Trace.TraceInformation("Loaded table columns in {0:F2}s; {1} columns.", watch.Elapsed.TotalSeconds, columns.Count);
     }
@@ -96,13 +96,13 @@ internal sealed class DatabaseOperations
                     else
                         access.BulkInsert(table, reader);
                 break;
-            default: throw new NotSupportedException("Unsupported file format: " + path);
+            default: throw new Shared.UserException("Unsupported file format: " + path, "不支持此文件格式：" + path);
         }
     }
 
     public Task DropTableAsync(string table) => Task.Run(() =>
     {
-        if (Schema == null || !Schema.Tables.Any(t => Shared.TableSelection.Key(t, Connection!.DatabaseType) == table)) throw new InvalidOperationException("Select a table in the current database.");
+        if (Schema == null || !Schema.Tables.Any(t => Shared.TableSelection.Key(t, Connection!.DatabaseType) == table)) throw new Shared.UserException("Select a table in the current database.", "请选择当前数据库中的表。");
         using var access = OpenAccess();
         if (Connection!.DatabaseType == "SQLITE")
         {
@@ -112,7 +112,8 @@ internal sealed class DatabaseOperations
                 using var reader = access.GetDataReader("PRAGMA foreign_key_list(" + SqlQueryBuilder.QuoteIdentifier(other.Name, "SQLITE") + ")");
                 while (reader.Read())
                     if (string.Equals(Convert.ToString(reader.GetValue(2)), table, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("Cannot delete this table because " + other.Name + " references it with a foreign key.");
+                        throw new Shared.UserException("Cannot delete this table because " + other.Name + " references it with a foreign key.",
+                            "无法删除此表：表 " + other.Name + " 通过外键引用了它。");
             }
         }
         access.ExecuteSql(SqlQueryBuilder.BuildDropTable(table, Connection!.DatabaseType));
@@ -121,7 +122,7 @@ internal sealed class DatabaseOperations
     public string ConvertToSqlite(string path, CancellationToken cancellation, Action<SQLiteMigrationProgress> progress)
     {
         if (Connection is not { DatabaseType: "SQLSERVER" } connection || Schema == null)
-            throw new InvalidOperationException("Connect to SQL Server first.");
+            throw new Shared.UserException("Connect to SQL Server first.", "请先连接 SQL Server。");
         var schema = new DbSchema { Name = Schema.Name };
         cancellation.ThrowIfCancellationRequested();
         using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);

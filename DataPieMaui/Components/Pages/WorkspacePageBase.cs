@@ -19,9 +19,8 @@ public abstract class WorkspacePageBase : LocalizedComponent
     private protected WorkspaceDialogs Dialogs => Context.Dialogs;
     private protected QueryResultSession Results => Context.Results;
     private protected bool IsOperationRunning => Context.Operations.IsRunning;
-    private protected string Type => Database.Connection?.DatabaseType ?? throw new InvalidOperationException("Connect to a database first.");
+    private protected string Type => Database.Connection?.DatabaseType ?? throw new UserException("Connect to a database first.", "请先连接数据库。");
     private protected string Section { get => Context.Section; set => Context.Section = value; }
-    private protected string QuerySummary { get => Context.QuerySummary; set => Context.QuerySummary = value; }
     private protected IReadOnlyList<Dbinfo> Connections { get => Context.Connections; set => Context.Connections = value; }
     private protected IReadOnlyList<string> Databases { get => Context.Databases; set => Context.Databases = value; }
     private protected List<SelectableObject> Exports => Context.Exports;

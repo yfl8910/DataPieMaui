@@ -1,9 +1,13 @@
+using DataPieMaui.Services.Shared;
+
 namespace DataPieMaui;
 
 public partial class App : Application
 {
     public App()
     {
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => { if (args.ExceptionObject is Exception ex) ErrorLog.Write("Unhandled error", ex); };
+        TaskScheduler.UnobservedTaskException += (_, args) => ErrorLog.Write("Unobserved background error", args.Exception);
         InitializeComponent();
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(FileSystem.AppDataDirectory, "WebView2"));
         UserAppTheme = AppTheme.Light;
@@ -23,7 +27,8 @@ public partial class App : Application
                 args.Cancel = true;
                 if (page.HasPendingTableEdits)
                 {
-                    page.Workspace.Context.State.Status = "Save or cancel table editor drafts and wait for table operations to finish before closing the application.";
+                    page.Workspace.Context.State.SetStatus("Save or cancel table editor drafts and wait for table operations to finish before closing the application.",
+                        "请先保存或取消表编辑中的修改，并等待表操作完成，再关闭程序。");
                     return;
                 }
                 page.Workspace.NotifyCloseBlocked();

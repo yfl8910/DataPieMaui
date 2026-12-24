@@ -26,7 +26,9 @@ public sealed class DefinitionEditorSession(
     public bool Dirty => Draft != Original.Sql;
     public string? ReviewSql { get; private set; }
     public string Error { get; private set; } = "";
+    public string ChineseError { get; private set; } = "";
     public string Message { get; private set; } = "";
+    public string ChineseMessage { get; private set; } = "";
     public string? DiscardAction { get; private set; }
     public void BeginEdit()
     {
@@ -37,7 +39,7 @@ public sealed class DefinitionEditorSession(
     {
         if (!Editing || Saving || !Dirty) return;
         try { ReviewSql = prepare is null ? DefinitionSqlValidator.PrepareAlter(Target, Draft, Original.QuotedIdentifier) : prepare(Draft); Error = ""; }
-        catch (Exception ex) { Error = ex.Message; ReviewSql = null; }
+        catch (Exception ex) { Error = ex.Message; ChineseError = ex.Chinese(); ReviewSql = null; }
     }
     public void FormatDraft()
     {
@@ -48,10 +50,12 @@ public sealed class DefinitionEditorSession(
             Draft = formatted;
             Error = "";
             Message = "Draft formatted. Review and confirm save to update the definition.";
+            ChineseMessage = "草稿已格式化。检查并确认保存后才会更新定义。";
         }
         catch (Exception ex)
         {
             Error = "Formatting failed: " + ex.Message;
+            ChineseError = "格式化失败：" + ex.Chinese();
             Message = "";
         }
     }
@@ -86,9 +90,9 @@ public sealed class DefinitionEditorSession(
         try
         {
             var saved = await save(Original, sql);
-            Original = saved; ResetEdit(); Message = "Definition saved and reloaded.";
+            Original = saved; ResetEdit(); Message = "Definition saved and reloaded."; ChineseMessage = "定义已保存并重新读取。";
         }
-        catch (Exception ex) { Error = ex.Message; ReviewSql = null; }
+        catch (Exception ex) { Error = ex.Message; ChineseError = ex.Chinese(); ReviewSql = null; }
         finally { Saving = false; BecameIdle?.Invoke(); }
     }
 

@@ -85,7 +85,7 @@ internal sealed class SQLiteMigrationOutput : IDisposable
     {
         if (keepRecoveryFiles) return;
         try { Directory.Delete(staging, recursive: true); }
-        catch (IOException ex) { Trace.TraceWarning("Could not clean migration staging directory: {0}", ex.Message); }
-        catch (UnauthorizedAccessException ex) { Trace.TraceWarning("Could not clean migration staging directory: {0}", ex.Message); }
+        catch (IOException ex) { Trace.TraceWarning("Could not clean migration staging directory: {0}", ex); }
+        catch (UnauthorizedAccessException ex) { Trace.TraceWarning("Could not clean migration staging directory: {0}", ex); }
     }
 }

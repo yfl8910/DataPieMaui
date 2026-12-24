@@ -60,6 +60,7 @@
         }
         catch (Exception ex) when (ex is JSException or OperationCanceledException)
         {
+            Services.Shared.ErrorLog.Write("Unable to open workspace dialog", ex);
             Microsoft.Extensions.Logging.LoggerExtensions.LogError(Logger, ex, "Unable to open workspace dialog.");
             if (!disposed && ReferenceEquals(Dialogs.Current, dialog))
             {

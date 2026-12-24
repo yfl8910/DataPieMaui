@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 For step-by-step instructions, see the [English user guide](USER-GUIDE.md) or [中文操作指南](USER-GUIDE.zh-CN.md).
 
-A Windows desktop workspace for querying, importing, exporting, designing tables, and converting SQL Server and SQLite data. Built with .NET 11 RC3 and .NET MAUI Blazor Hybrid, with a Blazor interface throughout the workspace, a unified Table editor page for read-only query previews and editable table tabs.
+A Windows desktop workspace for querying, importing, exporting, designing tables, and converting SQL Server and SQLite data. Built with .NET 11 and .NET MAUI Blazor Hybrid, with a Blazor interface throughout the workspace, a unified Table editor page for read-only query previews and editable table tabs.
 
 <img width="1262" height="937" alt="image" src="https://github.com/user-attachments/assets/b3ca694d-e905-4772-8ec2-1fb8b9aeb46b" />
 
@@ -61,7 +61,7 @@ dotnet build DataPieMaui\DataPieMaui.csproj -c Debug
 dotnet build DataPieMaui\DataPieMaui.csproj -t:Run -c Debug
 ```
 
-Alternatively, open `DataPieMaui.sln` in a Visual Studio installation that supports .NET 11 RC3 and .NET MAUI, select `DataPieMaui` as the startup project, and run the Windows target.
+Alternatively, open `DataPieMaui.sln` in a Visual Studio installation that supports .NET 11 and .NET MAUI, select `DataPieMaui` as the startup project, and run the Windows target.
 
 
 
@@ -101,7 +101,7 @@ The sidebar follows this order. Database operations become available after conne
 | Stored procedures | Run procedures and inspect/edit supported definitions |
 | Database migration | Convert SQL Server to SQLite, export SQL Server object scripts, or generate SQL Server scripts from SQLite |
 | Table from Excel | Create table structure from Excel |
-| About | Application information |
+| About | Application information and the error log folder |
 
 1. Open **Database connection** and connect to SQL Server or SQLite. In the **SQLite** tab, **Create blank database and connect** opens a save picker, creates a valid empty `.db` file and connects without saving its connection configuration. Existing files are never overwritten; choose a new filename. Canceling the picker preserves the current connection. Use **Table from Excel** afterward to create tables.
 2. Open **SQL query**, select a table to generate SQL or enter your own statement, and click **Run query**.
@@ -222,6 +222,8 @@ Opening an existing SQLite database with **Connect and save** saves its configur
 
 Saved connections are stored in `%LOCALAPPDATA%\DataPie\connections.db`. Connection strings are stored without application-level encryption and can contain database passwords; treat this file as private configuration.
 
+Errors are recorded in `%LOCALAPPDATA%\DataPie\logs`. The log holds the time, operation, error type and code, and call stack. It leaves out the error text, because that can contain passwords, SQL, or data. At most two files of about 1 MB are kept, and nothing is sent anywhere.
+
 SUBSTRING conversion uses compact `substr` when the start is a positive integer literal and the length is a nonnegative integer literal. The same-source suffix pattern SUBSTRING(value, n, LEN(value)-(n-1)) uses substr with rtrim to exclude trailing spaces; inputs shorter than the removed prefix return empty text rather than a SQL Server negative-length error. Other dynamic arguments and nonpositive starts retain compatibility handling.
 
 YEAR/MONTH/DAY convert directly to integer casts of SQLite strftime. NULL or unparseable dates return NULL using SQLite behavior rather than forcing an overflow error; this differs from SQL Server error handling for invalid date text. LEFT with a nonnegative integer literal length uses compact substr.
@@ -335,7 +337,7 @@ These checks exercise dragging, resizing, viewport bounds, maximize/restore, bus
 - `Components/TableEditor.razor` renders both read-only previews and editable table sessions. `Components/Shared/TableDataGrid.razor` shares grid rendering across both modes. The old Query results page and host are removed. `IDesktopServices.ShowTablePreviewAsync` reuses the preview tab; `CopyTextAsync` supplies clipboard access.
 - `MainPage.cs` hosts the main `BlazorWebView` and provides a native fallback when WebView2 is missing.
 - `Components/Workspace.razor` provides navigation and the status bar; `Components/Pages/` contains the business pages, and `Components/Shared/` contains shared controls and dialogs.
-- All business pages, including login and connection management, keep their markup and page-specific workflows together in a single `.razor` file using an `@code` block. The static About page needs no code block.
+- All business pages, including login and connection management, keep their markup and page-specific workflows together in a single `.razor` file using an `@code` block.
 - `WorkspaceController` composes shared services and coordinates navigation and native-window lifecycle. Pages use `WorkspacePageBase` to access shared state and the operation runner. The connection page initializes saved connections once per workspace; revisiting the page preserves loaded configuration and operation status.
 - `Services/Shared/WorkspaceContext` owns session state and the shared capabilities for one workspace. Shared services survive navigation; `WorkspaceForm` retains input values when page components are recreated. `DatabaseConversionService` owns conversion execution, progress, and cancellation so the status bar and native close handler do not depend on a page instance.
 - `Services/Shared/WorkspaceOperationRunner` provides the single operation gate, error handling, and timing contract used by main-workspace pages. Table-editor tabs maintain their own busy and draft state. `QueryPreviewService` shares table/view and SQL result loading, `WorkspaceContext.RefreshSchemaAsync` refreshes table lists after creation/deletion, and `FileNames` shares export filename normalization. `TableSelection` carries schema-qualified import targets separately from source worksheet/table names, and `WorkspacePageBase.OpenTableEditorAsync` is shared by SQL query, Import data and Database objects. `ExcelTableSql` reads worksheets and generates provider-specific table definitions.

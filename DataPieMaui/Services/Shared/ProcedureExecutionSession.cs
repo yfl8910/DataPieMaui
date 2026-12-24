@@ -22,6 +22,7 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
     public bool Running { get; private set; }
     public event Action? BecameIdle;
     public string Error { get; private set; } = "";
+    public string ChineseError { get; private set; } = "";
     public string Summary { get; private set; } = "";
     public string ChineseSummary { get; private set; } = "";
     public ProcedureExecutionResult? Result { get; private set; }
@@ -47,7 +48,7 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
                 (p.Mode == "Omit" ? "［已省略，如有默认值则使用］" : p.Mode == "NULL" ? "NULL" : "\"" + p.Text + "\"")));
             Reviewing = true;
         }
-        catch (Exception ex) { Error = ex.Message; Reviewing = false; approved = []; }
+        catch (Exception ex) { Error = ex.Message; ChineseError = ex.Chinese(); Reviewing = false; approved = []; }
     }
     public void Back() { if (!Running) { Reviewing = false; approved = []; } }
     public async Task ConfirmAsync()
@@ -56,7 +57,11 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
         Running = true; Error = "";
         var watch = Stopwatch.StartNew();
         try { Result = await execute(approved); }
-        catch (Exception ex) { Error = ex.Message + " Execution may have partially modified data. Check the database before retrying."; }
+        catch (Exception ex)
+        {
+            Error = ex.Message + " Execution may have partially modified data. Check the database before retrying.";
+            ChineseError = ex.Chinese() + " 执行可能已修改部分数据，重试前请检查数据库。";
+        }
         finally { ElapsedSeconds = watch.Elapsed.TotalSeconds; Running = false; Reviewing = false; approved = []; BecameIdle?.Invoke(); }
     }
 }

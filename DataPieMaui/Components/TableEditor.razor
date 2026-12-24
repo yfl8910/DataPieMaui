@@ -193,20 +193,19 @@ else if (DialogOpen)
             }
             else
             {
-                if (!File.Exists(options.Path)) throw new FileNotFoundException("Select an existing file.");
+                if (!File.Exists(options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
                 await ImportFile(options.Path);
             }
             importOpen = false; message = L($"Imported {count} file(s). Current search remains applied.", $"已导入 {count} 个文件，当前搜索条件仍有效。");
         }
-        catch (BatchImportException ex) { dialogError = L(ex.Message, ex.ChineseMessage); }
-        catch (Exception ex) { dialogError = ex.Message; }
+        catch (Exception ex) { dialogError = L(ex); }
         finally
         {
             if (attempted)
             {
                 selected.Clear();
                 try { await Task.Run(() => Session.LoadPage(Session.Page)); }
-                catch (Exception ex) { message = "Refresh failed after import. Refresh before editing again. " + ex.Message; }
+                catch (Exception ex) { message = L("Refresh failed after import. Refresh before editing again. ", "导入后刷新失败，请先刷新再继续编辑。") + L(ex); }
             }
             Session.IsBusy = false;
         }
@@ -243,8 +242,8 @@ else if (DialogOpen)
         }
         catch (Exception ex)
         {
-            if (fromDialog) dialogError = ex.Message;
-            else message = ex.Message;
+            if (fromDialog) dialogError = L(ex);
+            else message = L(ex);
         }
         finally { Session.IsBusy = false; }
     }

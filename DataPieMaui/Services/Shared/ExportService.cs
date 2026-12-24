@@ -14,7 +14,7 @@ public sealed class ExportService(WorkspaceContext context)
     /// <summary>Objects of the current plan that the database no longer has.</summary>
     public IReadOnlyList<string> Missing { get; private set; } = [];
     private ExportPlanStore Store => new(context.StorePath);
-    private DatabaseConnectionInfo Connection => context.Database.Connection ?? throw new InvalidOperationException("Connect to a database first.");
+    private DatabaseConnectionInfo Connection => context.Database.Connection ?? throw new UserException("Connect to a database first.", "请先连接数据库。");
     private IEnumerable<SelectableObject> Selected => context.Exports.Where(x => x.Selected);
 
     /// <summary>Another database starts without choices or plans.</summary>

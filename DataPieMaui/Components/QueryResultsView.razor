@@ -86,10 +86,10 @@
         try
         {
             var matcher = PreviewMatcher(config, out var matchColumns);
-            var original = Preview.Current ?? throw new InvalidOperationException("The query result is no longer available.");
+            var original = Preview.Current ?? throw new UserException("The query result is no longer available.", "查询结果已失效，请重新查询。");
             await SearchFullAsync(original, matcher, matchColumns, config);
         }
-        catch (Exception ex) { dialogError = ex.Message; }
+        catch (Exception ex) { dialogError = L(ex); }
     }
     [Parameter, EditorRequired] public QueryResultSession Preview { get; set; } = default!;
     [Parameter] public Func<QueryResultSnapshot, bool, Task>? ExportSnapshot { get; set; }
@@ -155,7 +155,7 @@
         }
         catch (Exception ex) when ((ex is OperationCanceledException or ObjectDisposedException)
             && (disposed || !ReferenceEquals(Preview.Current, original))) { }
-        catch (Exception ex) { dialogError = ex.Message; }
+        catch (Exception ex) { dialogError = L(ex); }
         finally { previewBusy = false; }
     }
     public void ClearSearch()

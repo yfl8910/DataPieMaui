@@ -24,7 +24,7 @@ public sealed class DefinitionService(WorkspaceContext context)
             var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(current.ConnectionString);
             editor = new DefinitionEditorSession(key, result, builder.DataSource + " / " + builder.InitialCatalog, async (original, draft) =>
             {
-                if (!ReferenceEquals(current, context.Database.Connection)) throw new InvalidOperationException("Connection changed. Reopen the definition.");
+                if (!ReferenceEquals(current, context.Database.Connection)) throw new UserException("Connection changed. Reopen the definition.", "数据库连接已变化，请重新打开定义。");
                 return await Task.Run(() =>
                 {
                     using var access = (SqlServerDbAccess)DbAccessFactory.Create(current.ConnectionString, current.DatabaseType);
@@ -37,7 +37,7 @@ public sealed class DefinitionService(WorkspaceContext context)
             var builder = new System.Data.SQLite.SQLiteConnectionStringBuilder(current.ConnectionString);
             editor = new DefinitionEditorSession(key, result, builder.DataSource, async (original, draft) =>
             {
-                if (!ReferenceEquals(current, context.Database.Connection)) throw new InvalidOperationException("Connection changed. Reopen the definition.");
+                if (!ReferenceEquals(current, context.Database.Connection)) throw new UserException("Connection changed. Reopen the definition.", "数据库连接已变化，请重新打开定义。");
                 return await Task.Run(() =>
                 {
                     using var access = (SQLiteDbAccess)DbAccessFactory.Create(current.ConnectionString, current.DatabaseType);

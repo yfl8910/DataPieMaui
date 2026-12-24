@@ -21,7 +21,7 @@ internal static class DbCommandCancellation
             else
                 command.Cancel();
         }
-        catch (Exception ex) { Trace.TraceWarning("Database command cancellation failed: {0}", ex.Message); }
+        catch (Exception ex) { Trace.TraceWarning("Database command cancellation failed: {0}", ex); }
     }
 
     /// <summary>Runs statements that can be stopped. Uncommitted changes are rolled back; a normal return means that everything ran.</summary>
@@ -63,7 +63,7 @@ internal static class DbCommandCancellation
         }
         catch (System.Data.Common.DbException ex)
         {
-            Trace.TraceWarning("Rolling back failed: {0}", ex.Message);
+            Trace.TraceWarning("Rolling back failed: {0}", ex);
             Microsoft.Data.SqlClient.SqlConnection.ClearPool(server);
         }
     }

@@ -322,7 +322,7 @@
             }, reportFailure: ex =>
             {
                 if (!disposed && version == selectionVersion && selected == item)
-                    previewError = ex.Message;
+                    previewError = L(ex);
             });
         }
         finally
@@ -394,7 +394,7 @@
         await ReloadPreviewAsync();
         if (disposed || selected != item) return;
         try { await LoadStructureAsync(); }
-        catch (Exception ex) { await Dialogs.AlertAsync("Read table structure failed", ex.Message, "读取表结构失败"); }
+        catch (Exception ex) { await Dialogs.AlertAsync("Read table structure failed", ex.Message, "读取表结构失败", ex.Chinese()); }
     }
     public Task ShowDefinitionAsync() => RunAsync("Read definition", async watch =>
     {

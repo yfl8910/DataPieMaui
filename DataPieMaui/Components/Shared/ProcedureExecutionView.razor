@@ -1,7 +1,7 @@
 @inherits LocalizedComponent
 @using DataPieMaui.Services.Shared
 <p>@L("Database:", "数据库：") <strong>@Session.Database</strong><br />@L("Procedure:", "存储过程：") <strong>@Session.Target.DisplayName</strong></p>
-@if (!string.IsNullOrEmpty(Session.Error)) { <p class="callout danger" role="alert">@Session.Error</p> }
+@if (!string.IsNullOrEmpty(Session.Error)) { <p class="callout danger" role="alert">@L(Session.Error, Session.ChineseError)</p> }
 @if (Session.Result is { } result)
 {
     <p role="status">@L($"Completed in {Session.ElapsedSeconds:F1} s. Return value: {result.ReturnValue}. Rows affected:", $"执行完成，耗时 {Session.ElapsedSeconds:F1} 秒。返回值：{result.ReturnValue}。受影响的行数：") @(result.RowsAffected < 0 ? L("Not reported", "未报告") : result.RowsAffected.ToString()).</p>

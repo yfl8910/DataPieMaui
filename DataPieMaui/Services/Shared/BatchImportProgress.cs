@@ -1,7 +1,7 @@
 namespace DataPieMaui.Services.Shared;
 
 internal sealed class BatchImportException(string message, string chineseMessage, Exception cause)
-    : InvalidOperationException(message, cause)
+    : InvalidOperationException(message, cause), DataPieCore.ILocalizedError
 {
     public string ChineseMessage { get; } = chineseMessage;
 }
@@ -14,10 +14,10 @@ internal sealed class BatchImportProgress(string[] files)
 
     public static BatchImportProgress Open(string folder)
     {
-        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("Select an existing folder.");
+        if (!Directory.Exists(folder)) throw new UserException("Select an existing folder.", "请选择已有的文件夹。");
         var paths = ImportFiles.GetFiles(folder).Select(file => file.FullName)
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
-        if (paths.Length == 0) throw new InvalidOperationException("The folder contains no CSV or XLSX files.");
+        if (paths.Length == 0) throw new UserException("The folder contains no CSV or XLSX files.", "文件夹中没有 CSV 或 XLSX 文件。");
         return new(paths);
     }
 
@@ -38,7 +38,7 @@ internal sealed class BatchImportProgress(string[] files)
                     $"Imported: {Names(imported, "None")}\nFailed: {failed}\nPending: {Names(pending, "None")}\n" +
                     $"Retry this folder and table in the same window to resume.\n{ex.Message}",
                     $"已导入：{Names(imported, "无")}\n失败：{failed}\n待处理：{Names(pending, "无")}\n" +
-                    $"在同一窗口对同一文件夹和表重试，即可继续导入。\n{ex.Message}", ex);
+                    $"在同一窗口对同一文件夹和表重试，即可继续导入。\n{ex.Chinese()}", ex);
             }
             next++;
         }

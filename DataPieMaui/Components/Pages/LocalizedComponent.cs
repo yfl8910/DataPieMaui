@@ -1,3 +1,4 @@
+using DataPieMaui.Services.Shared;
 using Microsoft.AspNetCore.Components;
 
 namespace DataPieMaui.Components.Pages;
@@ -8,6 +9,7 @@ public abstract class LocalizedComponent : ComponentBase
 
     protected virtual string CurrentLanguage => Language ?? "en";
     protected string L(string english, string chinese) => CurrentLanguage == "zh-CN" ? chinese : english;
+    protected string L(Exception ex) => L(ex.Message, ex.Chinese());
     // Blazor renders a true bool as an empty attribute; ARIA and the CSS selectors need a literal value.
     protected static string Aria(bool value) => value ? "true" : "false";
     protected string ObjectKind(string kind) => kind switch

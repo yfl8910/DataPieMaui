@@ -6,7 +6,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
 {
     private DefinitionObject Resolve(DefinitionObject target) => Database.Schema!.DefinitionObjects
         .SingleOrDefault(p => p.Kind == "Procedure" && p.Schema == target.Schema && p.Name == target.Name)
-        ?? throw new InvalidOperationException("The procedure is no longer available. Refresh the schema.");
+        ?? throw new UserException("The procedure is no longer available. Refresh the schema.", "此存储过程已不存在，请刷新对象列表。");
 
     public Task RunSingleAsync(DefinitionObject target) => target.HasParameters && Type == "SQLSERVER"
         ? RunWithParametersAsync(target) : RunProceduresAsync(new[] { target });
@@ -25,7 +25,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection.ConnectionString);
         var session = new ProcedureExecutionSession(builder.DataSource + " / " + builder.InitialCatalog, target, parameters, async values =>
         {
-            if (!ReferenceEquals(connection, Database.Connection)) throw new InvalidOperationException("Connection changed. Reopen this window.");
+            if (!ReferenceEquals(connection, Database.Connection)) throw new UserException("Connection changed. Reopen this window.", "数据库连接已变化，请重新打开此窗口。");
             State.SetStatus($"Running procedure {target.DisplayName}…", $"正在运行存储过程 {target.DisplayName}…");
             return await Task.Run(() =>
             {
@@ -48,9 +48,9 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
     {
         Database.EnsureWritable();
         var selected = targets.Select(Resolve).ToArray();
-        if (Type == "SQLSERVER" && selected.Any(p => p.HasParameters)) throw new InvalidOperationException("Use the parameter dialog for procedures with parameters.");
+        if (Type == "SQLSERVER" && selected.Any(p => p.HasParameters)) throw new UserException("Use the parameter dialog for procedures with parameters.", "带参数的存储过程请使用“带参数运行”。");
         var names = selected.Select(p => Type == "SQLSERVER" ? SqlServerDbAccess.QualifiedProcedureName(p) : p.Name).ToArray();
-        if (names.Length == 0) throw new InvalidOperationException("Select stored procedures.");
+        if (names.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");
         string displayNames = string.Join(", ", selected.Select(p => p.DisplayName));
         if (!await Dialogs.ConfirmAsync("Run stored procedures", $"Run {displayNames} in {State.Connection}? They may modify data.", "Run",
             "运行存储过程", $"在 {State.Connection} 中运行 {displayNames} 吗？这些过程可能修改数据。", "运行")) return;

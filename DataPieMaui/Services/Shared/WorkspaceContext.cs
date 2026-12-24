@@ -31,7 +31,6 @@ public sealed class WorkspaceContext
     public SqlCompletionService SqlCompletion { get; }
     public SqlDraftService SqlDrafts { get; }
     public string Section { get; internal set; } = "Connections";
-    public string QuerySummary { get; internal set; } = "Run a preview to open the query results.";
     public IReadOnlyList<Dbinfo> Connections { get; internal set; } = [];
     public IReadOnlyList<string> Databases { get; internal set; } = [];
     public List<SelectableObject> Exports { get; } = [];

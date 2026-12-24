@@ -21,12 +21,12 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     public Task PreviewObjectAsync(DefinitionObject target) => RunAsync("Query data", async watch =>
     {
         if (target.Kind != "View" || !Database.Schema!.DefinitionObjects.Any(o => o.Kind == target.Kind && o.Schema == target.Schema && o.Name == target.Name))
-            throw new InvalidOperationException("The view is no longer available. Refresh the schema.");
+            throw new UserException("The view is no longer available. Refresh the schema.", "此视图已不存在，请刷新对象列表。");
         await PreviewObjectAsync(target.Name, target.Schema, "View · " + TableSelection.Label(target, Database.Connection!.DatabaseType), watch);
     });
     internal Task PreviewObjectAsync(SelectableObject item) => RunAsync("Query data", async watch =>
     {
-        if (!Context.Exports.Contains(item)) throw new InvalidOperationException("The table is no longer available. Refresh the schema.");
+        if (!Context.Exports.Contains(item)) throw new UserException("The table is no longer available. Refresh the schema.", "此表已不存在，请刷新对象列表。");
         await PreviewObjectAsync(item.Name, item.Schema, item.Kind + " · " + item.DisplayName, watch);
     });
 
@@ -83,7 +83,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
                 results.Set(new QueryResultSnapshot(data, State.Connection, source, loadFullResult: loadFullResult, executedAt: started));
                 watch.Stop();
                 string summary = data.Truncated ? "Showing the first 100 rows. Full result has not been loaded." : $"{data.RowCount:N0} rows";
-                UpdateSummary(results, summary);
                 State.SetStatus(summary, data.Truncated ? "已显示前 100 行，完整结果尚未读取。" : $"{data.RowCount:N0} 行");
                 if (openResults) await Desktop.ShowTablePreviewAsync(results);
             }
@@ -119,7 +118,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         {
             pending = new QueryResultSnapshot(preview, connection, source, cancelCapture: Cancel, executedAt: started);
             string summary = $"{source} · Showing the first 100 rows · Saving full result…";
-            UpdateSummary(results, summary);
             State.SetStatus(summary, $"{source} · 正在保存完整结果，已显示前 100 行…");
             try
             {
@@ -146,7 +144,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             if (preview != null && ReferenceEquals(results.Current, pending))
             {
                 results.Set(new QueryResultSnapshot(preview, connection, source, loadFullResult: loadFullResult, executedAt: started));
-                UpdateSummary(results, $"{source} · Showing the first 100 rows · Full result unavailable");
             }
             throw;
         }
@@ -161,14 +158,9 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         }
         results.Set(result);
         string completedSummary = $"{source} · {result.TotalRows:N0} rows / {result.ColumnCount} columns" + (result.Truncated ? " · Showing the first 100 rows; search covers the full result." : "");
-        UpdateSummary(results, completedSummary);
         string chineseSummary = $"{source} · {result.TotalRows:N0} 行 / {result.ColumnCount} 列";
         if (result.Truncated) chineseSummary += " · 显示前 100 行，可搜索完整结果。";
         State.SetStatus($"Query completed in {watch.Elapsed.TotalSeconds:F1} s: " + completedSummary,
             $"查询完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{chineseSummary}");
-    }
-    private void UpdateSummary(QueryResultSession results, string summary)
-    {
-        if (!ReferenceEquals(results, Context.ObjectResults)) Context.QuerySummary = summary;
     }
 }

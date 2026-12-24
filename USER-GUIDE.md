@@ -122,4 +122,5 @@ Under **Database migration**:
 - **Import timeout:** check file size, SQL Server load, blocking, and network conditions. Verify destination data before retrying. The 600-second setting applies to SQL Server bulk writes.
 - **Cannot edit a table:** check permissions and the page's explanation. A keyless table still needs safe record identification; binary and other unsupported fields are read-only.
 - **Search misses records:** wait for the preview's full-result capture to finish. Search only covers rows returned by the original SQL; check field, type, and value, then clear and retry.
+- **Something keeps failing:** open **About** and click **Open log folder**. `errors.log` shows what failed and where, without passwords, SQL, or data, so you can attach it to a report.
 - **Where is the file?** Check the status bar after completion.

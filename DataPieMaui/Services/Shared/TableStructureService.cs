@@ -61,7 +61,7 @@ public sealed class TableStructureService(WorkspaceContext context)
                     // Keep the input so that it can be corrected.
                     watch.Reset();
                     form.Error = ex.Message;
-                    form.ChineseError = (ex as ILocalizedError)?.ChineseMessage;
+                    form.ChineseError = ex.Chinese();
                     continue;
                 }
                 changed = true;

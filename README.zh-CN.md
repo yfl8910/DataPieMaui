@@ -33,7 +33,7 @@
 - Microsoft Edge WebView2 Runtime。开发和发布版本都需要；缺少时原生宿主会显示安装提示。
 - 首次还原依赖需要访问 NuGet。
 
-项目当前仅面向 Windows。.NET 11 RC3 属于预发布版本；Visual Studio 必须支持该 SDK，并在需要时启用预览 SDK。`global.json` 只选择已安装的 SDK，不负责安装。Visual Studio 通常使用系统目录 `C:\Program Files\dotnet` 下的 SDK，临时目录中的独立 SDK 不会自动被发现。
+项目当前仅面向 Windows。Visual Studio 必须支持 .NET 11 SDK。`global.json` 只选择已安装的 SDK，不负责安装。Visual Studio 通常使用系统目录 `C:\Program Files\dotnet` 下的 SDK，临时目录中的独立 SDK 不会自动被发现。
 
 在仓库根目录执行：
 
@@ -44,7 +44,7 @@ dotnet build DataPieMaui\DataPieMaui.csproj -c Debug
 dotnet build DataPieMaui\DataPieMaui.csproj -t:Run -c Debug
 ```
 
-也可以在支持 .NET 11 RC3 和 MAUI 的 Visual Studio 中打开 `DataPieMaui.sln`，将 DataPieMaui 设为启动项目，选择 Windows Machine 运行。如果提示无法面向 .NET 11，请检查仓库根目录的 `dotnet --version` 和 `dotnet --list-sdks`，安装指定 SDK 及工作负载后重新启动 Visual Studio。
+也可以在支持 .NET 11 和 MAUI 的 Visual Studio 中打开 `DataPieMaui.sln`，将 DataPieMaui 设为启动项目，选择 Windows Machine 运行。如果提示无法面向 .NET 11，请检查仓库根目录的 `dotnet --version` 和 `dotnet --list-sdks`，安装指定 SDK 及工作负载后重新启动 Visual Studio。
 
 ## 使用说明
 
@@ -177,6 +177,8 @@ SQL Server 使用 Microsoft.Data.SqlClient 7.0.3，连接默认 Encrypt=Mandator
 
 连接配置保存于 `%LOCALAPPDATA%\DataPie\connections.db`，未提供应用层加密，连接字符串可能包含数据库密码，请作为私有配置保管。创建空白 SQLite 数据库不会添加保存配置。
 
+错误记录在 `%LOCALAPPDATA%\DataPie\logs`，内容为时间、操作、错误类型和代码、调用位置；错误原文可能含有密码、SQL 或数据，因此不写入。最多保留两个约 1 MB 的文件，不会发送到任何地方。
+
 ## Windows x64 发布
 
 ### 依赖运行时的发布
@@ -235,7 +237,7 @@ dotnet run --project DataPieMaui.Tests/DataPieMaui.Tests.csproj -c Release -- --
 
 - `MainPage.cs` 承载主 BlazorWebView；`Components/Workspace.razor` 通过标签页承载查询结果和表编辑。
 - `Components/Workspace.razor` 管理导航和状态栏，`Components/TableEditor.razor` 管理表编辑及查询预览。
-- 各业务页面的标记和页面专属逻辑放在同一个 `.razor` 文件的 `@code` 中；静态 About 页面无需代码块。
+- 各业务页面的标记和页面专属逻辑放在同一个 `.razor` 文件的 `@code` 中。
 - `WorkspaceController` 协调工作区和窗口生命周期，`WorkspacePageBase` 为页面提供共享状态和操作能力。
 - `WorkspaceContext` 与 `WorkspaceForm` 保存跨页面状态；共享架构刷新方法同步建表和删表后的列表。
 - `WorkspaceOperationRunner` 统一计时、异常处理和防重复执行；查询预览、定义编辑、过程执行、转换及 Excel 建表推断使用共享服务或核心库。

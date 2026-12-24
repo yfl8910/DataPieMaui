@@ -56,7 +56,7 @@ public sealed class TableActionService(WorkspaceContext context)
             await ImportFolderIntoAsync(options.Folder, table, options.ValidateLengths, options.ReadOptions, watch);
             return;
         }
-        if (!File.Exists(options.Path)) throw new FileNotFoundException("Select an existing file.", options.Path);
+        if (!File.Exists(options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
         watch.Start();
         await ImportIntoAsync(options.Path, table, options.ValidateLengths, options.ReadOptions);
     });
@@ -118,7 +118,6 @@ public sealed class TableActionService(WorkspaceContext context)
         ForgetBatches(TableSelection.Key(table, Type));
         context.ClearResults();
         context.State.SetStatus($"Table {label} cleared.{(saved == null ? "" : " Backup: " + saved)}", $"已清空表 {label}。{(saved == null ? "" : "备份：" + saved)}");
-        context.QuerySummary = "Run a new preview after clearing the table.";
     });
 
     public Task DropAsync(TableStruct table) => context.Operations.RunAsync("Drop table", async watch =>
@@ -138,7 +137,6 @@ public sealed class TableActionService(WorkspaceContext context)
         if (context.Form.ImportTable == key) context.Form.ImportTable = "";
         if (context.Form.QueryTable == key) context.Form.QueryTable = "";
         context.ClearResults();
-        context.QuerySummary = "Run a new preview after deleting the table.";
         // Remove stale metadata even if reloading the database schema fails.
         context.Database.Schema!.Tables.Remove(table);
         if (!context.Database.Schema.Tables.Any(t => t.Name == table.Name))
