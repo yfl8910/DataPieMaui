@@ -55,43 +55,7 @@ namespace DataPieCore
             return (int)watch.Elapsed.TotalSeconds;
         }
 
-        public static int SaveCsv(IDataReader reader, string filePath, int rowsPerFile)
-        {
-            ArgumentNullException.ThrowIfNull(reader);
-            if (rowsPerFile <= 0) throw new ArgumentOutOfRangeException(nameof(rowsPerFile));
-            var watch = Stopwatch.StartNew();
-            int fileNumber = 1;
-            int rowCount = 0;
-            StreamWriter writer = null;
-            try
-            {
-                writer = CreatePartWriter(filePath, fileNumber);
-                WriteRow(reader, writer, isHeader: true);
-                while (reader.Read())
-                {
-                    if (rowCount == rowsPerFile)
-                    {
-                        writer.Dispose();
-                        writer = CreatePartWriter(filePath, ++fileNumber);
-                        WriteRow(reader, writer, isHeader: true);
-                        rowCount = 0;
-                    }
-                    WriteRow(reader, writer);
-                    rowCount++;
-                }
-            }
-            finally
-            {
-                writer?.Dispose();
-            }
-            return (int)watch.Elapsed.TotalSeconds;
-        }
-
         private static StreamWriter CreateWriter(string filePath)
             => new StreamWriter(filePath, false, Encoding.GetEncoding("gb2312"));
-
-        private static StreamWriter CreatePartWriter(string filePath, int fileNumber)
-            => CreateWriter(Path.Combine(Path.GetDirectoryName(filePath) ?? "",
-                $"{Path.GetFileNameWithoutExtension(filePath)}{fileNumber}.csv"));
     }
 }

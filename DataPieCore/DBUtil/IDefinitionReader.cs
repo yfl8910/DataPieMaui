@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace DBUtil;
 
 public sealed record DefinitionObject(string Kind, string Schema, string Name, int Id = 0)
@@ -16,9 +14,8 @@ public sealed record ObjectDefinition(string Sql, string Notice = "")
     public string Version { get; init; } = "";
 }
 
-// List calls never read SQL bodies. Single-object definitions are read only on request.
+// Definitions are read only on request.
 public interface IDefinitionReader
 {
-    IReadOnlyList<DefinitionObject> ListDefinitionObjects();
     ObjectDefinition ReadDefinition(DefinitionObject item);
 }

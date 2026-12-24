@@ -24,7 +24,6 @@ public abstract class WorkspacePageBase : LocalizedComponent
     private protected string QuerySummary { get => Context.QuerySummary; set => Context.QuerySummary = value; }
     private protected IReadOnlyList<Dbinfo> Connections { get => Context.Connections; set => Context.Connections = value; }
     private protected IReadOnlyList<string> Databases { get => Context.Databases; set => Context.Databases = value; }
-    private protected IReadOnlyList<string> Tables { get => Context.Tables; set => Context.Tables = value; }
     private protected List<SelectableObject> Exports => Context.Exports;
     private protected List<SelectableObject> Procedures => Context.Procedures;
 

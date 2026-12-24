@@ -1,7 +1,5 @@
-using System.Diagnostics;
 using DataPieCore;
 using DataPieMaui.ViewModels;
-using DBUtil;
 
 namespace DataPieMaui.Services.Shared;
 

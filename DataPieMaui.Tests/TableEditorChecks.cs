@@ -43,18 +43,18 @@ internal static class TableEditorChecks
             using var source = new DataTable(); source.Columns.Add("Id", typeof(string)); source.Columns.Add("Name", typeof(string));
             source.Rows.Add("invalid", "first"); source.Rows.Add("invalid", "second");
             using (var reader = source.CreateDataReader()) access.BulkInsert("GeneratedIds", reader);
-            using (var result = access.GetDataTable("SELECT Id FROM GeneratedIds ORDER BY Id"))
+            using (var result = access.Rows("SELECT Id FROM GeneratedIds ORDER BY Id"))
                 if (result.Rows.Count != 3 || Convert.ToInt64(result.Rows[2][0]) != 3) throw new Exception("Source IDs were used instead of generated IDs");
             source.Rows.Clear(); source.Rows.Add("42", "manual");
             foreach (string table in new[] { "ManualIds", "CompositeIds" })
             {
                 using (var reader = source.CreateDataReader()) access.BulkInsert(table, reader);
-                using var result = access.GetDataTable("SELECT Id FROM " + table);
+                using var result = access.Rows("SELECT Id FROM " + table);
                 if (Convert.ToInt64(result.Rows[0][0]) != 42) throw new Exception("Manual key was skipped");
             }
             using var ids = new DataTable(); ids.Columns.Add("Id", typeof(string)); ids.Rows.Add("invalid"); ids.Rows.Add("invalid");
             using (var reader = ids.CreateDataReader()) access.BulkInsert("OnlyId", reader);
-            using var only = access.GetDataTable("SELECT Id FROM OnlyId ORDER BY Id");
+            using var only = access.Rows("SELECT Id FROM OnlyId ORDER BY Id");
             if (only.Rows.Count != 2 || Convert.ToInt64(only.Rows[1][0]) != 2) throw new Exception("Identity-only import failed");
             return Task.CompletedTask;
         });
@@ -74,7 +74,7 @@ internal static class TableEditorChecks
                 DataPieMaui.Services.DatabaseOperations.Import(input, target, access, false, source);
             });
             session.LoadPage(0);
-            if (session.TotalRows != 1 || session.SearchText != "match" || (string)session.Data.Rows[0]["Name"] != "match one")
+            if (session.TotalRows != 1 || session.Conditions.Single().Text != "match" || (string)session.Data.Rows[0]["Name"] != "match one")
                 throw new Exception("Import did not preserve filter and refresh total");
             session.Data.Dispose(); return Task.CompletedTask;
         });

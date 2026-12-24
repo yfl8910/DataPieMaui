@@ -90,13 +90,6 @@ namespace DataPieCore
                 access.BulkInsert(tableName, reader);
         }
 
-        public static int ExportSheetsWithMiniExcel(IList<string> tableNames, string filePath, IDbAccess dbAccess, string databaseType)
-        {
-            if (tableNames is null || tableNames.Count == 0) throw new ArgumentException("tableNames required", nameof(tableNames));
-            return ExportSheetsWithMiniExcel(
-                tableNames.Select(name => (name, SqlQueryBuilder.BuildSelectAll(name, databaseType))).ToArray(), filePath, dbAccess);
-        }
-
         public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));

@@ -31,7 +31,6 @@ namespace DBUtil
 
 
         public List<ForeignKeySchema> ForeignKeys { get; set; } = new();
-        public bool ForeignKeysLoaded { get; set; }
     }
 
     public class Column
@@ -89,9 +88,6 @@ namespace DBUtil
         public string Default { set; get; }
 
         public int MaxLength { set; get; }
-
-
-        public bool IsUnique { set; get; }
     }
 
     public class Proc

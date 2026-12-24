@@ -2,7 +2,6 @@ using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
 using System;
 using System.Collections.Generic;
-using System.Data.SQLite;
 using System.Linq;
 using System.Text.RegularExpressions;
 using DBUtil;

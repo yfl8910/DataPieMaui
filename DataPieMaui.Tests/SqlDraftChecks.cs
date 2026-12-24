@@ -61,13 +61,13 @@ internal static class SqlDraftChecks
             async Task Connect(WorkspaceController workspace, string file) { workspace.Context.Form.SqlitePath = file; await Within(new ConnectionsPage { Workspace = workspace }.ConnectSqliteAsync()); Check(workspace.Context.Dialogs.Current == null, "Connection failed"); }
             var app = new WorkspaceController(new TableStructureChecks.NoDesktop(), path); var context = app.Context; var queries = context.SqlWorkbench.Queries; var page = new QueryPage { Workspace = app };
             await Connect(app, first); key = ExportPlanStore.DatabaseKey(context.Database.Connection!);
-            var one = queries.Active; context.Form.Sql = "SELECT 1 A"; await Within(page.PreviewAsync());
+            var one = queries.Active; context.Form.Sql = "SELECT 1 A"; await Within(page.PreviewTextAsync(null));
             page.NewQuery(); var two = queries.Active; Check(two.Number == 2 && context.Form.Sql == "" && context.Results.Current == null && one.Results.Current != null, "New query shared its content");
-            context.Form.Sql = "SELECT Missing"; await Within(page.PreviewAsync());
+            context.Form.Sql = "SELECT Missing"; await Within(page.PreviewTextAsync(null));
             Check(two.Error != null && context.SqlWorkbench.Tab == "messages" && one.Error == null && one.Tab == "results", "A failure was shown in another query");
 
             // A result belongs to the query that asked for it.
-            context.Form.Sql = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<2000000) SELECT count(*) N FROM c"; var kept = one.Results.Current; var run = page.PreviewAsync();
+            context.Form.Sql = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<2000000) SELECT count(*) N FROM c"; var kept = one.Results.Current; var run = page.PreviewTextAsync(null);
             Check(ReferenceEquals(context.Preview.Running, two.Results), "Running query was not marked"); queries.Activate(one);
             page.NewQuery(); page.CloseQuery(two); Check(queries.Items.Count == 2, "Queries were opened or closed while one was running"); await Within(run);
             Check(ReferenceEquals(one.Results.Current, kept) && two.Results.Current?.RowCount == 1 && two.Error == null && two.Message == "1 rows" && one.Message == "1 rows" && context.Preview.Running == null, "Result went to the shown query");

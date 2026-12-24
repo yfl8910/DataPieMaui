@@ -49,16 +49,16 @@ internal static class UnifiedAdvancedSearchChecks
             table.Rows.Add("A", 12m, new DateTime(2026, 1, 1)); table.Rows.Add("A", 21m, new DateTime(2026, 1, 31));
             table.Rows.Add("B", 99m, new DateTime(2026, 1, 31, 23, 59, 0)); table.Rows.Add("B", 99m, new DateTime(2026, 2, 1)); table.Rows.Add("C", DBNull.Value, new DateTime(2026, 1, 1));
             using var reader = table.CreateDataReader(); var snapshot = new QueryResultSnapshot(QueryPreviewResult.Read(reader, 1000), "Test");
-            var previewSession = new QueryResultSession(); previewSession.Set(snapshot); var desktop = new Desktop();
-            using var preview = new PreviewHarness { Preview = previewSession, Desktop = desktop }; preview.Initialize();
+            var previewSession = new QueryResultSession(); previewSession.Set(snapshot);
+            using var preview = new PreviewHarness { Preview = previewSession, Desktop = new Desktop() }; preview.Initialize();
             var filter = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("a", "0", "In", "a", "B"), Rule("n", "1", "Range", "10", "99") }),
                 new AnalysisFilterGroup(new[] { Rule("d", "2", "Range", "2026-01-31", "2026-01-31") }) });
-            await preview.ApplyAdvancedAsync(filter); await preview.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(new[] { 1, 2 }), "Preview did not apply typed AND/date conditions");
-            await preview.ApplyAdvancedAsync(filter with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("invalid", "1", "Range", "bad", "20") }) } });
-            await preview.CopyAsync(true); Check(desktop.Text == snapshot.CopyText(new[] { 1, 2 }), "Invalid preview search changed active results");
             await preview.ApplyAdvancedAsync(filter);
-            preview.ClearSearch(); await preview.CopyAsync(true); Check(desktop.Text == snapshot.CopyText(new[] { 0, 1, 2, 3, 4 }), "Single clear did not restore preview rows");
+            Check(preview.Shown(1).SequenceEqual([21m, 99m]), "Preview did not apply typed AND/date conditions");
+            await preview.ApplyAdvancedAsync(filter with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("invalid", "1", "Range", "bad", "20") }) } });
+            Check(preview.Error != "" && preview.Shown(1).SequenceEqual([21m, 99m]), "Invalid preview search changed active results");
+            await preview.ApplyAdvancedAsync(filter);
+            preview.ClearSearch(); Check(preview.Shown(0).SequenceEqual(["A", "A", "B", "B", "C"]), "Single clear did not restore preview rows");
         });
         await test("Table editor renders a single clear action and the shared advanced search dialog", async () =>
         {
@@ -90,8 +90,8 @@ internal static class UnifiedAdvancedSearchChecks
             var (data, archive) = QueryPreview.LoadFull(access, "SELECT Id,Name,random() AS Nonce,X'00FEFF' AS Payload FROM LargeRows ORDER BY Id", 1000, result => first = result);
             string temporary = archive.StoragePath;
             var snapshot = new QueryResultSnapshot(data, "Test", archive: archive);
-            var previewSession = new QueryResultSession(); previewSession.Set(snapshot); var desktop = new Desktop();
-            var preview = new PreviewHarness { Preview = previewSession, Desktop = desktop }; preview.Initialize();
+            var previewSession = new QueryResultSession(); previewSession.Set(snapshot);
+            var preview = new PreviewHarness { Preview = previewSession, Desktop = new Desktop() }; preview.Initialize();
             try
             {
                 Check(ReferenceEquals(first, data), "The completed archive did not reuse the early preview");
@@ -129,18 +129,16 @@ internal static class UnifiedAdvancedSearchChecks
                     catch (OperationCanceledException ex) when (ex.CancellationToken == cancelSearch.Token) { }
                     Check(visited == 5, "Archive search continued matching rows after cancellation");
                 }
-                await preview.ApplyPreviewConditionsAsync(new[] { new SearchCondition("1", "row 1505") }); await preview.CopyAsync(true);
-                Check(desktop.Text!.Contains("1505\trow 1505") && desktop.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 2, "Simple search did not find rows beyond the initial preview");
+                await preview.SearchAsync(("1", "row 1505"));
+                Check(preview.Shown(0).SequenceEqual([1505L]), "Text search did not find rows beyond the initial preview");
                 var config = new AnalysisFilterConfig(new[] { new AnalysisFilterGroup(new[] { Rule("last", "0", "Greater", "1500") }) });
-                await preview.ApplyAdvancedAsync(config); await preview.CopyAsync(true);
-                Check(desktop.Text!.Contains("1505\trow 1505") && desktop.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 6, "Search did not find matching rows beyond the initial preview");
+                await preview.ApplyAdvancedAsync(config);
+                Check(preview.Shown(0).SequenceEqual([1501L, 1502L, 1503L, 1504L, 1505L]), "Search did not find matching rows beyond the initial preview");
                 await preview.ApplyAdvancedAsync(config with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("first", "0", "Equals", "1") }) } });
-                await preview.CopyAsync(true);
-                Check(desktop.Text == snapshot.CopyText(new[] { 0 }), "Search reran the original query instead of using its snapshot");
+                Check(preview.Shown(2).SequenceEqual([snapshot.GetValue(0, 2)]), "Search reran the original query instead of using its snapshot");
                 await preview.ApplyAdvancedAsync(config with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("many", "0", "Greater", "500") }) } });
-                await preview.CopyAsync(true);
-                Check(desktop.Text!.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 101 && desktop.Text.Contains("600\trow 600") && !desktop.Text.Contains("601\trow 601"), "Matching preview was not capped at 100 after scanning the full result");
-                preview.ClearSearch(); await preview.CopyAsync(true); Check(desktop.Text!.Contains("1000\trow 1000") && !desktop.Text.Contains("1001\trow 1001"), "Clear did not restore the initial preview");
+                Check(preview.Shown(0) is { Length: 100 } many && many[^1] is 600L, "Matching preview was not capped at 100 after scanning the full result");
+                preview.ClearSearch(); Check(preview.Shown(0) is { Length: 1000 } all && all[^1] is 1000L, "Clear did not restore the initial preview");
             }
             finally { preview.Dispose(); previewSession.Set(null); }
             Check(!File.Exists(temporary), "Temporary query snapshot was not deleted");
@@ -199,7 +197,6 @@ internal static class UnifiedAdvancedSearchChecks
             catch (OperationCanceledException) { }
         });
     }
-    private sealed class PreviewHarness : QueryResultsView { public void Initialize() => base.OnInitialized(); }
     public sealed class EditorHarness : TableEditor
     {
         [Parameter] public Action<EditorHarness>? Capture { get; set; }
@@ -213,8 +210,7 @@ internal static class UnifiedAdvancedSearchChecks
     }
     private sealed class Desktop : IDesktopServices
     {
-        public string? Text;
-        public Task CopyTextAsync(string text) { Text = text; return Task.CompletedTask; }
+        public Task CopyTextAsync(string text) => Task.CompletedTask;
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
         public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);
         public Task<string?> SelectNewFilePathAsync(string name, string extension) => Task.FromResult<string?>(null);

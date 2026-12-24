@@ -274,8 +274,7 @@ else
         finally { connecting = false; }
         var setupWatch = System.Diagnostics.Stopwatch.StartNew();
         State.DatabaseType = Database.Connection!.DatabaseType;
-        Tables = Database.Schema!.Tables.Select(t => t.Name).ToArray();
-        Form.ImportTable = Database.Schema.Tables.FirstOrDefault() is { } first ? DataPieMaui.Services.Shared.TableSelection.Key(first, Type) : "";
+        Form.ImportTable = Database.Schema!.Tables.FirstOrDefault() is { } first ? DataPieMaui.Services.Shared.TableSelection.Key(first, Type) : "";
         Form.QueryTable = Form.ImportTable;
         await Context.SqlDrafts.OpenAsync();
         Form.ImportPath = Form.ImportFolder = "";

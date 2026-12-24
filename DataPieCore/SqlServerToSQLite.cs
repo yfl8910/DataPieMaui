@@ -369,33 +369,6 @@ namespace DataPieCore
         }
 
         /// <summary>
-        /// Used in order to avoid breaking naming rules (e.g., when a table has
-        /// a name in SQL Server that cannot be used as a basis for a matching index
-        /// name in SQLite).
-        /// </summary>
-        /// <param name="str">The name to change if necessary</param>
-        /// <param name="names">Used to avoid duplicate names</param>
-        /// <returns>A normalized name</returns>
-        private static string GetNormalizedName(string str, List<string> names)
-        {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < str.Length; i++)
-            {
-                if (Char.IsLetterOrDigit(str[i]) || str[i] == '_')
-                    sb.Append(str[i]);
-                else
-                    sb.Append("_");
-            } // for
-
-            // Avoid returning duplicate name
-            if (names.Contains(sb.ToString()))
-                return GetNormalizedName(sb.ToString() + "_", names);
-            else
-                return sb.ToString();
-        }
-
-
-        /// <summary>
         /// Creates the SQLite database from the schema read from the SQL Server.
         /// </summary>
         /// <param name="sqlitePath">The path to the generated DB file.</param>

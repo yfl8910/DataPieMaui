@@ -151,33 +151,33 @@ internal static class SqlProtectionChecks
             await Microsoft.AspNetCore.Components.Dispatcher.CreateDefault().InvokeAsync(async () =>
             {
                 context.Form.Sql = "DELETE FROM T";
-                var run = page.PreviewAsync();
+                var run = page.PreviewTextAsync(null);
                 Check((await Dialog()) is { Danger: true, Backup.Enabled: false } dialog && dialog.Message.Contains("DELETE T has no WHERE") && dialog.ChineseMessage!.Contains("会删除所有行"), "Run query did not warn");
                 context.Dialogs.Complete(false); await run;
                 Check(Scalar("SELECT COUNT(*) FROM T") == 2 && context.State.Status.EndsWith("canceled."), "Canceled statement ran");
 
-                context.Form.Sql = "SELECT * FROM T"; await page.PreviewAsync();
+                context.Form.Sql = "SELECT * FROM T"; await page.PreviewTextAsync(null);
                 Check(context.Dialogs.Current == null && context.Results.Current!.RowCount == 2, "Reading asked for confirmation");
 
-                context.Form.Sql = "UPDATE T SET A='q' WHERE Id=1"; run = page.PreviewAsync();
+                context.Form.Sql = "UPDATE T SET A='q' WHERE Id=1"; run = page.PreviewTextAsync(null);
                 Check((await Dialog()) is { Danger: false, Backup.Enabled: false, Sql: "UPDATE T SET A='q' WHERE Id=1", ChineseTitle: "运行修改语句" }, "Change with a condition ran without asking");
                 context.Dialogs.Complete(false); await run; Check(Scalar("SELECT COUNT(*) FROM T WHERE A='q'") == 0, "Declined change ran");
-                run = page.PreviewAsync(); await Dialog(); context.Dialogs.Complete(true); await run;
+                run = page.PreviewTextAsync(null); await Dialog(); context.Dialogs.Complete(true); await run;
                 Check(Scalar("SELECT COUNT(*) FROM T WHERE A='q'") == 1, "Confirmed change did not run");
                 int before = Backups(); context.Form.Sql = "UPDATE T SET A='z'";
-                run = page.ExecuteSqlAsync(); (await Dialog()).Backup!.Enabled = true; context.Dialogs.Complete(true); await run;
+                run = page.ExecuteTextAsync(null); (await Dialog()).Backup!.Enabled = true; context.Dialogs.Complete(true); await run;
                 Check(Scalar("SELECT COUNT(*) FROM T WHERE A='z'") == 2 && Backups() == before + 1, "Confirmed statement did not run after a backup");
                 context.Form.Sql = "UPDATE T SET A='y' WHERE Id=1";
-                run = page.ExecuteSqlAsync();
+                run = page.ExecuteTextAsync(null);
                 Check((await Dialog()) is { Danger: false, Backup.Enabled: false }, "Ordinary statement was reported as risky");
                 context.Dialogs.Complete(false); await run;
 
                 await ConnectAsync(ConnectionAccess.WithReadOnly(connection, "SQLITE", true));
-                run = page.ExecuteSqlAsync();
+                run = page.ExecuteTextAsync(null);
                 Check((await Dialog()).ChineseMessage!.Contains("只读"), "Read-only connection did not explain why execution stopped");
                 context.Dialogs.Complete(true); await run;
-                context.Form.Sql = "UPDATE T SET A=1 WHERE Id=1"; await page.PreviewAsync(); Check(context.Dialogs.Current == null, "Read-only connection asked before refusing");
-                context.Form.Sql = "DELETE FROM T"; await page.PreviewAsync();
+                context.Form.Sql = "UPDATE T SET A=1 WHERE Id=1"; await page.PreviewTextAsync(null); Check(context.Dialogs.Current == null, "Read-only connection asked before refusing");
+                context.Form.Sql = "DELETE FROM T"; await page.PreviewTextAsync(null);
                 Check(context.SqlWorkbench.Error?.Contains("connection is read-only") == true && Scalar("SELECT COUNT(*) FROM T") == 2, "Read-only query changed data");
                 var clear = context.TableActions.ClearAsync(context.Database.Schema!.Tables.Single());
                 Check((await Dialog()) is { CanCancel: false }, "Clear asked for confirmation on a read-only connection");
@@ -192,7 +192,7 @@ internal static class SqlProtectionChecks
             Scalar("CREATE TABLE C(A INTEGER)");
             foreach (string value in new[] { connection, ConnectionCredentials.WithSqlitePassword("Data Source=" + encrypted, "pw") })
             {
-                long Rows() { using var access = DbAccessFactory.Create(value, "SQLITE"); return Convert.ToInt64(access.GetDataTable("SELECT COUNT(*) FROM C").Rows[0][0]); }
+                long Rows() { using var access = DbAccessFactory.Create(value, "SQLITE"); return Convert.ToInt64(access.Rows("SELECT COUNT(*) FROM C").Rows[0][0]); }
                 async Task<bool> Canceled(string sql, int delay = 1500)
                 {
                     using var source = new CancellationTokenSource();
@@ -218,7 +218,7 @@ internal static class SqlProtectionChecks
             var page = new QueryPage { Workspace = workspace }; object? before = Scalar("SELECT COUNT(*) FROM C");
             await Microsoft.AspNetCore.Components.Dispatcher.CreateDefault().InvokeAsync(async () =>
             {
-                context.Form.Sql = slow; var run = page.ExecuteSqlAsync();
+                context.Form.Sql = slow; var run = page.ExecuteTextAsync(null);
                 for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
                 Check(!runner.CanCancel, "Canceling was offered before the confirmation"); context.Dialogs.Complete(true);
                 for (int i = 0; i < 500 && !runner.CanCancel; i++) await Task.Delay(10);
@@ -226,7 +226,7 @@ internal static class SqlProtectionChecks
                 runner.Cancel(); Check(!runner.CanCancel, "Canceling was offered twice"); await run.WaitAsync(TimeSpan.FromSeconds(10));
                 Check(context.State.ChineseStatus == "SQL 执行已取消。" && context.SqlWorkbench is { Error: null, Tab: "messages" } bench && bench.Message.Contains("rolled back") && !runner.IsRunning && !context.State.Busy, "Cancellation was not reported");
                 Check(Equals(Scalar("SELECT COUNT(*) FROM C"), before), "Canceled SQL changed data");
-                context.Form.Sql = "INSERT INTO C VALUES(9)"; run = page.ExecuteSqlAsync();
+                context.Form.Sql = "INSERT INTO C VALUES(9)"; run = page.ExecuteTextAsync(null);
                 for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
                 context.Dialogs.Complete(true); await run; Check(context.SqlWorkbench.Message.Contains("1") && !runner.CanCancel, "SQL did not run after a cancellation");
             });

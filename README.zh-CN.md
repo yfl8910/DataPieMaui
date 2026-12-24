@@ -221,7 +221,7 @@ dotnet run --project DataPieMaui.Tests/DataPieMaui.Tests.csproj -c Release
 
 设置环境变量 `DATAPIE_TEST_SQLSERVER`（可丢弃的 SQL Server 或独立 LocalDB 实例的连接字符串）后，会额外在临时数据库中检查 SQL Server 结构修改；未设置时跳过。
 
-控制台检查覆盖查询快照、排序和复制、连接、空白数据库创建和文件保护、导入导出及长度校验、建表和 Id 自增、删除表及外键保护、过程参数、定义编辑、转换取消、操作确认、页面输入保留及 Razor 渲染。
+控制台检查覆盖查询快照、排序和搜索、连接、空白数据库创建和文件保护、导入导出及长度校验、建表和 Id 自增、删除表及外键保护、过程参数、定义编辑、转换取消、操作确认、页面输入保留及 Razor 渲染。
 
 生成静态页面预览到忽略目录 `tmp/ui-review`：
 

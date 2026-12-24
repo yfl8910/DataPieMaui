@@ -223,7 +223,6 @@ else if (DialogOpen)
     private IReadOnlyList<SearchCondition> editorConditions = [];
     private IReadOnlyList<SearchField> EditorSearchFields => Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsSearchable(c.ColumnName))
         .Select(c => new SearchField(c.ColumnName, c.ColumnName, c.DataType == typeof(string) ? "Contains text" : c.DataType == typeof(DateTime) ? "yyyy-MM-dd or exact date/time" : "Exact value")).ToArray();
-    public Task SearchAsync() => ApplyEditorConditionsAsync(editorConditions);
     private Task ApplyEditorConditionsAsync(IReadOnlyList<SearchCondition> value) => SearchTableAsync(value.ToArray(), null, false);
 
     private async Task SearchTableAsync(SearchCondition[] conditions, AnalysisFilterConfig? filters, bool fromDialog)

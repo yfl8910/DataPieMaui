@@ -35,9 +35,6 @@ public static class AnalysisFilters
         }).ToArray();
         return new(rules.Length == 0 ? Array.Empty<AnalysisFilterGroup>() : new[] { new AnalysisFilterGroup(rules) });
     }
-    public static Func<Func<string, object>, bool> CreatePreviewMatcher(AnalysisFilterConfig config, Func<string, SearchColumn> resolve, IReadOnlyList<SearchColumn> allText)
-        => CreatePreviewMatcher(config, resolve, allText, out _);
-
     public static Func<Func<string, object>, bool> CreatePreviewMatcher(AnalysisFilterConfig config, Func<string, SearchColumn> resolve,
         IReadOnlyList<SearchColumn> allText, out IReadOnlyCollection<string> matchColumns)
     {

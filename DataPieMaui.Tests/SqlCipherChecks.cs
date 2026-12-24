@@ -77,8 +77,8 @@ internal static class SqlCipherChecks
         await test("SQLCipher supports queries, bulk import, editing, search and exports after reopening", () =>
         {
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(connectionString, "SQLITE");
-            using var data = access.GetDataTable("SELECT * FROM Items; SELECT COUNT(*) FROM Items");
-            Check(data.Rows.Count == 1, "Data adapter failed");
+            using var data = access.Rows("SELECT * FROM Items; SELECT COUNT(*) FROM Items");
+            Check(data.Rows.Count == 1, "Reading rows failed");
             using var source = new DataTable(); source.Columns.Add("Label"); source.Columns.Add("Amount", typeof(long)); source.Rows.Add("second", 20L);
             using (var reader = source.CreateDataReader()) access.BulkInsert("Items", reader);
             var editor = TableEditorSession.Open(connectionString, "SQLITE", "main", "Items");
@@ -113,7 +113,7 @@ internal static class SqlCipherChecks
                 Check(SQLiteProcedureScripts.Export(connection, path, schema).Count == 0, "Encrypted script validation failed");
             }
             access.RunProcedure("SetAmount", new IDataParameter[] { new System.Data.SQLite.SQLiteParameter("@amount", 42) }, out _);
-            using var values = access.GetDataTable("SELECT Amount FROM Items");
+            using var values = access.Rows("SELECT Amount FROM Items");
             Check(Convert.ToInt64(values.Rows[0][0]) == 42, "Procedure parameters failed across providers");
             var definition = new DefinitionObject("Procedure", "", "SetAmount");
             var original = access.ReadDefinition(definition);

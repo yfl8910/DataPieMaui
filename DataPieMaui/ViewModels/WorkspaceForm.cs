@@ -4,7 +4,6 @@ namespace DataPieMaui.ViewModels;
 public sealed class WorkspaceForm
 {
     public Services.Shared.TableImportOptions ImportOptions { get; } = new("", () => Task.FromResult<string?>(null), () => Task.FromResult<string?>(null));
-    public string ImportTab { get => ImportOptions.Batch ? "Batch" : "File"; set => ImportOptions.Batch = value == "Batch"; }
 
     public string CreateTablePath { get; set; } = "";
     public string CreateTableSheet { get; set; } = "";

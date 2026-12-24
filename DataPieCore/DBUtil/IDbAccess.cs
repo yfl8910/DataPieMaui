@@ -21,13 +21,6 @@ namespace DBUtil
         IDbConnection conn { get; }
 
         /// <summary>
-        /// 数据库类型
-        /// </summary>
-        DataBaseType DataBaseType { get; }
-
-      
-
-        /// <summary>
         /// 执行sql语句
         /// </summary>
         /// <param name="strSql">要执行的sql语句</param>
@@ -52,26 +45,10 @@ namespace DBUtil
         IDataReader GetDataReader(string strSql);
 
         /// <summary>
-        /// 返回查询结果的数据表
-        /// </summary>
-        /// <param name="strSql">sql语句</param>
-        /// <returns>返回的查询结果集</returns>
-        DataTable GetDataTable(string strSql);
-
-
-     
-
-        /// <summary>
         /// 返回所有的表
         /// </summary>
         /// <returns>返回所有的表</returns>
         public List<TableStruct> ShowTables();
-
-        /// <summary>
-        /// 返回所有的视图
-        /// </summary>
-        /// <returns>返回所有的视图</returns>
-        public List<string> ShowViews();
 
         public List<Proc> GetProcs();
 

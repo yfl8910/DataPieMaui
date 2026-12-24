@@ -141,7 +141,6 @@ public sealed class TableActionService(WorkspaceContext context)
         context.QuerySummary = "Run a new preview after deleting the table.";
         // Remove stale metadata even if reloading the database schema fails.
         context.Database.Schema!.Tables.Remove(table);
-        context.Tables = context.Database.Schema.Tables.Select(t => t.Name).ToArray();
         if (!context.Database.Schema.Tables.Any(t => t.Name == table.Name))
             context.Exports.RemoveAll(x => x.Kind == "Table" && x.Name == table.Name);
         context.State.SetStatus($"Table {label} deleted in {watch.Elapsed.TotalSeconds:F1} s.{(saved == null ? "" : " Backup: " + saved)}", $"已删除表 {label}，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{(saved == null ? "" : "备份：" + saved)}");

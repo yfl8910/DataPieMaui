@@ -3,8 +3,6 @@ using System.Data.Common;
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Data.SQLite;
-using System.Text;
 using System.Linq;
 using DataPieCore;
 
@@ -53,26 +51,8 @@ namespace DBUtil
 
     
         public IDataReader GetDataReader(string strSql) => OwnedDataReader.Open(this, strSql, 30);
-        public DataTable GetDataTable(string strSql)
-        {
-            using var command = SQLiteConnections.Command(strSql, (DbConnection)conn);
-            using var adapter = new SQLiteConnections.Adapter(command);
-            using var result = new DataSet();
-            try
-            {
-                if (conn.State != ConnectionState.Open) conn.Open();
-                adapter.Fill(result);
-                if (result.Tables.Count == 0) return null;
-                var table = result.Tables[0];
-                result.Tables.Remove(table);
-                return table;
-            }
-            finally { conn.Close(); }
-        }
         public void Dispose() => conn?.Dispose();
         public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DataBaseType);
-
-        List<string> IDbAccess.ShowViews() => ShowViews();
 
         public int TruncateTable(string tableName)
         {

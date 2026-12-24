@@ -27,16 +27,16 @@ internal static class QueryResultsChecks
                     using var reader = table.CreateDataReader();
                     var raw = QueryPreviewResult.Read(reader, 1000);
                     var snapshot = new QueryResultSnapshot(raw, "Test");
-                    Check(snapshot.FormatCell(0, 0) == "12", "Integer gained decimal places");
-                    Check(snapshot.FormatCell(1, 0) == 1.2345m.ToString("F2", current) && snapshot.FormatCell(2, 0) == (-2.346d).ToString("F2", current), "Fractional rounding incorrect");
-                    Check(snapshot.FormatCell(3, 0) == "001.2345" && snapshot.FormatCell(4, 0) == "NULL" && snapshot.FormatCell(5, 0) == "True", "Nonnumeric values changed");
-                    Check((decimal)raw.GetValue(1, 0) == 1.2345m && snapshot.CopyText(new[] { 1 }).Contains(1.2345m.ToString(current)), "Copy or backing value lost precision");
+                    Check(snapshot.FormatGridCell(0, 0) == "12", "Integer gained decimal places");
+                    Check(snapshot.FormatGridCell(1, 0) == 1.2345m.ToString("F2", current) && snapshot.FormatGridCell(2, 0) == (-2.346d).ToString("F2", current), "Fractional rounding incorrect");
+                    Check(snapshot.FormatGridCell(3, 0) == "001.2345" && snapshot.FormatGridCell(4, 0) == "NULL" && snapshot.FormatGridCell(5, 0) == "True", "Nonnumeric values changed");
+                    Check((decimal)raw.GetValue(1, 0) == 1.2345m, "Backing value lost precision");
                 }
                 finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
             }
             return Task.CompletedTask;
         });
-        await test("Query results search spans preview pages and preserves filtering when sorting and copying", async () =>
+        await test("Query results search spans preview pages and preserves filtering when sorting", async () =>
         {
             using var data = new DataTable(); data.Columns.Add("Name", typeof(string));
             for (int i = 0; i < 205; i++) data.Rows.Add("row " + i);
@@ -44,37 +44,18 @@ internal static class QueryResultsChecks
             using var reader = data.CreateDataReader();
             var snapshot = new QueryResultSnapshot(QueryPreviewResult.Read(reader, 1000), "Test");
             var session = new QueryResultSession(); session.Set(snapshot);
-            var desktop = new Desktop();
-            using var component = new Harness { Preview = session, Desktop = desktop }; component.Initialize();
-            component.Search(0, "match"); await component.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(new[] { 205, 206 }), "Search missed later pages or ignored case incorrectly");
-            component.Sort(0); await component.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(snapshot.Sort(0, false).Where(i => i is 205 or 206)), "Sort lost search filter");
-            component.Search(0, "%_'"); await component.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(new[] { 205 }), "Search did not treat special characters literally");
-            component.Search(0, "missing"); await component.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(Array.Empty<int>()), "Empty search retained old rows");
-            component.ClearSearch(); await component.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(snapshot.Sort(0, false)), "Clear lost rows or sorting");
-        });
-        await test("Blazor results copy through desktop service and handle clipboard failure", async () =>
-        {
-            var session = new QueryResultSession();
-            using var data = new DataTable(); data.Columns.Add("Name", typeof(string));
-            data.Rows.Add("<script>unsafe</script>"); data.Rows.Add("second\tvalue");
-            using var reader = data.CreateDataReader();
-            var snapshot = new QueryResultSnapshot(QueryPreviewResult.Read(reader, 1000), "Test", "Table preview");
-            session.Set(snapshot);
-            var desktop = new Desktop();
-            using var component = new Harness { Preview = session, Desktop = desktop };
-            component.Initialize();
-            await component.CopyAsync(false);
-            Check(desktop.Calls == 0, "No-selection copy reached clipboard");
-            await component.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(new[] { 0, 1 }), "Component did not delegate the formatted preview to desktop service");
-            desktop.Fail = true;
-            await component.CopyAsync(true);
-            Check(desktop.Calls == 2, "Clipboard error path not exercised");
+            using var component = new PreviewHarness { Preview = session, Desktop = new Desktop() }; component.Initialize();
+            Check(component.Shown(0).Length == 208, "Preview lost rows");
+            await component.SearchAsync(("0", "match"));
+            Check(component.Shown(0).SequenceEqual(["MATCH %_'", "match other"]), "Search missed later pages or ignored case incorrectly");
+            component.Sort(0); component.Sort(0);
+            Check(component.Shown(0).SequenceEqual(snapshot.Sort(0, true).Where(i => i is 205 or 206).Select(i => snapshot.GetValue(i, 0))), "Sort lost search filter");
+            await component.SearchAsync(("0", "%_'"));
+            Check(component.Shown(0).SequenceEqual(["MATCH %_'"]), "Search did not treat special characters literally");
+            await component.SearchAsync(("0", "missing"));
+            Check(component.Shown(0).Length == 0, "Empty search retained old rows");
+            component.ClearSearch();
+            Check(component.Shown(0).SequenceEqual(snapshot.Sort(0, true).Select(i => snapshot.GetValue(i, 0))), "Clear lost rows or sorting");
         });
         await test("Blazor result component renders safely and updates when session changes", async () =>
         {
@@ -108,10 +89,6 @@ internal static class QueryResultsChecks
         });
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
-    private sealed class Harness : QueryResultsView
-    {
-        public void Initialize() => base.OnInitialized();
-    }
     private sealed class NoopJs : Microsoft.JSInterop.IJSRuntime
     {
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
@@ -119,16 +96,7 @@ internal static class QueryResultsChecks
     }
     private sealed class Desktop : IDesktopServices
     {
-        public string? Text;
-        public bool Fail;
-        public int Calls;
-        public Task CopyTextAsync(string text)
-        {
-            Calls++;
-            if (Fail) throw new InvalidOperationException("Clipboard unavailable");
-            Text = text;
-            return Task.CompletedTask;
-        }
+        public Task CopyTextAsync(string text) => Task.CompletedTask;
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
         public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);
         public Task<string?> SelectNewFilePathAsync(string name, string extension) => Task.FromResult<string?>(null);

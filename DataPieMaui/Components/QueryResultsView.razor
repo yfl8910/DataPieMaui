@@ -57,7 +57,7 @@
 
 @if (searchDialogOpen)
 {
-    <AdvancedSearch Fields="AdvancedFields" Conditions="previewConditions" Filters="previewAdvanced" Validate="ValidateAdvanced" ExternalError="@dialogError" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
+    <AdvancedSearch Fields="AdvancedFields" Filters="previewAdvanced" Validate="ValidateAdvanced" ExternalError="@dialogError" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
 }
 </div>
 </CascadingValue>
@@ -68,7 +68,7 @@
     private static bool SupportedPreviewType(Type type) => type == typeof(string) || type == typeof(bool) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
     private IReadOnlyList<AnalysisFilterField> AdvancedFields => previewSnapshot == null ? [] : Enumerable.Range(0, previewSnapshot.ColumnCount).Where(i => SupportedPreviewType(previewSnapshot.GetColumnType(i)))
         .Select(i => new AnalysisFilterField(i.ToString(CultureInfo.InvariantCulture), TableEditorSession.FilterKind(previewSnapshot.GetColumnType(i)), previewSnapshot.GetColumnName(i))).ToArray();
-    private bool PreviewHasFilter => previewConditions.Count > 0 || (previewAdvanced?.Groups.Any(g => g.Rules.Count > 0) ?? false);
+    private bool PreviewHasFilter => previewAdvanced?.Groups.Any(g => g.Rules.Count > 0) ?? false;
     private SearchColumn ResolvePreviewColumn(string name)
     {
         if (previewSnapshot == null || !int.TryParse(name, out int index) || index < 0 || index >= previewSnapshot.ColumnCount || !SupportedPreviewType(previewSnapshot.GetColumnType(index))) throw new ArgumentException("Select a supported preview column.");
@@ -87,7 +87,7 @@
         {
             var matcher = PreviewMatcher(config, out var matchColumns);
             var original = Preview.Current ?? throw new InvalidOperationException("The query result is no longer available.");
-            await SearchFullAsync(original, matcher, matchColumns, [], config);
+            await SearchFullAsync(original, matcher, matchColumns, config);
         }
         catch (Exception ex) { dialogError = ex.Message; }
     }
@@ -107,12 +107,11 @@
             return L($"Preview · {shown:N0} rows", $"预览 · {shown:N0} 行");
         }
     }
-    private QueryResultSnapshot? previewSnapshot;
+    private protected QueryResultSnapshot? previewSnapshot;
     private CancellationTokenSource? archiveSearch;
-    private int[] previewOrder = [];
+    private protected int[] previewOrder = [];
     private const int PreviewPageSize = 100;
     private int previewSortColumn = -1;
-    private IReadOnlyList<SearchCondition> previewConditions = [];
     private bool previewDescending;
 
     protected override void OnInitialized()
@@ -133,25 +132,11 @@
         previewSnapshot = Preview.Current;
         previewOrder = Enumerable.Range(0, previewSnapshot?.RowCount ?? 0).ToArray();
         previewSortColumn = -1; previewDescending = false;
-        previewConditions = Array.Empty<SearchCondition>();
         previewAdvanced = null; previewMatcher = null;
         dialogError = "";
     }
-    public async Task ApplyPreviewConditionsAsync(IReadOnlyList<SearchCondition> value)
-    {
-        if (previewBusy || Preview.Current is not { } original) return;
-        var active = value.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray();
-        if (active.Any(c => !int.TryParse(c.Column, out int index) || index < 0 || index >= original.ColumnCount || original.GetColumnType(index) == typeof(byte[]))) { dialogError = L("Select a supported search field.", "请选择受支持的搜索字段。"); return; }
-        bool Matches(Func<string, object> get) => active.All(c =>
-        {
-            object value = get(c.Column);
-            return value is not null and not DBNull && (NumericDisplay.Format(value, CultureInfo.CurrentCulture) ?? Convert.ToString(value, CultureInfo.CurrentCulture) ?? "").Contains(c.Text, StringComparison.OrdinalIgnoreCase);
-        });
-        await SearchFullAsync(original, Matches, active.Select(c => c.Column), active, null);
-    }
-
     private async Task SearchFullAsync(QueryResultSnapshot original, Func<Func<string, object>, bool> matcher,
-        IEnumerable<string> columns, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig? filters)
+        IEnumerable<string> columns, AnalysisFilterConfig filters)
     {
         if (!original.HasFullResult) { dialogError = L("Full-result search is unavailable for this preview. Run the query again.", "此预览无法搜索完整结果，请重新执行查询。"); return; }
         previewBusy = true;
@@ -164,30 +149,18 @@
             previewSnapshot = snapshot;
             previewMatcher = original.HasArchive ? null : matcher;
             previewAdvanced = AnalysisFilters.Snapshot(filters);
-            previewConditions = conditions;
             RebuildOrder();
             dialogError = "";
-            if (filters != null) CloseAdvancedSearch();
+            CloseAdvancedSearch();
         }
         catch (Exception ex) when ((ex is OperationCanceledException or ObjectDisposedException)
             && (disposed || !ReferenceEquals(Preview.Current, original))) { }
         catch (Exception ex) { dialogError = ex.Message; }
         finally { previewBusy = false; }
     }
-    public void Search(int column, string text) => ApplyPreviewConditions(new[] { new SearchCondition(column.ToString(CultureInfo.InvariantCulture), text) });
-    private void ApplyPreviewConditions(IReadOnlyList<SearchCondition> value)
-    {
-        if (previewSnapshot == null) return;
-        var active = value.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray();
-        if (active.Any(c => !int.TryParse(c.Column, out int index) || index < 0 || index >= previewSnapshot.ColumnCount || previewSnapshot.GetColumnType(index) == typeof(byte[]))) return;
-        previewAdvanced = null; previewMatcher = null;
-        previewConditions = active;
-        RebuildOrder();
-    }
     public void ClearSearch()
     {
         previewSnapshot = Preview.Current;
-        previewConditions = Array.Empty<SearchCondition>();
         previewAdvanced = null; previewMatcher = null;
         dialogError = "";
         RebuildOrder();
@@ -196,11 +169,7 @@
     {
         if (previewSnapshot == null) return;
         var indices = previewSortColumn >= 0 ? previewSnapshot.Sort(previewSortColumn, previewDescending) : Enumerable.Range(0, previewSnapshot.RowCount).ToArray();
-        previewOrder = previewMatcher == null && previewConditions.Count == 0 ? indices : indices.Where(i => (previewMatcher == null || previewMatcher(name => previewSnapshot.GetValue(i, int.Parse(name, CultureInfo.InvariantCulture)))) && previewConditions.All(c =>
-        {
-            int column = int.Parse(c.Column, CultureInfo.InvariantCulture);
-            return !previewSnapshot.IsNull(i, column) && previewSnapshot.FormatCell(i, column).Contains(c.Text, StringComparison.OrdinalIgnoreCase);
-        })).ToArray();
+        previewOrder = previewMatcher == null ? indices : indices.Where(i => previewMatcher(name => previewSnapshot.GetValue(i, int.Parse(name, CultureInfo.InvariantCulture)))).ToArray();
     }
     public void Sort(int column)
     {
@@ -209,16 +178,6 @@
         RebuildOrder();
     }
     private string PreviewSortState(int column) => previewSortColumn == column ? (previewDescending ? "descending" : "ascending") : "none";
-    public async Task CopyAsync(bool all)
-    {
-        if (previewSnapshot is null || !all) return;
-        try
-        {
-            var text = previewSnapshot.CopyText(previewOrder);
-            await Desktop.CopyTextAsync(text);
-        }
-        catch (Exception ex) { dialogError = L("Copy failed: ", "复制失败：") + ex.Message; }
-    }
     private async Task<QueryResultSnapshot> SearchArchiveAsync(QueryResultSnapshot original,
         Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int> columns)
     {

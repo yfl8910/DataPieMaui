@@ -24,13 +24,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             throw new InvalidOperationException("The view is no longer available. Refresh the schema.");
         await PreviewObjectAsync(target.Name, target.Schema, "View · " + TableSelection.Label(target, Database.Connection!.DatabaseType), watch);
     });
-    public Task PreviewObjectAsync(string name) => RunAsync("Query data", async watch =>
-    {
-        Required(name, "Select a table or view.");
-        var item = Context.Exports.FirstOrDefault(x => x.Name == name)
-            ?? throw new InvalidOperationException("The table or view is not in the current database. Reconnect to refresh the schema.");
-        await PreviewObjectAsync(item.Name, item.Schema, item.Kind + " · " + name, watch);
-    });
     internal Task PreviewObjectAsync(SelectableObject item) => RunAsync("Query data", async watch =>
     {
         if (!Context.Exports.Contains(item)) throw new InvalidOperationException("The table is no longer available. Refresh the schema.");
@@ -94,7 +87,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
                 State.SetStatus(summary, data.Truncated ? "已显示前 100 行，完整结果尚未读取。" : $"{data.RowCount:N0} 行");
                 if (openResults) await Desktop.ShowTablePreviewAsync(results);
             }
-            else await CaptureAsync(results, connection, sql, source, watch, cancellation, openResults, started,
+            else await CaptureAsync(results, connection, sql, source, watch, cancellation, started,
                 CreateFullResultAction(results, connection, source, sql));
         }
         finally
@@ -105,7 +98,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         }
     }
 
-    private async Task CaptureAsync(QueryResultSession results, DatabaseConnectionInfo info, string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, bool openResults, DateTimeOffset started,
+    private async Task CaptureAsync(QueryResultSession results, DatabaseConnectionInfo info, string sql, string source, Stopwatch watch, CancellationTokenSource cancellation, DateTimeOffset started,
         Func<QueryResultSnapshot, Task>? loadFullResult)
     {
         string connection = State.Connection;
@@ -131,7 +124,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             try
             {
                 results.Set(pending);
-                if (openResults) await Desktop.ShowTablePreviewAsync(results);
             }
             catch
             {
@@ -170,7 +162,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         results.Set(result);
         string completedSummary = $"{source} · {result.TotalRows:N0} rows / {result.ColumnCount} columns" + (result.Truncated ? " · Showing the first 100 rows; search covers the full result." : "");
         UpdateSummary(results, completedSummary);
-        if (pending == null && openResults) await Desktop.ShowTablePreviewAsync(results);
         string chineseSummary = $"{source} · {result.TotalRows:N0} 行 / {result.ColumnCount} 列";
         if (result.Truncated) chineseSummary += " · 显示前 100 行，可搜索完整结果。";
         State.SetStatus($"Query completed in {watch.Elapsed.TotalSeconds:F1} s: " + completedSummary,

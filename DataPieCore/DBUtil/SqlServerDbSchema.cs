@@ -8,7 +8,7 @@ namespace DBUtil
 {
     public partial class SqlServerDbAccess : IDbAccess, IDefinitionReader
     {
-        public IReadOnlyList<DefinitionObject> ListDefinitionObjects()
+        private IReadOnlyList<DefinitionObject> ListDefinitionObjects()
         {
             using var reader = GetDataReader("SELECT CASE o.type WHEN 'V' THEN 'View' ELSE 'Procedure' END, s.name, o.name, o.object_id, CASE WHEN o.type IN ('P','PC') AND EXISTS (SELECT 1 FROM sys.parameters p WHERE p.object_id=o.object_id AND p.parameter_id>0) THEN 1 ELSE 0 END FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id WHERE o.type IN ('V','P','PC') AND o.is_ms_shipped=0 ORDER BY s.name,o.name");
             var items = new List<DefinitionObject>();
@@ -274,21 +274,7 @@ ORDER BY fk.object_id, fc.constraint_column_id";
 
             var byTable = keys.ToLookup(item => (item.Schema, item.Table), item => item.Key);
             foreach (var table in tables)
-            {
                 table.ForeignKeys = byTable[(table.TableSchemaName, table.Name)].ToList();
-                table.ForeignKeysLoaded = true;
-            }
-        }
-
-        public List<string> ShowViews()
-        {
-            const string sql = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.VIEWS";
-            using var reader = GetDataReader(sql);
-            var views = new List<string>();
-
-            while (reader.Read())
-                views.Add(reader.GetString(0));
-            return views;
         }
 
         public List<ViewSchema> ReadViewDefinitions()

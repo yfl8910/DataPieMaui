@@ -74,7 +74,7 @@ internal static class SearchConditionChecks
                 && (string)result.Parameters[4].Value == "%!%!_![%", "Date/bool/numeric/text filter types were not preserved");
             return Task.CompletedTask;
         });
-        await test("Shared search component updates immutable condition lists and readonly previews apply AND before copy", async () =>
+        await test("Shared search component updates immutable condition lists and readonly previews apply AND", async () =>
         {
             IReadOnlyList<SearchCondition>? updated = null;
             IReadOnlyList<SearchCondition>? applied = null;
@@ -100,21 +100,19 @@ internal static class SearchConditionChecks
             using var table = new DataTable(); table.Columns.Add("Customer"); table.Columns.Add("Product");
             table.Rows.Add("A", "P"); table.Rows.Add("A", "Q"); table.Rows.Add("B", "P"); table.Rows.Add("AP", "P");
             using var reader = table.CreateDataReader(); var snapshot = new QueryResultSnapshot(QueryPreviewResult.Read(reader, 1000), "Test");
-            var session = new QueryResultSession(); session.Set(snapshot); var desktop = new Desktop();
-            using var preview = new PreviewHarness { Preview = session, Desktop = desktop }; preview.Initialize();
-            await preview.ApplyPreviewConditionsAsync(new[] { new SearchCondition("0", "A"), new("1", "P") }); await preview.CopyAsync(true);
-            Check(desktop.Text == snapshot.CopyText(new[] { 0, 3 }), "Readonly preview did not AND independent fields");
-            preview.Sort(0); await preview.CopyAsync(true); Check(desktop.Text == snapshot.CopyText(new[] { 0, 3 }), "Sorting lost preview filters");
-            preview.ClearSearch(); await preview.CopyAsync(true); Check(desktop.Text == snapshot.CopyText(snapshot.Sort(0, false)), "Clearing preview filters lost rows or sort order");
+            var session = new QueryResultSession(); session.Set(snapshot);
+            using var preview = new PreviewHarness { Preview = session, Desktop = new Desktop() }; preview.Initialize();
+            await preview.SearchAsync(("0", "A"), ("1", "P"));
+            Check(preview.Shown(0).SequenceEqual(["A", "AP"]) && preview.Shown(1).SequenceEqual(["P", "P"]), "Readonly preview did not AND independent fields");
+            preview.Sort(0); preview.Sort(0); Check(preview.Shown(0).SequenceEqual(["AP", "A"]), "Sorting lost preview filters");
+            preview.ClearSearch(); Check(preview.Shown(0).SequenceEqual(["B", "AP", "A", "A"]), "Clearing preview filters lost rows or sort order");
         });
     }
-    private sealed class PreviewHarness : QueryResultsView { public void Initialize() => base.OnInitialized(); }
     private sealed class Desktop : IDesktopServices
     {
-        public string? Text;
         public string? SavePath;
         public int SaveCalls;
-        public Task CopyTextAsync(string text) { Text = text; return Task.CompletedTask; }
+        public Task CopyTextAsync(string text) => Task.CompletedTask;
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
         public Task<string?> SaveAsync(string name, string extension) { SaveCalls++; return Task.FromResult(SavePath); }
         public Task<string?> SelectNewFilePathAsync(string name, string extension) => Task.FromResult<string?>(null);

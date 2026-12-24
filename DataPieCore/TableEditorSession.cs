@@ -53,7 +53,6 @@ public sealed class TableEditorSession : IDisposable
     public bool HasNext { get; private set; }
     public long TotalRows { get; private set; }
     public string? SearchColumn { get; private set; }
-    public string SearchText { get; private set; } = "";
     public IReadOnlyList<SearchCondition> Conditions { get; private set; } = Array.Empty<SearchCondition>();
     public AnalysisFilterConfig AdvancedFilters { get; private set; }
     public bool IsSearchable(string column) => Data.Columns.Contains(column)
@@ -146,7 +145,6 @@ public sealed class TableEditorSession : IDisposable
     public void NavigateToPage(int page)
         => LoadPage(page, Conditions, AdvancedFilters, refreshCount: false);
 
-    public void Search(string? column, string text) => Search(string.IsNullOrEmpty(text) ? Array.Empty<SearchCondition>() : new[] { new SearchCondition(column, text) });
     public void Search(IReadOnlyList<SearchCondition> conditions) => LoadPage(0, conditions.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray(), null);
     public void SearchAdvanced(AnalysisFilterConfig config) => LoadPage(0, Array.Empty<SearchCondition>(), AnalysisFilters.Snapshot(config));
     public void ValidateAdvanced(AnalysisFilterConfig config) => BuildPredicate(Array.Empty<SearchCondition>(), config);
@@ -378,7 +376,6 @@ public sealed class TableEditorSession : IDisposable
         Conditions = conditions.ToArray();
         AdvancedFilters = AnalysisFilters.Snapshot(advanced);
         SearchColumn = Conditions.FirstOrDefault()?.Column;
-        SearchText = Conditions.FirstOrDefault()?.Text ?? "";
         if (refreshCount)
         {
             if (deferCount) ResetCount(predicate, page == 0 && !hasNext ? next.Rows.Count : null);

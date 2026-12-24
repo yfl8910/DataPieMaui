@@ -184,25 +184,19 @@ try
         using (var reader = source.CreateDataReader()) result = QueryPreviewResult.Read(reader, 3);
         var snapshot = new QueryResultSnapshot(result, "Test database");
         source.Rows[0][0] = 99; bytes[0] = 9; source.Clear();
-        Check(snapshot.RowCount == 3 && snapshot.FormatCell(0, 0) == "10", "Snapshot changed with source");
-        Check(snapshot.FormatCell(0, 2) == "0102", "Binary snapshot was shared");
+        Check(snapshot.RowCount == 3 && snapshot.FormatGridCell(0, 0) == "10", "Snapshot changed with source");
+        Check(snapshot.FormatGridCell(0, 2) == "0102", "Binary snapshot was shared");
         Check(snapshot.Sort(0, false).SequenceEqual(new[] { 2, 1, 0 }), "Numeric/NULL ordering failed");
         Check(snapshot.Sort(1, true).SequenceEqual(new[] { 0, 1, 2 }), "Date ordering failed");
         Check(snapshot.Truncated && snapshot.Connection == "Test database", "Missing preview context");
         return Task.CompletedTask;
     });
-    await Test("Result copy keeps selection, sort order and escaped cells", () =>
+    await Test("Replacing a result notifies its view", () =>
     {
         using var source = new DataTable();
-        source.Columns.Add("Text"); source.Columns.Add("Nullable");
-        source.Rows.Add("line\t\"quoted\"\nnext", DBNull.Value);
-        source.Rows.Add("second", "value");
+        source.Columns.Add("Text"); source.Rows.Add("value");
         using var reader = source.CreateDataReader();
         var snapshot = new QueryResultSnapshot(QueryPreviewResult.Read(reader, 1000), "Test");
-        string selected = snapshot.CopyText(new[] { 0 });
-        Check(selected.Contains("\"line\t\"\"quoted\"\"\nnext\"\tNULL") && !selected.Contains("second"), "Selected row escaping failed");
-        string all = snapshot.CopyText(new[] { 1, 0 });
-        Check(all.IndexOf("second", StringComparison.Ordinal) < all.IndexOf("quoted", StringComparison.Ordinal), "Copy order differs from display");
         var session = new QueryResultSession(); int changes = 0;
         session.Changed += () => changes++;
         session.Set(snapshot); session.Set(null);
@@ -257,7 +251,7 @@ try
         using var access = operations.OpenAccess();
         using var reader = access.GetDataReader("SELECT Missing, Payload FROM (SELECT Id, NULL AS Missing, Payload FROM Blobs UNION ALL SELECT 5, 7, zeroblob(131073)) ORDER BY Id");
         QueryPreviewResult? preview = null;
-        using var archive = QueryResultArchive.Capture(reader, 3, result => preview = result);
+        using var archive = QueryResultArchive.Capture(reader, 3, result => preview = result, default, out _);
         Check(preview != null && preview.IsNull(0, 0) && preview.IsNull(2, 1) && preview.FormatCell(1, 1) == "", "Preview lost NULL or empty values");
         var rows = archive.Search(null);
         Check(rows.RowCount == 5 && rows.IsNull(0, 0) && rows.IsNull(2, 1) && rows.FormatCell(1, 1) == "", "Archive lost NULL or empty values");
@@ -268,7 +262,7 @@ try
     await Test("File import keeps source worksheet and table names independent of destination names", () =>
     {
         string workbook = Path.Combine(root, "source-mapping.xlsx");
-        using (var source = operations.OpenAccess()) ExcelIO.ExportSheetsWithMiniExcel(new[] { "Items", "Blobs" }, workbook, source, "SQLITE");
+        using (var source = operations.OpenAccess()) ExcelIO.ExportSheetsWithMiniExcel([("Items", "SELECT * FROM Items"), ("Blobs", "SELECT * FROM Blobs")], workbook, source);
         string destination = Path.Combine(root, "mapped-import.db"); SQLiteConnection.CreateFile(destination);
         Sql(destination, "CREATE TABLE Destination(Id INTEGER, Name TEXT)");
         using var target = DbAccessFactory.Create(Connection(destination), "SQLITE");
@@ -308,7 +302,7 @@ try
     {
         using var access = operations.OpenAccess();
         var output = Path.Combine(root, "multi.xlsx");
-        ExcelIO.ExportSheetsWithMiniExcel(new[] { "Items", "ItemNames" }, output, access, "SQLITE");
+        ExcelIO.ExportSheetsWithMiniExcel([("Items", "SELECT * FROM Items"), ("ItemNames", "SELECT * FROM ItemNames")], output, access);
         var sheets = MiniExcelLibs.MiniExcel.GetSheetNames(output);
         Check(sheets.SequenceEqual(new[] { "Items", "ItemNames" }), "Missing worksheet");
         return Task.CompletedTask;
@@ -331,7 +325,6 @@ try
         var config = new DBConfig { ProviderName = "SQLITE", DataBase = path, UserPwd = password };
         var parsed = new SQLiteConnectionStringBuilder(config.GetConstring());
         Check(parsed.Password == password && parsed.DataSource == path && parsed.FailIfMissing, "SQLite password or file path was not preserved safely");
-        Check(new SQLiteConnectionStringBuilder(DbAccessFactory.GetSQLiteConnectionString(path, password)).Password == password, "Legacy helper did not quote password safely");
         var store = new ConnectionStore(Path.Combine(root, "password-connections.db"));
         var record = new Dbinfo { Dbname = "Secret", Dbtype = "SQLITE", ConnectionStrings = config.GetConstring() };
         store.Save(record, true);
@@ -498,7 +491,7 @@ try
         Check(result.ProcedureErrors.Count == 0, "Procedure conversion warnings: " + string.Join(";", result.ProcedureErrors));
         using var access = DbAccessFactory.Create(Connection(converted), "SQLITE");
         var proc = access.GetProcs().Single();
-        var procedureObject = ((IDefinitionReader)access).ListDefinitionObjects().Single(o => o.Kind == "Procedure");
+        var procedureObject = access.ShowDbSchema().DefinitionObjects.Single(o => o.Kind == "Procedure");
         var detail = ((IDefinitionReader)access).ReadDefinition(procedureObject);
         Check(detail.Sql.Contains("INSERT") && detail.Notice.Contains("Converted SQLite"), "Procedure script detail missing");
         Check(Count(converted, "Items") == 0, "Browsing executed a procedure");
@@ -699,14 +692,14 @@ try
         }
         using (var db = DbAccessFactory.Create(Connection(first), "SQLITE"))
         {
-            Check(Convert.ToInt64(db.GetDataTable("SELECT Id FROM Items").Rows[0][0]) == 10, "The original database was replaced");
+            Check(Convert.ToInt64(db.Rows("SELECT Id FROM Items").Rows[0][0]) == 10, "The original database was replaced");
             db.RunProcedure("AddItem");
-            Check(Convert.ToInt64(db.GetDataTable("SELECT MIN(Id) FROM Items").Rows[0][0]) == 1, "The original procedures were not restored");
+            Check(Convert.ToInt64(db.Rows("SELECT MIN(Id) FROM Items").Rows[0][0]) == 1, "The original procedures were not restored");
         }
         using (var db = DbAccessFactory.Create(Connection(second), "SQLITE"))
         {
             db.RunProcedure("AddItem");
-            Check(Convert.ToInt64(db.GetDataTable("SELECT MIN(Id) FROM Items").Rows[0][0]) == 2, "Another database's procedure was overwritten");
+            Check(Convert.ToInt64(db.Rows("SELECT MIN(Id) FROM Items").Rows[0][0]) == 2, "Another database's procedure was overwritten");
         }
         Check(File.Exists(Path.Combine(directory, "StoredProcedures", "legacy.txt"))
             && !Directory.EnumerateDirectories(directory, ".dp-*").Any(), "Publication affected unrelated files or left a staging directory");

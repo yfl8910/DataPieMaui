@@ -46,9 +46,4 @@ internal static class SQLiteConnections
             command.Parameters.Add(parameter);
         }
     }
-
-    internal sealed class Adapter : DbDataAdapter
-    {
-        public Adapter(DbCommand command) { SelectCommand = command; }
-    }
 }

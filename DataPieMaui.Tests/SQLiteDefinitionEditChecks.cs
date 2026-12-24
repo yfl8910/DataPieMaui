@@ -50,7 +50,7 @@ internal static class SQLiteDefinitionEditChecks
             string database = Path.Combine(root, "converted.db");
             string connection = new SQLiteConnectionStringBuilder { DataSource = database, FailIfMissing = true }.ToString();
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE");
-            var key = access.ListDefinitionObjects().Single(o => o.Kind == "Procedure");
+            var key = access.ShowDbSchema().DefinitionObjects.Single(o => o.Kind == "Procedure");
             var original = access.ReadDefinition(key);
             string file = Path.Combine(root, "StoredProcedures", key.Name + ".txt");
             byte[] before = File.ReadAllBytes(file);

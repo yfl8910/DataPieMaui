@@ -15,9 +15,6 @@ namespace DataPieCore
                 table.Name, databaseType, rowLimit);
         }
 
-        public static string WriteSelectCount(TableStruct table, string databaseType)
-            => $"SELECT COUNT(*) FROM {QuoteTable(table, databaseType)}";
-
         public static string WriteUpdate(TableStruct table, string databaseType)
         {
             string assignments = string.Join("," + Environment.NewLine, table.Columns
@@ -38,8 +35,5 @@ namespace DataPieCore
             => string.Join(Environment.NewLine + "AND ", table.Columns
                 .Where(column => column.IsPrimaryKey)
                 .Select(column => $"{SqlQueryBuilder.QuoteIdentifier(column.Name, databaseType)} = /*value:{column.Name}*/"));
-
-        public static string WriteSummary(Column column, string databaseType)
-            => $"{SqlQueryBuilder.QuoteIdentifier(column.Name, databaseType)} ({column.FinalType} {(column.IsNullable ? "" : "not ")}null)";
     }
 }

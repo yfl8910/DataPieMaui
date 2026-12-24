@@ -92,7 +92,6 @@
         Notify();
     }
 
-    public Task PreviewObjectAsync(string name) => Context.Preview.PreviewObjectAsync(name);
     public Task PreviewItemAsync(SelectableObject item) => item.DefinitionObject is { Kind: "View" } target
         ? Context.Preview.PreviewObjectAsync(target) : Context.Preview.PreviewObjectAsync(item);
 

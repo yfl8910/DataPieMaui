@@ -76,7 +76,7 @@ internal static class TableStructureChecks
             string backup = SQLiteBackup.Create(secret, DateTime.Now);
             Check(!System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(backup), 0, 16).StartsWith("SQLite format"), "Backup was not encrypted");
             using (var access = DbAccessFactory.Create(new DBConfig { ProviderName = "SQLITE", DataBase = backup, UserPwd = password }.GetConstring(), "SQLITE"))
-            using (var data = access.GetDataTable("SELECT A FROM T")) Check(data.Rows.Count == 1, "Encrypted backup could not be read");
+            using (var data = access.Rows("SELECT A FROM T")) Check(data.Rows.Count == 1, "Encrypted backup could not be read");
             // Column changes use the same connection rules.
             var structure = new TableStructure(secret, "SQLITE", null, "T");
             using (var access = (SQLiteDbAccess)DbAccessFactory.Create(secret, "SQLITE"))

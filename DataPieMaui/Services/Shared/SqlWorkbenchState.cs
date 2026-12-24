@@ -12,7 +12,6 @@ public sealed class SqlWorkbenchState
     public string Tab { get => Queries.Active.Tab; set => Queries.Active.Tab = value; }
     public string Message { get => Queries.Active.Message; set => Queries.Active.Message = value; }
     public string? Error { get => Queries.Active.Error; set => Queries.Active.Error = value; }
-    public long ElapsedMilliseconds { get => Queries.Active.ElapsedMilliseconds; set => Queries.Active.ElapsedMilliseconds = value; }
     public bool DesignerOpen { get; set; }
     public SqlQueryDesign Design { get; set; } = new();
     internal DBUtil.DbSchema? DesignSchema { get; set; }

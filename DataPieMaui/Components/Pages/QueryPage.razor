@@ -315,7 +315,6 @@
         Results.Set(null);
         Workbench.Error = null;
         Workbench.Message = "";
-        Workbench.ElapsedMilliseconds = 0;
         Workbench.Tab = "results";
         QuerySummary = "Run a preview to open the query results.";
         State.SetStatus("SQL cleared.", "SQL 已清空。");
@@ -408,8 +407,7 @@
         try
         {
             await Context.Preview.LoadAsync(query.Results, sql, "SQL designer", watch, openResults: false, quick: true);
-            query.ElapsedMilliseconds = watch.ElapsedMilliseconds;
-            await Context.SqlHistory.AddAsync(sql, query.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
+            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException) { State.SetStatus("Query canceled.", "查询已取消。"); }
         catch (Exception ex)
@@ -419,7 +417,6 @@
         }
     });
     private DBUtil.TableStruct SelectedQueryTable() => TableSelection.Resolve(Database.Schema!.Tables, Required(Form.QueryTable, L("Select a table.", "请选择表。")), Type);
-    public Task EditQueryTableAsync() => Context.Operations.RunReadAsync("Open table editor", watch => OpenTableEditorAsync(SelectedQueryTable(), watch));
     private async Task Generate(string kind, SqlQueryTab query)
     {
         var table = SelectedQueryTable();
@@ -432,13 +429,6 @@
         };
     }
 
-    public Task GenerateAsync(string kind) => RunAsync("Generate " + kind, async watch =>
-    {
-        watch.Start();
-        await Generate(kind, Queries.Active);
-    });
-
-    public Task PreviewAsync() => PreviewTextAsync(null);
     /// <summary>Runs the selected SQL, or the whole editor when nothing is selected.</summary>
     public Task PreviewTextAsync(string? selection) => Context.Operations.RunReadAsync("Query", async watch =>
     {
@@ -465,10 +455,9 @@
         try
         {
             await Context.Preview.LoadAsync(query.Results, sql, "SQL query", watch, openResults: false, quick: true);
-            query.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             query.Message = Context.QuerySummary;
             if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
-            await Context.SqlHistory.AddAsync(sql, query.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
+            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException)
         {
@@ -489,21 +478,11 @@
         return L(ex.Message, (ex as ILocalizedError)?.ChineseMessage ?? ex.Message);
     }
 
-    private Task<bool> ConfirmRiskAsync(IReadOnlyList<SqlWarning> warnings, BackupOption? backup, string? sql = null) => Dialogs.ConfirmAsync("Risky SQL",
+    private Task<bool> ConfirmRiskAsync(IReadOnlyList<SqlWarning> warnings, BackupOption? backup, string sql) => Dialogs.ConfirmAsync("Risky SQL",
         $"In {State.Connection}:\n" + string.Join("\n", warnings.Select(w => "• " + w.English)) + "\n\nThis cannot be undone here.", "Run anyway",
         "危险操作", $"将在 {State.Connection} 中执行：\n" + string.Join("\n", warnings.Select(w => "• " + w.Chinese)) + "\n\n执行后无法在程序中撤销。", "仍要执行",
         sql: sql, backup: backup, danger: true);
 
-    public Task LoadFullResultAsync() => Results.Current is { LoadFullResult: { } load } snapshot
-        ? load(snapshot) : Task.CompletedTask;
-
-    public Task OpenResultsAsync() => RunAsync("Open results", async watch =>
-    {
-        watch.Start();
-        if (Results.Current != null) await Desktop.ShowTablePreviewAsync(Results);
-    });
-
-    public Task ExecuteSqlAsync() => ExecuteTextAsync(null);
     public Task ExecuteTextAsync(string? selection) => RunAsync("Run SQL", async watch =>
     {
         var query = Queries.Active;
@@ -529,7 +508,6 @@
         catch (OperationCanceledException)
         {
             query.Error = null; query.Tab = "messages";
-            query.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             query.Message = L("Execution canceled. Unfinished changes were rolled back; statements committed before that are kept.", "执行已取消。未完成的修改已回滚，之前已提交的语句不会撤销。");
             State.SetStatus("SQL execution canceled." + (saved == null ? "" : " Backup: " + saved), "SQL 执行已取消。" + (saved == null ? "" : "备份：" + saved));
             return;
@@ -544,31 +522,9 @@
         finally { query.Executing = false; }
         watch.Stop();
         query.Error = null; query.Tab = "messages";
-        query.ElapsedMilliseconds = watch.ElapsedMilliseconds;
         query.Message = L($"Affected rows: {count:N0}", $"受影响行数：{count:N0}");
         await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, Math.Max(count, 0), SqlHistoryEntry.Changed);
         State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {count:N0} rows affected{(saved == null ? "" : ". Backup: " + saved)}",
             $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{(saved == null ? "" : "备份：" + saved)}");
     });
-    public Task ExportQueryAsync(bool csv, bool wholeTable) => wholeTable && !csv ? Context.TableActions.ExportExcelAsync(SelectedQueryTable()) : RunAsync("Export data", async watch =>
-    {
-        var table = wholeTable ? SelectedQueryTable() : null;
-        string name = table?.Name ?? "Query";
-        string sql = table != null ? TableSelection.SelectAll(table, Type) : Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
-        if (table == null && !Database.IsReadOnly && SqlRisk.Analyze(sql, Type) is { Count: > 0 } warnings && !await ConfirmRiskAsync(warnings, null)) return;
-        var path = await Desktop.SaveAsync(name, csv ? ".csv" : ".xlsx");
-        if (path == null) return;
-        watch.Start();
-        await Task.Run(() =>
-        {
-            using var access = Database.OpenAccess();
-            using var reader = access.GetDataReader(sql);
-            if (csv) CsvExporter.SaveCsv(reader, path);
-            else ExcelIO.SaveMiniExcel(path, reader, name);
-        });
-        watch.Stop();
-        State.SetStatus($"Export data completed in {watch.Elapsed.TotalSeconds:F1} s · File: {Path.GetFullPath(path)}",
-            $"数据导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{Path.GetFullPath(path)}");
-    });
-
 }

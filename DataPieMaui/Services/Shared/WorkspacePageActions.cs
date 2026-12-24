@@ -14,6 +14,4 @@ public abstract class WorkspacePageActions(WorkspaceContext context)
     private protected string Type => Database.Connection?.DatabaseType ?? throw new InvalidOperationException("Connect to a database first.");
 
     private protected Task RunAsync(string title, Func<Stopwatch, Task> action) => Context.Operations.RunAsync(title, action);
-    private protected static string Required(string value, string message) =>
-        string.IsNullOrWhiteSpace(value) ? throw new InvalidOperationException(message) : value;
 }

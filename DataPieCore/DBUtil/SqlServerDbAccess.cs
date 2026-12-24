@@ -75,39 +75,6 @@ namespace DBUtil
             return OwnedDataReader.Open(this, strSql, 10000);
         }
 
-        /// <summary>
-        /// 返回查询结果的数据表
-        /// </summary>
-        /// <param name="strSql">sql语句</param>
-        /// <returns>返回的查询数据表</returns>
-        public DataTable GetDataTable(string strSql)
-        {
-            ConnectionAccess.EnsureQueryAllowed(ConnectionString, "SQLSERVER", strSql);
-            using var command = new SqlCommand(strSql, (SqlConnection)conn);
-            using var adapter = new SqlDataAdapter(command);
-            var table = new DataTable("Table");
-
-            try
-            {
-                if (conn.State != ConnectionState.Open)
-                    conn.Open();
-                adapter.Fill(table);
-                if (table.Columns.Count > 0)
-                    return table;
-                table.Dispose();
-                return null;
-            }
-            catch
-            {
-                table.Dispose();
-                throw;
-            }
-            finally
-            {
-                conn.Close();
-            }
-        }
-
         public void Dispose() => conn?.Dispose();
         public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DataBaseType);
 

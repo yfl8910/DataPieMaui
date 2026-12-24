@@ -1,5 +1,4 @@
 using DataPieCore;
-using System.Text;
 
 namespace DataPieMaui.Services;
 
@@ -23,7 +22,6 @@ public sealed class QueryResultSnapshot : IDisposable
     public Type GetColumnType(int column) => data.GetColumnType(column);
     public bool IsNull(int row, int column) => data.IsNull(row, column);
     public object GetValue(int row, int column) => data.GetValue(row, column);
-    public string FormatCell(int row, int column) => data.FormatDisplayCell(row, column);
     public string FormatGridCell(int row, int column) => data.FormatGridCell(row, column);
 
     // The immutable result is shared, without copying rows or binary buffers.
@@ -54,16 +52,6 @@ public sealed class QueryResultSnapshot : IDisposable
     {
         cancelCapture = null;
         archive?.Dispose();
-    }
-
-    public string CopyText(IEnumerable<int> indices)
-    {
-        static string Escape(string text) => text.IndexOfAny(['\t', '\r', '\n', '"']) < 0 ? text : "\"" + text.Replace("\"", "\"\"") + "\"";
-        var output = new StringBuilder();
-        output.AppendLine(string.Join('\t', Enumerable.Range(0, ColumnCount).Select(c => Escape(GetColumnName(c)))));
-        foreach (int index in indices)
-            output.AppendLine(string.Join('\t', Enumerable.Range(0, ColumnCount).Select(c => Escape(data.FormatCell(index, c)))));
-        return output.ToString();
     }
 
     public int[] Sort(int column, bool descending)

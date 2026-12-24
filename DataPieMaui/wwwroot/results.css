@@ -3,7 +3,6 @@
 :where(.workspace-session) header, :where(.workspace-session) footer { justify-content: space-between; }
 :where(.workspace-session) h1 { font-size: 24px; margin: 0 0 4px; }
 :where(.workspace-session) p { margin: 0; color: var(--muted); }
-:where(.workspace-session) .badge { color: var(--green); background: var(--green-soft); padding: 6px 12px; border-radius: 20px; }
 :where(.workspace-session) .toolbar strong { margin-right: auto; }
 :where(.workspace-session) button { font: inherit; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: 6px; background: white; color: var(--text); cursor: pointer; }
 :where(.workspace-session) button:hover:not(:disabled) { background: var(--green-soft); border-color: var(--green); }

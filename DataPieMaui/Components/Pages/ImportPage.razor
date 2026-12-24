@@ -23,12 +23,6 @@
     private bool HasTarget => !string.IsNullOrEmpty(Form.ImportTable);
     private bool HasPendingBatch => HasTarget && Form.ImportOptions.Batch && Context.TableActions.HasPendingBatch(Form.ImportFolder, Form.ImportTable);
 
-    public void ChangeTab(string tab)
-    {
-        if (IsOperationRunning || tab is not ("File" or "Batch")) return;
-        Form.ImportTab = tab;
-        Notify();
-    }
     public Task EditImportTableAsync() => Context.Operations.RunReadAsync("Open table editor", async watch =>
     {
         await OpenTableEditorAsync(SelectedImportTable(), watch);

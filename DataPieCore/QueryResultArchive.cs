@@ -19,10 +19,6 @@ public sealed class QueryResultArchive : IDisposable
     public long RowCount { get; private set; }
     internal string StoragePath => stream.Name;
     private QueryResultArchive(FileStream stream, string[] columns, Type[] types) { this.stream = stream; this.columns = columns; this.types = types; }
-    public static QueryResultArchive Capture(IDataReader reader, int previewLimit = 0,
-        Action<QueryPreviewResult> previewReady = null, CancellationToken cancellation = default)
-        => Capture(reader, previewLimit, previewReady, cancellation, out _);
-
     internal static QueryResultArchive Capture(IDataReader reader, int previewLimit,
         Action<QueryPreviewResult> previewReady, CancellationToken cancellation, out QueryPreviewResult preview)
     {

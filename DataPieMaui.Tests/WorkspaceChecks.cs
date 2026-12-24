@@ -376,7 +376,7 @@ internal static class WorkspaceChecks
             await page.CreateSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Check(File.Exists(blankPath) && new FileInfo(blankPath).Length > 0, "SQLite file was not initialized");
             Check(blankWorkspace.Context.State.IsConnected && blankWorkspace.Context.Section == "Query" && blankWorkspace.Context.Form.SqlitePath == blankPath, "New database was not connected");
-            Check(blankWorkspace.Context.Tables.Count == 0 && blankWorkspace.Context.Exports.Count == 0 && blankWorkspace.Context.Connections.Count == 0, "Database not empty or connection unexpectedly saved");
+            Check(blankWorkspace.Context.Database.Schema!.Tables.Count == 0 && blankWorkspace.Context.Exports.Count == 0 && blankWorkspace.Context.Connections.Count == 0, "Database not empty or connection unexpectedly saved");
             Check(new ConnectionStore(Path.Combine(root, "blank-connections.db")).Load().Count == 0, "Connection configuration was persisted");
             using (var db = new SQLiteConnection(new SQLiteConnectionStringBuilder { DataSource = blankPath, Pooling = false }.ToString()))
             {
@@ -397,16 +397,15 @@ internal static class WorkspaceChecks
             workspace.Context.Form.SqlitePath = path;
             await connectionsPage.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.State.IsConnected && workspace.Context.Section == "Query", "Connection did not open query page");
-            Check(workspace.Context.Connections.Count == 1 && workspace.Context.Tables.Contains("Items"), "Connection/schema missing");
+            Check(workspace.Context.Connections.Count == 1 && workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "Items"), "Connection/schema missing");
             workspace.Context.Form.Sql = "SELECT * FROM Items ORDER BY Id";
-            await queryPage.PreviewAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await queryPage.PreviewTextAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.Results.Current?.RowCount == 2 && desktop.ResultWindows == 0, "SQL workbench did not keep its preview inline");
             Check(workspace.Context.SqlWorkbench.History.Count == 1 && workspace.Context.SqlWorkbench.History[0].Rows == 2, "Successful SQL was not recorded in history");
             workspace.Navigate("Import"); workspace.Context.Form.ImportPath = "remember.csv"; workspace.Navigate("Query");
             Check(workspace.Context.Form.Sql.Contains("ORDER BY Id") && workspace.Context.Form.ImportPath == "remember.csv", "Navigation lost inputs");
             queryPage = new QueryPage { Workspace = workspace };
-            await queryPage.OpenResultsAsync();
-            Check(desktop.ResultWindows == 1, "Reopen results not dispatched");
+            Check(workspace.Context.Results.Current?.RowCount == 2, "Navigation lost the preview");
         });
         await test("SQL query buttons recover when the running operation finishes", async () =>
         {
@@ -441,24 +440,24 @@ internal static class WorkspaceChecks
             var view = workspace.Context.Database.Schema.DefinitionObjects.Single(o => o.Kind == "View" && o.Name == "ItemNames");
             await queryPage.GenerateObjectAsync("view:" + view.Schema + "." + view.Name, "SELECT");
             Check(workspace.Context.Form.Sql == "SELECT `Name` FROM `ItemNames`", "View template did not include its columns");
-            await queryPage.PreviewAsync();
+            await queryPage.PreviewTextAsync(null);
             Check(workspace.Context.Results.Current?.RowCount == 2, "Generated view query did not execute");
         });
         await test("Quick preview only archives rows after explicit full-result confirmation", async () =>
         {
             workspace.Context.Form.Sql = "SELECT * FROM ManyRows";
-            await queryPage.PreviewAsync();
+            await queryPage.PreviewTextAsync(null);
             Check(workspace.Context.Results.Current is { RowCount: 100, HasArchive: false, Truncated: true }, "Quick preview captured too much data");
             var preview = workspace.Context.Results.Current;
-            var pending = queryPage.LoadFullResultAsync();
+            var pending = workspace.Context.Results.LoadFullAsync();
             Check(workspace.Context.Dialogs.Current != null, "Full capture did not explain reexecution");
             workspace.Context.Dialogs.Complete(false); await pending;
             Check(ReferenceEquals(preview, workspace.Context.Results.Current), "Canceled capture replaced preview");
-            pending = queryPage.LoadFullResultAsync();
+            pending = workspace.Context.Results.LoadFullAsync();
             workspace.Context.Dialogs.Complete(true); await pending;
             Check(workspace.Context.Results.Current is { HasArchive: true, TotalRows: 1001, RowCount: 100 }, "Full capture lost rows");
             workspace.Context.Form.Sql = "SELECT * FROM Items ORDER BY Id";
-            await queryPage.PreviewAsync();
+            await queryPage.PreviewTextAsync(null);
         });
         await test("Read reservations allow navigation and independent reads but guard writes and close", async () =>
         {
@@ -544,14 +543,13 @@ internal static class WorkspaceChecks
         });
         await test("Clearing SQL through the menu or typing clears preview data and stale query status", async () =>
         {
-            var capture = queryPage.LoadFullResultAsync();
+            var capture = workspace.Context.Results.LoadFullAsync();
             workspace.Context.Dialogs.Complete(true); await capture;
             string originalSql = workspace.Context.Form.Sql;
             var snapshot = workspace.Context.Results.Current!;
             int historyCount = workspace.Context.SqlWorkbench.History.Count;
             workspace.Context.SqlWorkbench.Error = "Previous error";
             workspace.Context.SqlWorkbench.Message = "Previous query";
-            workspace.Context.SqlWorkbench.ElapsedMilliseconds = 42;
             workspace.Context.SqlWorkbench.Tab = "messages";
             workspace.Context.State.Busy = true;
             queryPage.ClearSql();
@@ -561,8 +559,8 @@ internal static class WorkspaceChecks
             queryPage.ClearSql();
             Check(workspace.Context.Form.Sql == "" && workspace.Context.Results.Current == null, "Clear editor left previous preview data");
             Check(workspace.Context.SqlWorkbench.Error == null && workspace.Context.SqlWorkbench.Message == ""
-                && workspace.Context.SqlWorkbench.ElapsedMilliseconds == 0 && workspace.Context.SqlWorkbench.Tab == "results",
-                "Clear editor left stale query messages or timing");
+                && workspace.Context.SqlWorkbench.Tab == "results",
+                "Clear editor left stale query messages");
             try
             {
                 snapshot.Export(Path.Combine(root, "cleared-preview.csv"), csv: true);
@@ -571,11 +569,11 @@ internal static class WorkspaceChecks
             catch (ObjectDisposedException) { }
             Check(workspace.Context.SqlWorkbench.History.Count == historyCount, "Clearing erased query history");
             queryPage.SaveSql(originalSql);
-            await queryPage.PreviewAsync();
+            await queryPage.PreviewTextAsync(null);
             queryPage.SaveSql(" \n\t");
             Check(workspace.Context.Results.Current == null, "Deleting SQL text left preview data");
             queryPage.SaveSql(originalSql);
-            await queryPage.PreviewAsync();
+            await queryPage.PreviewTextAsync(null);
         });
         await test("Excel worksheet SQL supports sheet names, types and reviewed table creation", async () =>
         {
@@ -598,19 +596,18 @@ internal static class WorkspaceChecks
                 "Changing the worksheet did not identify the old SQL draft");
             workspace.Context.Dialogs.Complete(false);
             await stale;
-            Check(workspace.Context.Form.CreateTableSql == draft && !workspace.Context.Tables.Contains("ReviewedOrders"),
+            Check(workspace.Context.Form.CreateTableSql == draft && !workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "ReviewedOrders"),
                 "Canceling the stale draft action lost the edit or executed it");
             workspace.Context.Form.CreateTableSheet = "Orders";
             var pending = page.CreateAsync();
-            Check(workspace.Context.Dialogs.Current?.Title == "Create table" && !workspace.Context.Tables.Contains("ReviewedOrders"), "Creation did not await confirmation");
+            Check(workspace.Context.Dialogs.Current?.Title == "Create table" && !workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "ReviewedOrders"), "Creation did not await confirmation");
             workspace.Context.Dialogs.Complete(false); await pending;
-            Check(!workspace.Context.Tables.Contains("ReviewedOrders"), "Cancellation created table");
+            Check(!workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "ReviewedOrders"), "Cancellation created table");
             pending = page.CreateAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
-            Check(workspace.Context.Tables.Contains("ReviewedOrders") && workspace.Context.Exports.Any(x => x.Name == "ReviewedOrders"), "Reviewed SQL was not executed or schema not refreshed");
+            Check(workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "ReviewedOrders") && workspace.Context.Exports.Any(x => x.Name == "ReviewedOrders"), "Reviewed SQL was not executed or schema not refreshed");
             using var db = new SQLiteConnection(connection); db.Open();
             using var drop = new SQLiteCommand("DROP TABLE ReviewedOrders", db); drop.ExecuteNonQuery();
             await workspace.Context.Database.ConnectAsync(workspace.Context.Database.Connection!);
-            workspace.Context.Tables = workspace.Context.Database.Schema!.Tables.Select(t => t.Name).ToArray();
             workspace.Context.Exports.RemoveAll(x => x.Name == "ReviewedOrders");
         });
         await test("Excel SQL types respect INT ranges and UTF-16 length boundaries across all rows", () =>
@@ -696,18 +693,6 @@ internal static class WorkspaceChecks
             Check(ReferenceEquals(connections, workspace.Context.Connections), "Recreated page reloaded connection configuration");
             Check(workspace.Context.State.Status == status && !workspace.IsOperationRunning, "Recreated page changed operation status");
         });
-        await test("SQL query opens the selected table editor without changing SQL or preview", async () =>
-        {
-            string sql = workspace.Context.Form.Sql;
-            var preview = workspace.Context.Results.Current;
-            var selection = workspace.Context.Form.QueryTable;
-            workspace.Navigate("Query");
-            await queryPage.EditQueryTableAsync();
-            Check(desktop.TableEditor?.TableName == "Items" && desktop.TableEditor.Data.Rows.Count == 2, "Query EDIT opened wrong table");
-            Check(workspace.Context.Form.Sql == sql && workspace.Context.Form.QueryTable == selection
-                && ReferenceEquals(preview, workspace.Context.Results.Current) && workspace.Context.Section == "Query", "Query EDIT changed the editor or preview");
-            desktop.TableEditor!.Data.Dispose();
-        });
         await test("Import opens table editor and export previews preserve page inputs and selection", async () =>
         {
             string sql = workspace.Context.Form.Sql;
@@ -718,18 +703,18 @@ internal static class WorkspaceChecks
             Check(ReferenceEquals(workspace.Context.Results.Current, previousResult), "Import edit replaced query preview");
             desktop.TableEditor!.Data.Dispose();
             Check(workspace.Context.Section == "Import" && workspace.Context.Form.Sql == sql, "Edit changed navigation or SQL editor");
-            var captureWorkbench = queryPage.LoadFullResultAsync();
+            var captureWorkbench = workspace.Context.Results.LoadFullAsync();
             workspace.Context.Dialogs.Complete(true);
             await captureWorkbench.WaitAsync(TimeSpan.FromSeconds(10));
             var workbenchArchive = workspace.Context.Results.Current!;
             Check(workbenchArchive.HasArchive, "Workbench did not save its full result");
             workspace.Navigate("Export");
             var view = workspace.Context.Exports.Single(x => x.Name == "ItemNames"); view.Selected = true;
-            await exportPage.PreviewObjectAsync(view.Name).WaitAsync(TimeSpan.FromSeconds(10));
+            await exportPage.PreviewItemAsync(view).WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.ObjectResults.Current?.Source == "View · ItemNames" && workspace.Context.ObjectResults.Current.ColumnCount == 1 && workspace.Context.ObjectResults.Current.GetColumnName(0) == "Name", "Wrong view preview");
             Check(view.Selected && workspace.Context.Form.Sql == sql && workspace.Context.Form.ImportTable == "Items" && workspace.Context.Section == "Export", "Preview changed user choices");
             view.Selected = false;
-            await exportPage.PreviewObjectAsync("ManyRows").WaitAsync(TimeSpan.FromSeconds(10));
+            await exportPage.PreviewItemAsync(workspace.Context.Exports.Single(x => x.Name == "ManyRows")).WaitAsync(TimeSpan.FromSeconds(10));
             var limited = workspace.Context.ObjectResults.Current!;
             Check(limited is { Truncated: true, RowCount: 100, HasArchive: false, LoadFullResult: not null },
                 "Object preview should defer capturing the complete result");
@@ -750,10 +735,10 @@ internal static class WorkspaceChecks
             Check(workspace.Context.Results.Current == null && ReferenceEquals(complete, workspace.Context.ObjectResults.Current),
                 "Clearing the workbench affected the object result");
             workspace.Context.Form.Sql = sql;
-            await queryPage.PreviewAsync();
+            await queryPage.PreviewTextAsync(null);
             await limited.LoadFullResult(limited).WaitAsync(TimeSpan.FromSeconds(10));
             Check(ReferenceEquals(complete, workspace.Context.ObjectResults.Current), "A stale preview replaced the current result");
-            var pending = exportPage.PreviewObjectAsync("not in schema");
+            var pending = exportPage.PreviewItemAsync(new("not in schema", "Table"));
             Check(workspace.Context.Dialogs.Current?.Title == "Query data failed", "Unknown object was not rejected");
             workspace.Context.Dialogs.Complete(true); await pending;
             workspace.Navigate("Query");
@@ -854,11 +839,11 @@ internal static class WorkspaceChecks
         await test("Confirmation prevents execution and concurrent operations; cancel is safe", async () =>
         {
             workspace.Context.Form.Sql = "INSERT INTO Items VALUES(3, 'third')";
-            var running = queryPage.ExecuteSqlAsync();
+            var running = queryPage.ExecuteTextAsync(null);
             Check(workspace.Context.Dialogs.Current?.CanCancel == true && workspace.Context.State.Busy, "Missing confirmation or busy guard");
             Check(Count(connection) == 2, "SQL ran before confirmation");
             int calls = desktop.ResultWindows;
-            await queryPage.PreviewAsync();
+            await queryPage.PreviewTextAsync(null);
             await importPage.ImportFileAsync();
             await exportPage.ExportBatchAsync("csv");
             Check(workspace.Context.Dialogs.Current?.Title == "Run SQL", "Page actions do not share the confirmation/operation guard");
@@ -867,7 +852,7 @@ internal static class WorkspaceChecks
             workspace.Context.Dialogs.Complete(false);
             await running.WaitAsync(TimeSpan.FromSeconds(10));
             Check(Count(connection) == 2 && !workspace.Context.State.Busy && workspace.Context.State.Status == "Run SQL canceled.", "Cancel reported completion or changed data");
-            running = queryPage.ExecuteSqlAsync();
+            running = queryPage.ExecuteTextAsync(null);
             workspace.Context.Dialogs.Complete(true);
             await running.WaitAsync(TimeSpan.FromSeconds(10));
             Check(Count(connection) == 3 && workspace.Context.State.Status.Contains("rows affected"), "Confirmed SQL did not run");
@@ -875,15 +860,17 @@ internal static class WorkspaceChecks
         await test("Save picker cancellation, CSV overwrite confirmation and export", async () =>
         {
             workspace.Context.Form.Sql = "SELECT * FROM Items";
+            await queryPage.PreviewTextAsync(null);
+            var full = workspace.Context.Results.LoadFullAsync(); workspace.Context.Dialogs.Complete(true); await full;
+            Task Export() => workspace.Context.Preview.ExportAsync(workspace.Context.Results, workspace.Context.Results.Current!, csv: true);
             desktop.Save = () => Task.FromResult<string?>(null);
-            await queryPage.ExportQueryAsync(true, false);
-            Check(workspace.Context.State.Status == "Export data canceled.", "Picker cancellation reported success");
+            await Export();
+            Check(workspace.Context.State.Status == "Export preview canceled.", "Picker cancellation reported success");
             var export = Path.Combine(root, "workspace-export.csv");
             desktop.Save = () => Task.FromResult<string?>(export);
-            await queryPage.ExportQueryAsync(true, false).WaitAsync(TimeSpan.FromSeconds(10));
+            await Export().WaitAsync(TimeSpan.FromSeconds(10));
             Check(File.ReadAllText(export).Contains("third"), "Query export incomplete");
-            Check(workspace.Context.State.Status.Contains("Export data completed in")
-                && workspace.Context.State.Status.Contains(Path.GetFullPath(export)), "Query export status missing completion or file path");
+            Check(workspace.Context.State.Status == "Exported to " + export, "Query export status missing completion or file path");
             var folder = Path.Combine(root, "workspace-exports"); Directory.CreateDirectory(folder);
             var existing = Path.Combine(folder, "Items.csv"); File.WriteAllText(existing, "keep me");
             desktop.Folder = folder; exportPage.SelectAll(false);
@@ -1077,7 +1064,7 @@ internal static class WorkspaceChecks
             {
                 workspace.Navigate(section);
                 if (section == "Export") exportPage.ChangeTab("View");
-                if (section == "Import") importPage.ChangeTab("Batch");
+                if (section == "Import") workspace.Context.Form.ImportOptions.Batch = true;
                 if (section == "Migration") workspace.Context.State.DatabaseType = expected == "Choose destination and generate script" ? "SQLITE" : "SQLSERVER";
                 if (section == "Connections") workspace.Context.Form.ConnectionTab = expected == "connection-row" ? "Saved" : "SqlServer";
                 await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
@@ -1193,10 +1180,10 @@ internal static class WorkspaceChecks
             Check(!workspace.Context.Form.ImportOptions.ValidateLengths, "Import length validation should default to off");
             var file = workspace.Context.Form.ImportPath;
             var folder = workspace.Context.Form.ImportFolder;
-            importPage.ChangeTab("File"); importPage.ChangeTab("Batch");
+            workspace.Context.Form.ImportOptions.Batch = false; workspace.Context.Form.ImportOptions.Batch = true;
             Check(!workspace.Context.Form.ImportOptions.ValidateLengths, "Batch tab enabled validation automatically");
             workspace.Context.Form.ImportOptions.ValidateLengths = true;
-            importPage.ChangeTab("File"); importPage.ChangeTab("Batch");
+            workspace.Context.Form.ImportOptions.Batch = false; workspace.Context.Form.ImportOptions.Batch = true;
             Check(workspace.Context.Form.ImportOptions.ValidateLengths, "Tabs discarded validation choice");
             workspace.Context.Form.ImportOptions.ValidateLengths = false;
             Check(workspace.Context.Form.ImportPath == file && workspace.Context.Form.ImportFolder == folder, "Tabs discarded import inputs");
@@ -1212,11 +1199,11 @@ internal static class WorkspaceChecks
             var schemaPage = new DatabaseSchemaView { Workspace = workspace };
             await schemaPage.SelectAsync(new DBUtil.DefinitionObject("Table", "main", target));
             var pending = schemaPage.DropSelectedTableAsync();
-            Check(workspace.Context.Dialogs.Current?.Title == "Drop table" && workspace.Context.Tables.Contains(target), "Table deleted before confirmation");
+            Check(workspace.Context.Dialogs.Current?.Title == "Drop table" && workspace.Context.Database.Schema!.Tables.Any(t => t.Name == target), "Table deleted before confirmation");
             workspace.Context.Dialogs.Complete(false); await pending;
-            Check(workspace.Context.Tables.Contains(target), "Cancel deleted table");
+            Check(workspace.Context.Database.Schema!.Tables.Any(t => t.Name == target), "Cancel deleted table");
             pending = schemaPage.DropSelectedTableAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
-            Check(!workspace.Context.Tables.Contains(target) && !workspace.Context.Exports.Any(x => x.Name == target), "Deleted table remained in lists");
+            Check(!workspace.Context.Database.Schema!.Tables.Any(t => t.Name == target) && !workspace.Context.Exports.Any(x => x.Name == target), "Deleted table remained in lists");
             Check(workspace.Context.Form.ImportTable == "" && workspace.Context.Form.QueryTable == "" && workspace.Context.Results.Current == null, "Stale selection or result remained");
             using (var db = new SQLiteConnection(connection))
             {
@@ -1225,7 +1212,7 @@ internal static class WorkspaceChecks
             }
             Check(DataPieCore.SqlQueryBuilder.BuildDropTable("[dbo].[Odd]]Name]", "SQLSERVER") == "DROP TABLE [dbo].[Odd]]Name]", "SQL Server table name quoting failed");
             workspace.Context.Form.ImportTable = originalImport; workspace.Context.Form.QueryTable = originalQuery;
-            importPage.ChangeTab("File");
+            workspace.Context.Form.ImportOptions.Batch = false;
         });
         await test("Schema view Query data shares the preview window and row limit", async () =>
         {
@@ -1245,7 +1232,7 @@ internal static class WorkspaceChecks
             await page.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items"));
             await page.EditSelectedTableAsync();
             Check(desktop.TableEditor?.TableName == "Items" && desktop.TableEditor.Data.Rows.Count > 0, "Schema editor did not receive selected table");
-            Check(workspace.Context.Tables.Contains("Items"), "Edit removed table");
+            Check(workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "Items"), "Edit removed table");
             desktop.TableEditor!.Data.Dispose();
         });
         await test("Schema table double-click loads the inline preview", async () =>
@@ -1382,7 +1369,7 @@ internal static class WorkspaceChecks
             pending = page.DropSelectedTableAsync();
             Check(workspace.Context.Dialogs.Current?.Title == "Drop table", "Drop skipped confirmation");
             workspace.Context.Dialogs.Complete(false); await pending;
-            Check(workspace.Context.Tables.Contains("SchemaActions"), "Cancel deleted the table");
+            Check(workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "SchemaActions"), "Cancel deleted the table");
             pending = page.DropSelectedTableAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
             Check(!workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "SchemaActions"), "Dropped table remained in schema");
 

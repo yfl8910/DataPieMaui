@@ -10,10 +10,6 @@ namespace DBUtil
 {
     public partial class SQLiteDbAccess : IDbAccess, IDefinitionReader
     {
-        public IReadOnlyList<DefinitionObject> ListDefinitionObjects()
-            => ShowViews().Select(name => new DefinitionObject("View", "main", name))
-                .Concat(GetProcs().Select(p => new DefinitionObject("Procedure", "", p.Name))).ToArray();
-
         public ObjectDefinition ReadDefinition(DefinitionObject item)
         {
             if (item.Kind == "Procedure")
@@ -133,7 +129,7 @@ namespace DBUtil
             parameter.Value = name;
             command.Parameters.Add(parameter);
             if (command.ExecuteScalar() == null) return null;
-            using var columns = ReadSchema(connection, "Columns", new[] { null, null, name, null });
+            using var columns = ReadSchema(connection, "Columns", name);
             return new TableStruct { Name = name, Columns = columns.AsEnumerable().Select(ReadColumn).ToList() };
         }
 
@@ -182,12 +178,6 @@ namespace DBUtil
             return tables;
         }
 
-        public List<Column> ShowColumns(string tablename)
-        {
-            using var columns = GetSchema("Columns", new[] { null, null, tablename, null });
-            return columns.AsEnumerable().Select(ReadColumn).ToList();
-        }
-
         public List<Column> ReadSchemaColumns(string tableName)
         {
             using var connection = SQLiteConnections.Create(ConnectionString);
@@ -195,7 +185,7 @@ namespace DBUtil
             return ReadSchemaColumns(connection, tableName);
         }
 
-        private static List<Column> ReadSchemaColumns(DbConnection connection, string tableName, bool? hasPrimaryIndex = null)
+        private static List<Column> ReadSchemaColumns(DbConnection connection, string tableName)
         {
             string quoted = DataPieCore.SqlQueryBuilder.QuoteIdentifier(tableName, "SQLITE");
             var columns = new List<Column>();
@@ -217,15 +207,12 @@ namespace DBUtil
             var keys = columns.Where(c => c.IsPrimaryKey).ToList();
             if (keys.Count == 1 && keys[0].Type.Equals("INTEGER", StringComparison.OrdinalIgnoreCase))
             {
-                if (hasPrimaryIndex == null)
-                {
-                    hasPrimaryIndex = false;
-                    using var command = SQLiteConnections.Command("PRAGMA main.index_list(" + quoted + ")", connection);
-                    using var reader = command.ExecuteReader();
+                bool hasPrimaryIndex = false;
+                using (var command = SQLiteConnections.Command("PRAGMA main.index_list(" + quoted + ")", connection))
+                using (var reader = command.ExecuteReader())
                     while (reader.Read())
                         if (reader.GetString(3) == "pk") { hasPrimaryIndex = true; break; }
-                }
-                if (hasPrimaryIndex == false)
+                if (!hasPrimaryIndex)
                 {
                     keys[0].IsIdentity = true;
                     keys[0].IsNullable = false;
@@ -240,23 +227,22 @@ namespace DBUtil
             Type = row["DATA_TYPE"].ToString(),
             IsNullable = Convert.ToBoolean(row["IS_NULLABLE"]),
             IsPrimaryKey = Convert.ToBoolean(row["PRIMARY_KEY"]),
-            IsUnique = Convert.ToBoolean(row["UNIQUE"]),
             MaxLength = row.IsNull("CHARACTER_MAXIMUM_LENGTH") ? 0 : Convert.ToInt32(row["CHARACTER_MAXIMUM_LENGTH"]),
             IsIdentity = Convert.ToBoolean(row["AUTOINCREMENT"]),
         };
-        public DataTable GetSchema(string collectionName, string[] restictionValues)
+        public DataTable GetSchema(string collectionName)
         {
             using var connection = SQLiteConnections.Create(ConnectionString);
             connection.Open();
-            return ReadSchema(connection, collectionName, restictionValues);
+            return ReadSchema(connection, collectionName);
         }
 
-        private DataTable ReadSchema(DbConnection connection, string collectionName, string[] restrictions)
+        private DataTable ReadSchema(DbConnection connection, string collectionName, string tableName = null)
             => connection is Microsoft.Data.Sqlite.SqliteConnection
-                ? ReadCipherSchema(connection, collectionName, restrictions)
-                : connection.GetSchema(collectionName, restrictions);
+                ? ReadCipherSchema(connection, collectionName, tableName)
+                : connection.GetSchema(collectionName, tableName == null ? null : new[] { null, null, tableName, null });
 
-        private DataTable ReadCipherSchema(DbConnection connection, string collectionName, string[] restrictions)
+        private DataTable ReadCipherSchema(DbConnection connection, string collectionName, string tableName)
         {
             var result = new DataTable(collectionName);
             if (collectionName == "Catalogs")
@@ -269,46 +255,17 @@ namespace DBUtil
             }
             if (collectionName != "Columns") throw new NotSupportedException("Unsupported SQLCipher schema collection: " + collectionName);
             foreach (string name in new[] { "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE" }) result.Columns.Add(name);
-            foreach (string name in new[] { "IS_NULLABLE", "PRIMARY_KEY", "UNIQUE", "AUTOINCREMENT" }) result.Columns.Add(name, typeof(bool));
+            foreach (string name in new[] { "IS_NULLABLE", "PRIMARY_KEY", "AUTOINCREMENT" }) result.Columns.Add(name, typeof(bool));
             result.Columns.Add("CHARACTER_MAXIMUM_LENGTH", typeof(int));
             var tables = new List<string>();
             using (var command = SQLiteConnections.Command("SELECT name FROM sqlite_schema WHERE type IN ('table','view') ORDER BY name", connection))
             using (var reader = command.ExecuteReader())
                 while (reader.Read()) tables.Add(reader.GetString(0));
-            foreach (string table in tables)
-            {
-                if (restrictions?.Length > 2 && restrictions[2] != null && restrictions[2] != table) continue;
-                var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var indexes = new List<string>();
-                bool hasPrimaryIndex = false;
-                using (var command = SQLiteConnections.Command("PRAGMA index_list(" + SQLiteName(table) + ")", connection))
-                using (var reader = command.ExecuteReader())
-                    while (reader.Read())
-                    {
-                        if (reader.GetString(3) == "pk") hasPrimaryIndex = true;
-                        if (reader.GetInt64(2) == 1 && reader.GetInt64(4) == 0) indexes.Add(reader.GetString(1));
-                    }
-                foreach (string index in indexes)
-                {
-                    using var command = SQLiteConnections.Command("PRAGMA index_info(" + SQLiteName(index) + ")", connection);
-                    using var reader = command.ExecuteReader();
-                    if (reader.Read())
-                    {
-                        string column = reader.IsDBNull(2) ? null : reader.GetString(2);
-                        if (!reader.Read() && column != null) unique.Add(column);
-                    }
-                }
-                foreach (var column in ReadSchemaColumns(connection, table, hasPrimaryIndex))
-                {
-                    if (restrictions?.Length > 3 && restrictions[3] != null && restrictions[3] != column.Name) continue;
-                    result.Rows.Add(table, column.Name, column.Type, column.IsNullable, column.IsPrimaryKey,
-                        unique.Contains(column.Name) || column.IsIdentity, column.IsIdentity, 0);
-                }
-            }
+            foreach (string table in tables.Where(name => tableName == null || name == tableName))
+                foreach (var column in ReadSchemaColumns(connection, table))
+                    result.Rows.Add(table, column.Name, column.Type, column.IsNullable, column.IsPrimaryKey, column.IsIdentity, 0);
             return result;
         }
-
-        public DataTable GetSchema(string collectionName) => GetSchema(collectionName, null);
 
         public List<string> ShowViews()
         {

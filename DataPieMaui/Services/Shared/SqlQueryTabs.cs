@@ -18,7 +18,6 @@ public sealed class SqlQueryTab
     public string Tab { get; set; } = "results";
     public string Message { get; set; } = "";
     public string? Error { get; set; }
-    public long ElapsedMilliseconds { get; set; }
     /// <summary>The SQL that a history entry replaced in the editor.</summary>
     public (string Placed, string Previous)? Replaced { get; set; }
     /// <summary>Whether its SQL is being executed without reading a result.</summary>

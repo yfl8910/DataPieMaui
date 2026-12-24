@@ -34,7 +34,6 @@ public sealed class WorkspaceContext
     public string QuerySummary { get; internal set; } = "Run a preview to open the query results.";
     public IReadOnlyList<Dbinfo> Connections { get; internal set; } = [];
     public IReadOnlyList<string> Databases { get; internal set; } = [];
-    public IReadOnlyList<string> Tables { get; internal set; } = [];
     public List<SelectableObject> Exports { get; } = [];
     public List<SelectableObject> Procedures { get; } = [];
     public event Action? Changed;
@@ -62,9 +61,8 @@ public sealed class WorkspaceContext
     internal async Task RefreshSchemaAsync()
     {
         await Database.ConnectAsync(Database.Connection!);
-        Tables = Database.Schema!.Tables.Select(t => t.Name).ToArray();
         LoadExportObjects(preserveSelection: true);
-        if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.ImportTable)) Form.ImportTable = "";
+        if (!Database.Schema!.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.ImportTable)) Form.ImportTable = "";
         if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.QueryTable)) Form.QueryTable = "";
         Notify();
     }
