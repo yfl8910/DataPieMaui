@@ -36,6 +36,9 @@ public static class SqlRisk
         + "WRITETEXT UPDATETEXT KILL SHUTDOWN RECONFIGURE COMMIT OPENROWSET OPENQUERY OPENDATASOURCE");
     private static readonly HashSet<string> ReadStarts = Words("SELECT WITH DECLARE SET IF PRINT ( ;");
 
+    // Transaction control is not listed as a change: it does not alter data by itself.
+    private static readonly HashSet<string> SQLiteReads = Words("SELECT VALUES EXPLAIN ( BEGIN COMMIT END ROLLBACK SAVEPOINT RELEASE");
+
     private static bool Is(this SQLiteTableSql.Token token, HashSet<string> words) => !token.Quoted && words.Contains(token.Text);
 
     public static IReadOnlyList<SqlWarning> Analyze(string sql, string databaseType)
@@ -109,6 +112,31 @@ public static class SqlRisk
             }
         }
         return warnings.Distinct().ToArray();
+    }
+
+    /// <summary>Whether running the SQL may change the database. Unknown statements count as changes; SQL that cannot run does not.</summary>
+    public static bool MayChange(string sql, string databaseType)
+    {
+        bool sqlServer = databaseType == "SQLSERVER";
+        List<SQLiteTableSql.Token> tokens;
+        try { tokens = SQLiteTableSql.Tokenize(sql ?? "", sqlServer); }
+        catch (FormatException) { return false; }
+        if (sqlServer) return !ReadsOnly(sql ?? "");
+        for (int start = 0; start < tokens.Count;)
+        {
+            int end = tokens.FindIndex(start, t => t.Text == ";");
+            if (end < 0) end = tokens.Count;
+            if (end > start && !tokens[start].Is(SQLiteReads))
+            {
+                var statement = tokens.GetRange(start, end - start);
+                bool reads = statement[0].Is("PRAGMA") && statement.All(t => t.Text != "=")
+                    || statement[0].Is("WITH") && !statement.Where((t, i) => t.Is("INSERT") || t.Is("UPDATE") || t.Is("DELETE")
+                        || t.Is("REPLACE") && i + 1 < statement.Count && statement[i + 1].Is("INTO")).Any();
+                if (!reads) return true;
+            }
+            start = end + 1;
+        }
+        return false;
     }
 
     /// <summary>Whether a SQL Server batch contains only statements that read. Unknown statements count as changes.</summary>

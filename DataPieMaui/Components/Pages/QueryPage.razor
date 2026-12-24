@@ -367,11 +367,14 @@
         // Running a query executes whatever was selected or the editor contains.
         var warnings = Database.IsReadOnly ? [] : SqlRisk.Analyze(sql, Type);
         string? saved = null;
-        if (warnings.Count > 0)
+        // A read-only connection refuses changes by itself.
+        if (warnings.Count > 0 || !Database.IsReadOnly && SqlRisk.MayChange(sql, Type))
         {
             if (Dialogs.Current != null) return;
             var backup = Context.Structure.OfferBackup();
-            if (!await ConfirmRiskAsync(warnings, backup) || Form.Sql != text) return;
+            if (warnings.Count > 0 ? !await ConfirmRiskAsync(warnings, backup, sql) : !await Dialogs.ConfirmAsync("Run changes", $"This SQL may change data or structure in {State.Connection}. Run it?", "Run",
+                "运行修改语句", $"这段 SQL 可能修改 {State.Connection} 的数据或结构。要运行吗？", "运行", sql: sql, backup: backup)) return;
+            if (Form.Sql != text) return;
             saved = await Context.Structure.BackupAsync(backup);
         }
         Workbench.Error = null; Workbench.Message = ""; Workbench.Tab = "results";

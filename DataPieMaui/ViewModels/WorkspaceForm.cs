@@ -19,6 +19,8 @@ public sealed class WorkspaceForm
     // Empty until the connection page decides between the saved list and a new connection.
     public string ConnectionTab { get; set; } = "";
     public string NewConnectionTab { get; set; } = "SqlServer";
+    /// <summary>Opens the new connection read-only.</summary>
+    public bool NewReadOnly { get; set; }
     public string Server { get; set; } = "(local)";
     public string Authentication { get; set; } = "Windows";
     public string UserName { get; set; } = "";

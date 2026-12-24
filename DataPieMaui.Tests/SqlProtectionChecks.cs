@@ -51,6 +51,16 @@ internal static class SqlProtectionChecks
             Risk("CREATE TRIGGER R AFTER UPDATE ON T BEGIN UPDATE T SET A=CASE WHEN 1 THEN 1 END; DELETE FROM U; END; DELETE FROM V", "DeleteAll V", "SQLITE");
             return Task.CompletedTask;
         });
+        await test("Statements that may change the database are recognized for both databases", () =>
+        {
+            foreach (string sql in new[] { "SELECT * FROM T", "WITH c AS (SELECT replace(A,'x','y') FROM T) SELECT * FROM c", "VALUES(1)", "EXPLAIN DELETE FROM T", "PRAGMA table_info(T)", "SELECT 'a;DELETE', \"update\" FROM T; -- DROP\n;", "BEGIN; SELECT 1; COMMIT", "SELECT 'open", "" })
+                Check(!SqlRisk.MayChange(sql, "SQLITE"), "Read was reported as a change: " + sql);
+            foreach (string sql in new[] { "UPDATE T SET A=1 WHERE Id=1", "INSERT INTO T VALUES(1)", "REPLACE INTO T VALUES(1)", "SELECT 1; DELETE FROM T WHERE Id=1", "WITH c AS (SELECT 1 a) DELETE FROM T WHERE Id IN c", "WITH c AS (SELECT 1 a) REPLACE INTO T SELECT * FROM c", "CREATE TABLE U(Id)", "ALTER TABLE T ADD B", "PRAGMA user_version=5", "VACUUM", "/* x */ insert into T values(1)" })
+                Check(SqlRisk.MayChange(sql, "SQLITE"), "Change was not recognized: " + sql);
+            Check(!SqlRisk.MayChange("SELECT TOP 5 * FROM T", "SQLSERVER") && !SqlRisk.MayChange("SELECT 'open", "SQLSERVER") && !SqlRisk.MayChange("", "SQLSERVER")
+                && SqlRisk.MayChange("INSERT T VALUES(1)", "SQLSERVER") && SqlRisk.MayChange("EXEC P", "SQLSERVER"), "SQL Server statements were classified incorrectly");
+            return Task.CompletedTask;
+        });
         await test("SQL Server read-only checks allow reads and reject every kind of change", () =>
         {
             foreach (string sql in new[] { "SELECT * FROM T", "WITH c AS (SELECT 1 a) SELECT * FROM c", "DECLARE @i int=1; SELECT @i", "(SELECT 1) UNION SELECT 2", "SELECT [Delete], create_date, 'DROP' FROM T", "-- UPDATE\nSELECT 1", "SET ROWCOUNT 5; SELECT 1" })
@@ -84,6 +94,27 @@ internal static class SqlProtectionChecks
                 Check(!ConnectionAccess.IsReadOnly(again.ToRecord().ConnectionStrings, record.Dbtype), "Read-only flag could not be removed");
             }
             return Task.CompletedTask;
+        });
+        await test("New connections can be read-only and recently used connections come first", async () =>
+        {
+            string storePath = Path.Combine(root, "recent.db"), other = Path.Combine(root, "other.db"); SQLiteConnection.CreateFile(other);
+            // A file from an earlier version.
+            using (var old = new SQLiteConnection("Data Source=" + storePath + ";Pooling=False"))
+            {
+                old.Open(); using var command = new SQLiteCommand("CREATE TABLE Dbinfo(Id INTEGER PRIMARY KEY AUTOINCREMENT, Dbname varchar(50) NOT NULL, ConnectionStrings varchar(255) NOT NULL, Dbtype varchar(20) NOT NULL); INSERT INTO Dbinfo(Dbname,ConnectionStrings,Dbtype) VALUES('One','Data Source=one.db','SQLITE'),('Two',@two,'SQLITE')", old);
+                command.Parameters.AddWithValue("@two", new DBConfig { ProviderName = "SQLITE", DataBase = other }.GetConstring()); command.ExecuteNonQuery();
+            }
+            var store = new ConnectionStore(storePath); string Names() => string.Join(",", store.Load().Select(c => c.Dbname));
+            Check(Names() == "One,Two" && store.Load().All(c => c.LastUsed == null), "Earlier connections were lost or reordered");
+            var context = new WorkspaceController(desktop, storePath); var page = new ConnectionsPage { Workspace = context }; var form = context.Context.Form;
+            form.ConnectionTab = "Saved"; await page.InitializeAsync(); page.SelectConnection(2); await page.ConnectSavedAsync();
+            Check(Names() == "Two,One" && store.Load()[0].LastUsed is { } used && Math.Abs((DateTime.Now - used).TotalMinutes) < 5 && context.Context.Connections[0].Dbname == "Two", "Used connection did not move to the top");
+            form.SqlitePath = path; form.NewReadOnly = true; await page.ConnectSqliteAsync();
+            Check(context.Context.Database.IsReadOnly && !form.NewReadOnly && Names() == "data,Two,One" && ConnectionAccess.IsReadOnly(store.Load()[0].ConnectionStrings, "SQLITE"), "New connection was not saved read-only");
+            form.SqlitePath = other; await page.ConnectSqliteAsync();
+            Check(!context.Context.Database.IsReadOnly && Names() == "Two,data,One", "Connecting again did not reuse the saved entry");
+            // Renaming is not using.
+            var renamed = store.Load()[2]; renamed.Dbname = "Renamed"; store.Save(renamed); Check(Names() == "Two,data,Renamed", "Editing changed the order");
         });
         await test("Read-only SQLite connections read and back up but cannot change anything", () =>
         {
@@ -128,6 +159,11 @@ internal static class SqlProtectionChecks
                 context.Form.Sql = "SELECT * FROM T"; await page.PreviewAsync();
                 Check(context.Dialogs.Current == null && context.Results.Current!.RowCount == 2, "Reading asked for confirmation");
 
+                context.Form.Sql = "UPDATE T SET A='q' WHERE Id=1"; run = page.PreviewAsync();
+                Check((await Dialog()) is { Danger: false, Backup.Enabled: false, Sql: "UPDATE T SET A='q' WHERE Id=1", ChineseTitle: "运行修改语句" }, "Change with a condition ran without asking");
+                context.Dialogs.Complete(false); await run; Check(Scalar("SELECT COUNT(*) FROM T WHERE A='q'") == 0, "Declined change ran");
+                run = page.PreviewAsync(); await Dialog(); context.Dialogs.Complete(true); await run;
+                Check(Scalar("SELECT COUNT(*) FROM T WHERE A='q'") == 1, "Confirmed change did not run");
                 int before = Backups(); context.Form.Sql = "UPDATE T SET A='z'";
                 run = page.ExecuteSqlAsync(); (await Dialog()).Backup!.Enabled = true; context.Dialogs.Complete(true); await run;
                 Check(Scalar("SELECT COUNT(*) FROM T WHERE A='z'") == 2 && Backups() == before + 1, "Confirmed statement did not run after a backup");
@@ -140,6 +176,7 @@ internal static class SqlProtectionChecks
                 run = page.ExecuteSqlAsync();
                 Check((await Dialog()).ChineseMessage!.Contains("只读"), "Read-only connection did not explain why execution stopped");
                 context.Dialogs.Complete(true); await run;
+                context.Form.Sql = "UPDATE T SET A=1 WHERE Id=1"; await page.PreviewAsync(); Check(context.Dialogs.Current == null, "Read-only connection asked before refusing");
                 context.Form.Sql = "DELETE FROM T"; await page.PreviewAsync();
                 Check(context.SqlWorkbench.Error?.Contains("connection is read-only") == true && Scalar("SELECT COUNT(*) FROM T") == 2, "Read-only query changed data");
                 var clear = context.TableActions.ClearAsync(context.Database.Schema!.Tables.Single());

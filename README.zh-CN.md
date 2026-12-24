@@ -18,7 +18,7 @@
 - 将查询或整张表导出为 Excel、CSV，批量导出多个表或视图，可选字段、筛选并保存为方案。
 - 单文件导入 Excel、CSV、SQLite；从文件夹批量导入 CSV 和 XLSX，支持 SQL Server 字段长度校验。
 - 在数据库对象页浏览表、视图和存储过程，查看数据预览，新增、修改、删除字段和索引。
-- 执行没有 WHERE 的 UPDATE/DELETE、TRUNCATE 和 DROP 前警告；可将连接设为只读。
+- 运行可能修改数据或结构的 SQL 前先确认，没有 WHERE 的 UPDATE/DELETE、TRUNCATE 和 DROP 会特别警告；可将连接设为只读。
 - 一键备份 SQLite 数据库，危险操作前可选择先备份。
 - 从 Excel 工作表生成建表 SQL，审核后创建表；在“数据库对象”页删除表。
 - 批量运行无参数存储过程，或填写参数后单独执行 SQL Server 存储过程。

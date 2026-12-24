@@ -18,7 +18,7 @@ else if (Form.ConnectionTab == "Saved")
             <div class="connection-row" data-connection-id="@item.Id" @key="item.Id">
                 <Icon Name="DatabaseSchema" />
                 <div class="connection-summary">
-                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == "SQLITE" ? "SQLite" : "SQL Server")</span>@if (IsReadOnly(item)) { <span class="read-only-badge">@L("Read-only", "只读")</span> }</div>
+                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == "SQLITE" ? "SQLite" : "SQL Server")@(item.LastUsed is { } used ? L($" · Last used {used:yyyy-MM-dd HH:mm}", $" · 上次使用 {used:yyyy-MM-dd HH:mm}") : "")</span>@if (IsReadOnly(item)) { <span class="read-only-badge">@L("Read-only", "只读")</span> }</div>
                     <div class="connection-location" title="@location">@location</div>
                 </div>
                 @if (draft?.Id != item.Id)
@@ -92,6 +92,7 @@ else
             <label>@L("Username", "用户名")<input @bind="Model.Form.UserName" @bind:event="oninput" disabled="@(Model.Form.Authentication == "Windows")" autocomplete="off" /></label>
             <label>@L("Password", "密码")<input type="password" @bind="Model.Form.Password" @bind:event="oninput" disabled="@(Model.Form.Authentication == "Windows")" autocomplete="off" /></label>
         </div>
+        <label class="option-check"><input type="checkbox" data-new-read-only @bind="Form.NewReadOnly" /> @L("Read-only: block changes to data and structure through this connection", "只读：禁止通过此连接修改数据和结构")</label>
         <div class="actions align-end"><button @onclick="LoadDatabasesAsync">@L("Load databases", "加载数据库列表")</button><label class="grow">@L("Database", "数据库")<select @bind="Model.Form.DatabaseName"><option value="">@L("Select a database", "选择数据库")</option>@foreach (var name in Model.Databases) { <option value="@name">@name</option> }</select></label><button @onclick="ConnectServerOnceAsync" disabled="@(!CanConnectServer)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectServerAsync" disabled="@(!CanConnectServer)">@L("Connect and save", "连接并保存")</button></div>
         @if (!CanConnectServer)
         {
@@ -104,7 +105,8 @@ else
         <div class="actions align-end"><label class="grow">@L("Database file", "数据库文件")<input @bind="Model.Form.SqlitePath" @bind:event="oninput" placeholder="@L("Path to a SQLite database", "SQLite 数据库文件路径")" /></label><button @onclick="BrowseSqliteAsync">@L("Browse file", "浏览文件")</button></div>
         <label>@L("Password (optional)", "密码（可选）")<input type="password" @bind="Model.Form.SqlitePassword" @bind:event="oninput" autocomplete="off" /></label>
         <p class="muted">@L("Supports SQLCipher 4 databases. Leave blank for unencrypted files. Passwords are used for this session only.", "支持 SQLCipher 4 数据库。未加密的文件可留空。密码仅用于当前会话。")</p>
-        <div class="actions"><button @onclick="ConnectSqliteOnceAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectSqliteAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect and save", "连接并保存")</button><button @onclick="CreateSqliteAsync" disabled="@(Model.Form.SqlitePassword.Length > 0)">@L("Create blank database and connect", "创建空数据库并连接")</button></div>
+        <label class="option-check"><input type="checkbox" data-new-read-only @bind="Form.NewReadOnly" /> @L("Read-only: block changes to data and structure through this connection", "只读：禁止通过此连接修改数据和结构")</label>
+        <div class="actions"><button @onclick="ConnectSqliteOnceAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectSqliteAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect and save", "连接并保存")</button><button @onclick="CreateSqliteAsync" disabled="@(Model.Form.SqlitePassword.Length > 0 || Form.NewReadOnly)">@L("Create blank database and connect", "创建空数据库并连接")</button></div>
     }
 </section>
 }
@@ -277,7 +279,7 @@ else
         Procedures.Clear();
         Procedures.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => new SelectableObject(o.Name, o.Kind) { DefinitionObject = o }));
         State.Connection = record.Dbname + " · " + record.Dbtype;
-        if (save) { await Task.Run(() => Store.Save(record, true)); await ReloadConnectionsAsync(); }
+        if (save) { await Task.Run(() => Store.Save(record, true, used: true)); await ReloadConnectionsAsync(); }
         if (record.Dbtype == "SQLITE") Form.SqlitePassword = "";
         Form.ConnectionTab = "";
         Section = "Query";
@@ -294,11 +296,8 @@ else
         if (record.Dbtype == "SQLITE") record.ConnectionStrings = DataPieMaui.Services.Shared.ConnectionCredentials.WithSqlitePassword(record.ConnectionStrings, Form.SqlitePassword);
         watch.Start();
         await ConnectAsync(record, false);
-        if (record.ConnectionStrings != original.ConnectionStrings || record.Dbtype == "SQLITE")
-        {
-            await Task.Run(() => Store.Save(record));
-            await ReloadConnectionsAsync();
-        }
+        await Task.Run(() => Store.Save(record, used: true));
+        await ReloadConnectionsAsync();
     });
     public Task DeleteConnectionAsync() => RunAsync("Delete connection", async watch =>
     {
@@ -322,13 +321,15 @@ else
         Databases = await Task.Run(() => { using var access = DbAccessFactory.Create(connection, "SQLSERVER"); return access.GetDataBaseInfo().ToArray(); });
         Form.DatabaseName = Databases.FirstOrDefault() ?? "";
     });
+    private string NewConnectionString(string value, string type) => Form.NewReadOnly ? DataPieCore.ConnectionAccess.WithReadOnly(value, type, true) : value;
     private bool CanConnectServer => !string.IsNullOrWhiteSpace(Form.Server) && !string.IsNullOrWhiteSpace(Form.DatabaseName);
     public Task ConnectServerAsync() => ConnectServerAsync(save: true);
     private Task ConnectServerOnceAsync() => ConnectServerAsync(save: false);
     private Task ConnectServerAsync(bool save) => RunAsync("Connect to SQL Server", async watch =>
     {
         var name = Required(Form.DatabaseName, L("Select a database.", "请选择数据库。")); watch.Start();
-        await ConnectAsync(new Dbinfo { Dbname = name, Dbtype = "SQLSERVER", ConnectionStrings = SqlConfig(name).GetConstring() }, save);
+        await ConnectAsync(new Dbinfo { Dbname = name, Dbtype = "SQLSERVER", ConnectionStrings = NewConnectionString(SqlConfig(name).GetConstring(), "SQLSERVER") }, save);
+        Form.NewReadOnly = false;
     });
     public Task BrowseSqliteAsync() => RunAsync("Select SQLite file", async watch =>
     {
@@ -342,7 +343,8 @@ else
     {
         if (!File.Exists(Form.SqlitePath)) throw new FileNotFoundException("Select an existing SQLite database.");
         var path = Path.GetFullPath(Form.SqlitePath); watch.Start();
-        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = "SQLITE", ConnectionStrings = new DBConfig { ProviderName = "SQLITE", DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring() }, save);
+        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = "SQLITE", ConnectionStrings = NewConnectionString(new DBConfig { ProviderName = "SQLITE", DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring(), "SQLITE") }, save);
+        Form.NewReadOnly = false;
     });
 
     public Task CreateSqliteAsync() => RunAsync("Create SQLite database", async watch =>

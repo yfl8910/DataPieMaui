@@ -27,7 +27,7 @@
         }
         else
         {
-            @if (!string.IsNullOrEmpty(dialog.Sql)) { <SqlDefinitionView Sql="@dialog.Sql" /> }
+            @if (!string.IsNullOrEmpty(dialog.Sql)) { <SqlDefinitionView Sql="@dialog.Sql" Title="@(dialog.CanCancel ? "SQL" : null)" /> }
             @if (dialog.Backup is { } backup)
             {
                 <label class="option-check"><input type="checkbox" data-backup @bind="backup.Enabled" /> @L($"Back up the database first ({backup.Size})", $"先备份数据库（{backup.Size}）")</label>

@@ -2,15 +2,18 @@
 @inject IJSRuntime JS
 <div class="schema-definition">
     <div class="actions">
-        <h3>@L("SQL definition", "SQL 定义")</h3>
+        <h3>@Heading</h3>
         <button @onclick="CopyAsync">@L("Copy SQL", "复制 SQL")</button>
         <span role="status">@message</span>
     </div>
-    <pre tabindex="0" aria-label="@L("SQL definition", "SQL 定义")"><code>@Sql</code></pre>
+    <pre tabindex="0" aria-label="@Heading"><code>@Sql</code></pre>
 </div>
 
 @code {
     [Parameter, EditorRequired] public string Sql { get; set; } = "";
+    /// <summary>Replaces the heading for SQL that is about to run.</summary>
+    [Parameter] public string? Title { get; set; }
+    private string Heading => Title ?? L("SQL definition", "SQL 定义");
     private string message = "";
     private string? sourceSql;
     protected override void OnParametersSet()
