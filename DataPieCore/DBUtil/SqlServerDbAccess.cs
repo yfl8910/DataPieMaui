@@ -162,7 +162,7 @@ namespace DBUtil
             }
 
             if (bulkCopy.ColumnMappings.Count == 0)
-                throw new InvalidOperationException("No matching columns were found in the destination table.");
+                throw new DataPieCore.RefusedOperationException("No matching columns were found in the destination table.", "文件中没有与目标表同名的字段。请检查文件首行的字段名和所选的目标表。");
         }
 
         public int TruncateTable(string tableName)

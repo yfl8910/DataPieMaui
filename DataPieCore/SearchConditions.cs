@@ -44,15 +44,11 @@ public static class SearchConditions
             {
                 try
                 {
-                    object value = column.Type == typeof(Guid) ? Guid.Parse(condition.Text)
-                        : column.Type == typeof(DateTime) ? DateTime.Parse(condition.Text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
-                        : column.Type == typeof(DateTimeOffset) ? DateTimeOffset.Parse(condition.Text, CultureInfo.InvariantCulture)
-                        : column.Type == typeof(TimeSpan) ? TimeSpan.Parse(condition.Text, CultureInfo.InvariantCulture)
-                        : Convert.ChangeType(condition.Text, column.Type, CultureInfo.InvariantCulture);
+                    object value = ParseValue(condition.Text, column.Type);
                     clauses.Add(column.Expression + " = " + name); parameters.Add(new(name, value));
                 }
                 catch (Exception ex) when (ex is FormatException or OverflowException)
-                { throw new ArgumentException($"Invalid search value for {column.Name} ({column.Type.Name}).", ex); }
+                { throw new SearchValueException($"Invalid search value for {column.Name} ({column.Type.Name}).", $"{column.Name} 的搜索值无效，请输入与字段类型一致的值。", ex); }
             }
         }
         return new(string.Join(" AND ", clauses), parameters);
@@ -71,4 +67,12 @@ public static class SearchConditions
             command.Parameters.Add(parameter);
         }
     }
+
+    /// <summary>Reads a typed value. SQL Server shows bit fields as 1 and 0, so both forms are accepted.</summary>
+    internal static object ParseValue(string text, Type type) => type == typeof(Guid) ? Guid.Parse(text)
+        : type == typeof(DateTime) ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
+        : type == typeof(DateTimeOffset) ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture)
+        : type == typeof(TimeSpan) ? TimeSpan.Parse(text, CultureInfo.InvariantCulture)
+        : type == typeof(bool) && text.Trim() is ("0" or "1") ? text.Trim() == "1"
+        : Convert.ChangeType(text, type, CultureInfo.InvariantCulture);
 }

@@ -45,14 +45,14 @@ namespace DBUtil
             if (!reader.Read()) throw new InvalidOperationException("Object no longer available. Reconnect to refresh the list or check permissions.");
             bool Flag(int column) => !reader.IsDBNull(column) && Convert.ToInt32(reader[column]) == 1;
             string sql = reader.IsDBNull(0) ? "" : reader.GetString(0);
-            string restriction = DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, "SQLSERVER") && sql.Length > 0 ? "The database connection is read-only." : sql.Length == 0 ? (Flag(1) ? "The definition is encrypted." : reader.GetString(2).Trim() == "PC" ? "CLR procedures do not have a T-SQL definition." : "Definition unavailable. Check VIEW DEFINITION permission.") :
-                !Flag(7) ? "ALTER permission is required to edit this object." :
-                Flag(8) ? "Indexed views are read-only here: ALTER VIEW would remove their indexes." :
-                Flag(9) ? "Signed modules are read-only here: altering them removes their signatures." :
-                Flag(10) ? "Natively compiled modules are read-only here." : "";
+            (string restriction, string chinese) = DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, "SQLSERVER") && sql.Length > 0 ? ("The database connection is read-only.", "此数据库连接为只读。") : sql.Length == 0 ? (Flag(1) ? ("The definition is encrypted.", "定义已加密，无法查看。") : reader.GetString(2).Trim() == "PC" ? ("CLR procedures do not have a T-SQL definition.", "CLR 存储过程没有 T-SQL 定义。") : ("Definition unavailable. Check VIEW DEFINITION permission.", "无法读取定义，请检查 VIEW DEFINITION 权限。")) :
+                !Flag(7) ? ("ALTER permission is required to edit this object.", "编辑此对象需要 ALTER 权限。") :
+                Flag(8) ? ("Indexed views are read-only here: ALTER VIEW would remove their indexes.", "索引视图不能在此编辑：ALTER VIEW 会删除其索引。") :
+                Flag(9) ? ("Signed modules are read-only here: altering them removes their signatures.", "已签名的对象不能在此编辑：修改会删除其签名。") :
+                Flag(10) ? ("Natively compiled modules are read-only here.", "本机编译的对象不能在此编辑。") : ("", "");
             return new ObjectDefinition(sql, sql.Length == 0 ? restriction : "")
             {
-                CanEdit = restriction.Length == 0, EditRestriction = restriction,
+                CanEdit = restriction.Length == 0, EditRestriction = restriction, ChineseEditRestriction = chinese,
                 QuotedIdentifier = Flag(3), AnsiNulls = Flag(4),
                 Version = reader.GetDateTime(5).Ticks + ":" + reader.GetDateTime(6).Ticks
             };
@@ -77,7 +77,7 @@ namespace DBUtil
                 }
                 var current = ReadDefinition(item, transaction);
                 EnsureUnchanged(original, current);
-                if (!current.CanEdit) throw new InvalidOperationException(current.EditRestriction);
+                if (!current.CanEdit) throw new DataPieCore.RefusedOperationException(current.EditRestriction, current.ChineseEditRestriction);
                 using (var options = conn.CreateCommand())
                 {
                     options.Transaction = transaction;

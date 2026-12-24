@@ -720,6 +720,7 @@ try
     await QueryResultsChecks.Run(Test);
     await TableEditorChecks.Run(root, Test);
     await SqlServerScriptChecks.Run(root, Test);
+    await SqlServerValueChecks.Run(root, Test);
     await UnifiedAdvancedSearchChecks.Run(root, Test);
     await ExcelExporterChecks.Run(root, Test);
     await SearchConditionChecks.Run(root, Test);

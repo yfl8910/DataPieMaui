@@ -64,7 +64,7 @@ namespace DataPieCore
                     };
                     using var registration = DbCommandCancellation.Register(query, cancellation);
                     cancellation.ThrowIfCancellationRequested();
-                    using var reader = query.ExecuteReader(CommandBehavior.SequentialAccess);
+                    using var reader = DBUtil.SqlServerValueReader.Wrap(query.ExecuteReader(CommandBehavior.SequentialAccess), sequential: true);
                     readTicks += Stopwatch.GetTimestamp() - tableStarted;
                     using var insert = BuildSQLiteInsert(table, destination);
                     insert.Connection = destination;
@@ -199,6 +199,10 @@ namespace DataPieCore
                 case DbType.String:
                     if (val is Guid)
                         return ((Guid)val).ToString();
+                    if (val is TimeSpan)
+                        return ((TimeSpan)val).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+                    if (val is DateTimeOffset)
+                        return DateDisplay.Format(val);
                     break;
 
                 case DbType.Guid:
@@ -212,6 +216,7 @@ namespace DataPieCore
                 case DbType.Binary:
                 case DbType.Boolean:
                 case DbType.DateTime:
+                case DbType.Object:
                     break;
 
                 default:
@@ -220,6 +225,9 @@ namespace DataPieCore
 
             return val;
         }
+
+        // SQL Server names rowversion columns "timestamp", which SQLite tools read as a date.
+        private static bool StoredAsBytes(string type) => type is "timestamp" or "binary" or "image" or "geography" or "geometry" or "hierarchyid";
 
         private static Guid ParseStringAsGuid(string str)
         {
@@ -265,12 +273,12 @@ namespace DataPieCore
             sb.Append("SELECT ");
             for (int i = 0; i < ts.Columns.Count; i++)
             {
-                sb.Append("[" + ts.Columns[i].Name + "]");
+                sb.Append(SqlQueryBuilder.QuoteIdentifier(ts.Columns[i].Name, "SQLSERVER"));
                 if (i < ts.Columns.Count - 1)
                     sb.Append(", ");
             } // for
 
-            sb.Append(" FROM " + ts.TableSchemaName + "." + "[" + ts.Name + "]");
+            sb.Append(" FROM " + SqlQueryBuilder.QuoteIdentifier(ts.TableSchemaName, "SQLSERVER") + "." + SqlQueryBuilder.QuoteIdentifier(ts.Name, "SQLSERVER"));
 
             return sb.ToString();
         }
@@ -285,10 +293,10 @@ namespace DataPieCore
             var res = connection.CreateCommand();
 
             StringBuilder sb = new StringBuilder();
-            sb.Append("INSERT INTO [" + ts.Name + "] (");
+            sb.Append("INSERT INTO " + QuoteSQLiteName(ts.Name) + " (");
             for (int i = 0; i < ts.Columns.Count; i++)
             {
-                sb.Append("[" + ts.Columns[i].Name + "]");
+                sb.Append(QuoteSQLiteName(ts.Columns[i].Name));
                 if (i < ts.Columns.Count - 1)
                     sb.Append(", ");
             } // for
@@ -346,8 +354,14 @@ namespace DataPieCore
                 return DbType.Binary;
             if (cs.Type == "numeric")
                 return DbType.Double;
-            if (cs.Type == "timestamp" || cs.Type == "datetime" || cs.Type == "datetime2" || cs.Type == "date" || cs.Type == "time")
+            if (cs.Type == "money" || cs.Type == "smallmoney")
+                return DbType.Double;
+            if (StoredAsBytes(cs.Type))
+                return DbType.Binary;
+            if (cs.Type == "datetime" || cs.Type == "datetime2" || cs.Type == "smalldatetime" || cs.Type == "date")
                 return DbType.DateTime;
+            if (cs.Type == "time")
+                return DbType.String;
             if (cs.Type == "nchar" || cs.Type == "char")
                 return DbType.String;
             if (cs.Type == "uniqueidentifier" || cs.Type == "guid")
@@ -384,7 +398,8 @@ namespace DataPieCore
             var duplicate = schema.Tables.GroupBy(table => table.Name, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault(group => group.Count() > 1);
             if (duplicate != null)
-                throw new InvalidOperationException($"Multiple source tables map to SQLite table '{duplicate.Key}'.");
+                throw new RefusedOperationException($"Multiple source tables map to SQLite table '{duplicate.Key}'.",
+                    $"SQLite 不区分架构，以下表的名称重复，无法转换：{string.Join("、", duplicate.Select(table => table.TableSchemaName + "." + table.Name))}。请先重命名其中的表。");
 
             SQLiteConnection.CreateFile(sqlitePath);
             using var connection = SQLiteConnections.Create(CreateSQLiteConnectionString(sqlitePath, password));
@@ -463,7 +478,7 @@ namespace DataPieCore
         {
             StringBuilder sb = new StringBuilder();
 
-            sb.Append("CREATE TABLE [" + ts.Name + "] (\n");
+            sb.Append("CREATE TABLE " + QuoteSQLiteName(ts.Name) + " (\n");
 
             var primaryKeys = ts.Columns.Where(column => column.IsPrimaryKey).ToList();
             bool pkey = false;
@@ -481,7 +496,7 @@ namespace DataPieCore
             {
                 sb.Append(",\n");
                 sb.Append("    PRIMARY KEY (");
-                sb.Append(string.Join(", ", primaryKeys.Select(column => "[" + column.Name + "]")));
+                sb.Append(string.Join(", ", primaryKeys.Select(column => QuoteSQLiteName(column.Name))));
                 sb.Append(")\n");
             }
             else
@@ -522,7 +537,7 @@ namespace DataPieCore
         private static string BuildColumnStatement(Column col, bool singlePrimaryKey, ref bool pkey)
         {
             StringBuilder sb = new StringBuilder();
-            sb.Append("\t[" + col.Name + "]\t");
+            sb.Append("\t" + QuoteSQLiteName(col.Name) + "\t");
 
             // Special treatment for IDENTITY columns
             if (col.IsIdentity)
@@ -542,9 +557,9 @@ namespace DataPieCore
                     sb.Append("integer");
                 else
                 {
-                    sb.Append(col.Type);
+                    sb.Append(StoredAsBytes(col.Type) ? "blob" : col.Type is "time" or "datetimeoffset" ? "text" : col.Type);
                 }
-                if (col.MaxLength > 0)
+                if (col.MaxLength > 0 && !StoredAsBytes(col.Type) && col.Type is not ("time" or "datetimeoffset"))
                     sb.Append("(" + col.MaxLength + ")");
             }
             if (!col.IsNullable)

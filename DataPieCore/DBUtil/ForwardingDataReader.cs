@@ -34,7 +34,7 @@ namespace DBUtil
         public short GetInt16(int i) => Reader.GetInt16(i);
         public int GetInt32(int i) => Reader.GetInt32(i);
         public long GetInt64(int i) => Reader.GetInt64(i);
-        public DataTable GetSchemaTable() => Reader.GetSchemaTable();
+        public virtual DataTable GetSchemaTable() => Reader.GetSchemaTable();
         public string GetString(int i) => Reader.GetString(i);
         public virtual object GetValue(int i) => Reader.GetValue(i);
         public virtual int GetValues(object[] values) => Reader.GetValues(values);

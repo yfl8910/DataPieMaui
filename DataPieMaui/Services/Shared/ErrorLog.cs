@@ -73,7 +73,7 @@ internal static class ErrorLog
             _ => $" (0x{error.HResult:X8})"
         });
         if (error.StackTrace is { } stack) text.AppendLine(stack);
-        foreach (var inner in error is AggregateException all ? all.InnerExceptions : error.InnerException is { } cause ? [cause] : Enumerable.Empty<Exception>())
+        foreach (var inner in error is AggregateException all ? all.InnerExceptions : error.InnerException is { } cause ? new[] { cause } : Enumerable.Empty<Exception>())
             Describe(text, inner, "---> ");
     }
 

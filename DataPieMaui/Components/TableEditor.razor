@@ -109,9 +109,10 @@ else if (DialogOpen)
                     }
                     </div>
                 }
-                @if (!string.IsNullOrEmpty(dialogError)) { <div class="dialog-error" role="alert">@dialogError</div> }
-                @if (confirmDiscard) { <p class="notice" role="alert">@L("Discard your unsaved changes?", "放弃未保存的更改吗？")</p> }
             </div>
+            @* Outside the scrolling fields, so that a long record never hides them. *@
+            @if (!string.IsNullOrEmpty(dialogError)) { <div class="dialog-error" role="alert">@dialogError</div> }
+            @if (confirmDiscard) { <p class="notice" role="alert">@L("Discard your unsaved changes?", "放弃未保存的更改吗？")</p> }
             <div class="dialog-actions">
                 @if (confirmDiscard)
                 {
@@ -259,17 +260,15 @@ else if (DialogOpen)
             if (path == null) return;
             message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
             await Task.Run(() => Session.ExportExcel(path));
-            message = "Export completed · File: " + System.IO.Path.GetFullPath(path);
+            message = L("Export completed · File: ", "导出完成，文件：") + System.IO.Path.GetFullPath(path);
         }
-        catch (Exception ex) { message = "Export failed: " + ex.ToString(); }
+        catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = L("Export failed: ", "导出失败：") + L(ex); }
         finally { Session.IsBusy = false; }
     }
     private static string Format(object value) => value switch
     {
         DBNull => "NULL", byte[] bytes => Convert.ToHexString(bytes),
-        DateTime date => date.ToString("O", CultureInfo.InvariantCulture),
-        DateTimeOffset date => date.ToString("O", CultureInfo.InvariantCulture),
-        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
+        _ => DateDisplay.Format(value) ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
     };
     public void Select(DataRow row, bool value) { if (Session.IsBusy || DialogOpen) return; if (value) selected.Add(row); else selected.Remove(row); }
     private static string EditorCellText(DataRow row, int column) => QueryPreviewResult.ShortGridText(row[column])
@@ -330,7 +329,7 @@ else if (DialogOpen)
             });
             selected.Clear(); message = L("Table page loaded.", "已加载当前页。");
         }
-        catch (Exception ex) { message = ex.ToString(); }
+        catch (Exception ex) { ErrorLog.Write("Load table page failed", ex); message = L(ex); }
         finally { Session.IsBusy = false; }
     }
     public async Task SaveAsync()
@@ -357,9 +356,9 @@ else if (DialogOpen)
             Cancel(); selected.Clear();
             message = inserting ? L("Record added. Refresh or page through the table to locate the new record.", "已新增记录。可通过刷新或翻页查找。") : L("Changes saved.", "已保存更改。");
             try { await Task.Run(() => Session.LoadPage(inserting ? 0 : Session.Page)); }
-            catch (Exception ex) { message = (inserting ? "Record added" : "Changes saved") + ", but refresh failed. Refresh before editing again. " + ex; }
+            catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = (inserting ? L("Record added", "已新增记录") : L("Changes saved", "已保存更改")) + L(", but refresh failed. Refresh before editing again. ", "，但刷新失败，请先刷新再继续编辑。") + L(ex); }
         }
-        catch (Exception ex) { dialogError = ex.ToString(); }
+        catch (Exception ex) { ErrorLog.Write("Save record failed", ex); dialogError = L(ex); }
         finally { Session.IsBusy = false; }
     }
     public async Task DeleteAsync()
@@ -378,9 +377,9 @@ else if (DialogOpen)
                 await Task.Run(() => Session.LoadPage(Session.Page));
                 if (Session.Data.Rows.Count == 0 && Session.Page > 0) await Task.Run(() => Session.LoadPage(Session.Page - 1));
             }
-            catch (Exception ex) { message += " Refresh failed. Refresh before editing again. " + ex; }
+            catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message += L(" Refresh failed. Refresh before editing again. ", "刷新失败，请先刷新再继续编辑。") + L(ex); }
         }
-        catch (Exception ex) { dialogError = ex.ToString(); }
+        catch (Exception ex) { ErrorLog.Write("Delete records failed", ex); dialogError = L(ex); }
         finally { Session.IsBusy = false; }
     }
 

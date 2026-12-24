@@ -20,12 +20,14 @@ namespace DataPieCore
             writer.Write('"');
         }
 
+        private static string Text(object value) => value is byte[] bytes ? Convert.ToHexString(bytes) : DateDisplay.Format(value) ?? value?.ToString() ?? "";
+
         private static void WriteRow(IDataReader reader, StreamWriter writer, bool isHeader = false, char separator = ',')
         {
             for (int column = 0; column < reader.FieldCount; column++)
             {
                 if (column > 0) writer.Write(separator);
-                WriteField(writer, isHeader ? reader.GetName(column) : reader.GetValue(column)?.ToString() ?? "", separator);
+                WriteField(writer, isHeader ? reader.GetName(column) : Text(reader.GetValue(column)), separator);
             }
             writer.WriteLine();
         }

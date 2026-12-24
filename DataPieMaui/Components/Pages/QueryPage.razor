@@ -18,7 +18,7 @@
                 <ObjectListViewport Items="VisibleQueryObjects" Context="item">
                     <Row>
                     <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@Aria(Workbench.SelectedObject == item.Key)"
-                            @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.Name</button>
+                            @onclick="() => SelectObject(item)" @ondblclick='() => Workbench.DesignerOpen ? AddDesignTableAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.ListName</button>
                     </Row>
                 </ObjectListViewport>
             </div>
@@ -172,7 +172,11 @@
     private bool ExpandEditor => !Workbench.DesignerOpen && Workbench.Tab == "results" && (Results.Current?.RowCount ?? 0) == 0;
     private bool QueryBusy => State.Busy || Context.Preview.IsRunning;
     private DBUtil.DbSchema? shownSchema;
-    private sealed record QueryObject(string Key, string Name, string Label, string Kind, string SqlName, DBUtil.TableStruct? Table);
+    private sealed record QueryObject(string Key, string Name, string Label, string Kind, string SqlName, DBUtil.TableStruct? Table)
+    {
+        // The usual dbo schema is left out; any other schema tells tables with the same name apart.
+        public string ListName => Label.StartsWith("dbo.", StringComparison.OrdinalIgnoreCase) ? Name : Label;
+    }
     private DBUtil.DbSchema? indexedSchema;
     private int indexedTableCount;
     private IReadOnlyList<DBUtil.DefinitionObject>? indexedDefinitions;

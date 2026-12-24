@@ -15,7 +15,7 @@ namespace DBUtil
             if (item.Kind == "Procedure")
             {
                 var script = DataPieCore.SQLiteProcedureScripts.ReadDefinition(ConnectionString, item.Name);
-                return DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, "SQLITE") ? script with { CanEdit = false, EditRestriction = "The database connection is read-only." } : script;
+                return DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, "SQLITE") ? script with { CanEdit = false, EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" } : script;
             }
             if (item.Kind != "View" || item.Schema != "main") throw new ArgumentException("Unsupported definition object.");
             if (conn.State != ConnectionState.Open) conn.Open();
@@ -26,7 +26,7 @@ namespace DBUtil
             string sql = command.ExecuteScalar() as string ?? throw new InvalidOperationException("View no longer available. Reconnect to refresh the list.");
             command.CommandText = "PRAGMA main.schema_version";
             string version = Convert.ToString(command.ExecuteScalar());
-            return new(sql) { CanEdit = !new SQLiteConnectionStringBuilder(ConnectionString).ReadOnly, Version = version, EditRestriction = "The database connection is read-only." };
+            return new(sql) { CanEdit = !new SQLiteConnectionStringBuilder(ConnectionString).ReadOnly, Version = version, EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" };
         }
 
         public ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft)

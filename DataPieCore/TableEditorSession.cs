@@ -57,7 +57,7 @@ public sealed class TableEditorSession : IDisposable
     public AnalysisFilterConfig AdvancedFilters { get; private set; }
     public bool IsSearchable(string column) => Data.Columns.Contains(column)
         && Comparable(Data.Columns[column].DataType) && Data.Columns[column].DataType != typeof(byte[])
-        && (!metadata.TryGetValue(column, out var field) || field.SqlType is not ("xml" or "geography" or "geometry" or "hierarchyid" or "sql_variant"));
+        && (!metadata.TryGetValue(column, out var field) || !Unsupported(field.SqlType));
     public IReadOnlyList<AnalysisFilterField> FilterFields => Data.Columns.Cast<DataColumn>().Where(c => IsSearchable(c.ColumnName))
         .Select(c => new AnalysisFilterField(c.ColumnName, FilterKind(c.DataType))).ToArray();
     public static string FilterKind(Type type) => type == typeof(DateTime) || type == typeof(DateTimeOffset) ? "Date" : type == typeof(bool) ? "Boolean" : type == typeof(Guid) ? "Guid" : type == typeof(TimeSpan) ? "Time" : type == typeof(string) ? "Text" : "Number";
@@ -70,8 +70,10 @@ public sealed class TableEditorSession : IDisposable
     public string IdentityNotice => sqliteRowId != null ? "Records are located using SQLite rowid and original values."
         : keys.Count > 0 ? "Records are located using their key and original values."
         : "No unique key: original comparable values identify each record. Changes matching zero or multiple rows are rolled back.";
+    private const string ClrType = "clr", WideDecimal = "wide decimal";
+    private static bool Unsupported(string sqlType) => sqlType is "xml" or "sql_variant" or ClrType or WideDecimal;
     private bool CanCompare(DataColumn column) => Comparable(column.DataType)
-        && (!metadata.TryGetValue(column.ColumnName, out var info) || info.SqlType is not ("xml" or "geography" or "geometry" or "hierarchyid" or "sql_variant"));
+        && (!metadata.TryGetValue(column.ColumnName, out var info) || !Unsupported(info.SqlType));
     private string Quote(string name) => SqlQueryBuilder.QuoteIdentifier(name, databaseType);
     private TableEditorSession(string connectionString, string databaseType, TableStruct table)
     {
@@ -180,7 +182,7 @@ public sealed class TableEditorSession : IDisposable
                 string filter = predicate.Sql.Length == 0 ? "" : " WHERE " + predicate.Sql;
                 string order = keys.Count > 0 ? " ORDER BY " + string.Join(",", keys.Select(Quote)) : "";
                 command.CommandText = $"SELECT * FROM {destination}{filter}{order}";
-                using var reader = command.ExecuteReader();
+                using var reader = SqlServerValueReader.Wrap(command.ExecuteReader());
                 ExcelIO.SaveMiniExcel(temporary, reader, "Data");
             }
             System.IO.File.Move(temporary, path, true);
@@ -189,6 +191,18 @@ public sealed class TableEditorSession : IDisposable
     }
 
     private void LoadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount = true)
+    {
+        try { ReadPage(page, conditions, advanced, refreshCount); }
+        catch (OverflowException) when (databaseType == "SQLSERVER" && !wideDecimalsAsText)
+        {
+            // A table column holds one type, so decimals beyond System.Decimal are shown as read-only text.
+            wideDecimalsAsText = true;
+            ReadPage(page, conditions, advanced, refreshCount);
+        }
+    }
+
+    private bool wideDecimalsAsText;
+    private void ReadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount)
     {
         if (page < 0) throw new ArgumentOutOfRangeException(nameof(page));
         long offset = checked((long)page * PageSize);
@@ -226,7 +240,7 @@ public sealed class TableEditorSession : IDisposable
                 : Data.Columns.Contains(key) ? edge[key] : null).ToArray();
             // Temporal and floating-point keys keep OFFSET paging until their exact provider
             // parameter types/precision can be preserved. Never round a seek boundary.
-            bool usable = seekKeys.Length > 0 && boundaries.All(value => value is byte or short or int or long or decimal or string or Guid)
+            bool usable = seekKeys.Length > 0 && !seekKeys.Any(key => metadata.TryGetValue(key, out var field) && field.SqlType == WideDecimal) && boundaries.All(value => value is byte or short or int or long or decimal or string or Guid)
                 && (sqliteRowId != null || seekKeys.All(key => !Data.Columns[key].AllowDBNull
                     || (sqlite && keys.Count == 1 && metadata.TryGetValue(key, out var info) && info.SqlType == "integer")));
             if (usable)
@@ -259,7 +273,7 @@ public sealed class TableEditorSession : IDisposable
         command.CommandText = databaseType == "SQLSERVER"
             ? $"SELECT * FROM {destination}{filter} ORDER BY {order} OFFSET {offset} ROWS FETCH NEXT {PageSize + 1} ROWS ONLY"
             : $"SELECT {projection} FROM {destination}{filter} ORDER BY {order} LIMIT {PageSize + 1} OFFSET {offset}";
-        using var reader = command.ExecuteReader(CommandBehavior.KeyInfo);
+        using var reader = SqlServerValueReader.Wrap(command.ExecuteReader(CommandBehavior.KeyInfo), wideDecimalsAsText: wideDecimalsAsText);
         if (reuseMetadata)
         {
             int firstColumn = sqliteRowId == null ? 0 : 1;
@@ -280,13 +294,14 @@ public sealed class TableEditorSession : IDisposable
                 if (reader.GetName(i) == rowIdAlias) continue;
                 DataRow info = schema.Rows[i];
                 bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
-                string type = reader.GetDataTypeName(i).ToLowerInvariant();
+                string type = sqlite ? reader.GetDataTypeName(i).ToLowerInvariant() : SqlServerValueReader.IsClrType(reader.GetDataTypeName(i)) ? ClrType
+                    : reader is SqlServerValueReader values && values.IsWideDecimal(i) ? WideDecimal : reader.GetDataTypeName(i).ToLowerInvariant();
                 var fieldType = reader.GetFieldType(i);
                 if (!Flag("IsReadOnly") && !Flag("IsExpression") && !Flag("IsAutoIncrement")
-                    && type is not ("timestamp" or "rowversion") && Comparable(fieldType) && fieldType != typeof(byte[]))
+                    && type is not ("timestamp" or "rowversion") && type != WideDecimal && Comparable(fieldType) && fieldType != typeof(byte[]))
                     nextInsertable.Add(reader.GetName(i));
                 nextMetadata.Add(reader.GetName(i), (type, Flag("IsReadOnly") || Flag("IsExpression") || Flag("IsAutoIncrement")
-                    || keys.Contains(reader.GetName(i)) || type is "timestamp" or "rowversion" || !Comparable(fieldType)
+                    || keys.Contains(reader.GetName(i)) || type is "timestamp" or "rowversion" or WideDecimal || !Comparable(fieldType)
                     || fieldType == typeof(byte[]), sqlite ? 0 : Convert.ToInt32(info["ColumnSize"])));
             }
         }
@@ -482,22 +497,29 @@ public sealed class TableEditorSession : IDisposable
         var dataColumn = Data.Columns[column];
         if (isNull)
         {
-            if (!dataColumn.AllowDBNull) throw new InvalidOperationException($"{column} cannot be NULL.");
+            if (!dataColumn.AllowDBNull) throw new RefusedOperationException($"{column} cannot be NULL.", $"{column} 不能为空。");
             return DBNull.Value;
         }
         var type = dataColumn.DataType;
         if (type == typeof(string))
         {
             int max = metadata[column].Size;
-            if (max > 0 && text.Length > max) throw new InvalidOperationException($"{column}: length {text.Length} exceeds {max}.");
+            if (max > 0 && text.Length > max) throw new RefusedOperationException($"{column}: length {text.Length} exceeds {max}.", $"{column}：长度为 {text.Length}，超过上限 {max}。");
             return text;
         }
-        if (type == typeof(Guid)) return Guid.Parse(text);
-        if (type == typeof(DateTime)) return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-        if (type == typeof(DateTimeOffset)) return DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
-        if (type == typeof(TimeSpan)) return TimeSpan.Parse(text, CultureInfo.InvariantCulture);
-        return Convert.ChangeType(text, type, CultureInfo.InvariantCulture);
+        try { return SearchConditions.ParseValue(text, type); }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new FieldValueException($"{column}: \"{text}\" is not a valid value. {Expected(type, false)}", $"{column}：“{text}”不是有效的值。{Expected(type, true)}", ex);
+        }
     }
+
+    private static string Expected(Type type, bool chinese) => type == typeof(DateTime) || type == typeof(DateTimeOffset)
+        ? chinese ? "请输入日期，例如 2026-01-31 或 2026-01-31 08:30。" : "Enter a date such as 2026-01-31 or 2026-01-31 08:30."
+        : type == typeof(TimeSpan) ? chinese ? "请输入时间，例如 08:30:00。" : "Enter a time such as 08:30:00."
+        : type == typeof(bool) ? chinese ? "请输入 True 或 False。" : "Enter True or False."
+        : type == typeof(Guid) ? chinese ? "请输入完整的 GUID。" : "Enter a complete GUID."
+        : chinese ? "请输入允许范围内的数字。" : "Enter a number in the allowed range.";
 
     public void Save(DataRow original, IReadOnlyDictionary<string, object> changes)
     {
@@ -514,7 +536,7 @@ public sealed class TableEditorSession : IDisposable
             if (!IsInsertable(column)) throw new InvalidOperationException($"Column {column} is generated or read-only.");
         foreach (DataColumn column in Data.Columns)
             if (IsRequiredForInsert(column.ColumnName) && (!values.TryGetValue(column.ColumnName, out var value) || value is null or DBNull))
-                throw new InvalidOperationException($"{column.ColumnName} is required.");
+                throw new RefusedOperationException($"{column.ColumnName} is required.", $"请填写 {column.ColumnName}。");
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         access.conn.Open();
         if (databaseType == "SQLITE")
@@ -565,7 +587,7 @@ public sealed class TableEditorSession : IDisposable
                 string name = "@p" + command.Parameters.Count;
                 var parameter = command.CreateParameter(); parameter.ParameterName = name; parameter.Value = value ?? DBNull.Value;
                 if (parameter is SqlParameter sql && Enum.TryParse<SqlDbType>(metadata[column].SqlType, true, out var type))
-                    sql.SqlDbType = type;
+                    sql.SqlDbType = type switch { SqlDbType.Text => SqlDbType.VarChar, SqlDbType.NText => SqlDbType.NVarChar, SqlDbType.Image => SqlDbType.VarBinary, _ => type };
                 command.Parameters.Add(parameter); return name;
             }
             string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, c.Value)));
@@ -574,11 +596,15 @@ public sealed class TableEditorSession : IDisposable
             {
                 if (original.IsNull(c)) return Quote(c.ColumnName) + " IS NULL";
                 string value = Parameter(c.ColumnName, original[c]);
+                // SQL Server cannot compare the old text, ntext and image types directly.
+                string legacy = databaseType != "SQLSERVER" ? null : metadata[c.ColumnName].SqlType switch
+                    { "text" => "varchar(max)", "ntext" => "nvarchar(max)", "image" => "varbinary(max)", _ => null };
+                string field = legacy == null ? Quote(c.ColumnName) : $"CONVERT({legacy},{Quote(c.ColumnName)})";
                 if (c.DataType == typeof(string))
                     return databaseType == "SQLSERVER"
-                        ? $"CONVERT(varbinary(max),{Quote(c.ColumnName)})=CONVERT(varbinary(max),{value})"
+                        ? $"CONVERT(varbinary(max),{field})=CONVERT(varbinary(max),{value})"
                         : $"{Quote(c.ColumnName)} COLLATE BINARY={value}";
-                return Quote(c.ColumnName) + "=" + value;
+                return field + "=" + value;
             }));
             if (sqliteRowId != null)
             {
@@ -589,7 +615,7 @@ public sealed class TableEditorSession : IDisposable
             if (predicate.Length == 0) throw new InvalidOperationException(ReadOnlyReason);
             command.CommandText = changes == null ? $"DELETE FROM {destination} WHERE {predicate}" : $"UPDATE {destination} SET {assignments} WHERE {predicate}";
             if (command.ExecuteNonQuery() != 1)
-                throw new InvalidOperationException("The record changed, was deleted, or matches multiple rows. No changes were committed. Refresh before retrying; duplicate records require a primary key or unique identifier.");
+                throw new RefusedOperationException("The record changed, was deleted, or matches multiple rows. No changes were committed. Refresh before retrying; duplicate records require a primary key or unique identifier.", "记录已被修改、删除，或与多条记录完全相同，未提交任何更改。请刷新后重试；表中有重复记录时，需要主键或唯一键才能编辑。");
         }
         transaction.Commit();
     }

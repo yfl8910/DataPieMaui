@@ -34,6 +34,7 @@
 .edit-field textarea { min-height: 64px; resize: vertical; }
 .edit-field input[readonly], .edit-field textarea:disabled { background: var(--bg); color: var(--muted); }
 .page-selection { display: flex; align-items: center; gap: 6px; }
+.editor-dialog > .dialog-error, .editor-dialog > .notice { flex: none; margin: 12px 20px; max-height: 30%; overflow: auto; }
 .dialog-error { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--danger-soft); color: var(--danger); padding: 12px; margin-top: 16px; border-radius: 6px; }
 .dialog-body li { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .modal-overlay { padding: 12px; } .editor-dialog { max-height: calc(100dvh - 24px); } }

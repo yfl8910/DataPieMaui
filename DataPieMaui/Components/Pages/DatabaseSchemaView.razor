@@ -402,7 +402,7 @@
         watch.Start();
         var definition = await Task.Run(() => { using var access = Database.OpenAccess(); return ((IDefinitionReader)access).ReadDefinition(item); });
         watch.Stop();
-        await Dialogs.ShowDefinitionAsync(TableSelection.Label(item, Type), definition.Sql, definition.Notice);
+        await Dialogs.ShowDefinitionAsync(TableSelection.Label(item, Type), definition.Sql, definition.Notice, chineseNotice: definition.ChineseNotice);
     });
     public Task RefreshAsync() => RunAsync("Refresh objects", async watch =>
     {

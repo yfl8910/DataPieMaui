@@ -17,7 +17,7 @@ public sealed class WorkspaceDialogs
         => ShowAsync(new(title, message, "OK", false, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: "确定"));
     public Task<bool> ShowProcedureAsync(Shared.ProcedureExecutionSession session) => ShowAsync(new("Run with parameters", "", "Close", false, Procedure: session, ChineseTitle: "带参数运行"));
 
-    public Task<bool> ShowDefinitionAsync(string title, string sql, string notice, Shared.DefinitionEditorSession? editor = null) => ShowAsync(new(title, notice, "Close", false, sql, editor, ChineseAccept: "关闭"));
+    public Task<bool> ShowDefinitionAsync(string title, string sql, string notice, Shared.DefinitionEditorSession? editor = null, string? chineseNotice = null) => ShowAsync(new(title, notice, "Close", false, sql, editor, ChineseMessage: chineseNotice, ChineseAccept: "关闭"));
 
     private Task<bool> ShowAsync(WorkspaceDialog dialog)
     {

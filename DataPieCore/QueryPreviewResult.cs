@@ -34,15 +34,24 @@ public sealed class QueryPreviewResult
     {
         null or DBNull => "NULL",
         byte[] bytes => Convert.ToHexString(bytes),
-        var value => Convert.ToString(value, System.Globalization.CultureInfo.CurrentCulture) ?? ""
+        var value => DateDisplay.Format(value) ?? Convert.ToString(value, System.Globalization.CultureInfo.CurrentCulture) ?? ""
     };
     public int Compare(int left, int right, int column)
     {
         var a = rows[left][column]; var b = rows[right][column];
         if (a is null or DBNull) return b is null or DBNull ? 0 : -1;
         if (b is null or DBNull) return 1;
-        return System.Collections.Comparer.Default.Compare(a, b);
+        // A decimal beyond System.Decimal is text in a numeric column, and SQLite can mix types in any column.
+        if (a.GetType() != b.GetType())
+        {
+            if (Number(a) is { } x && Number(b) is { } y) return x.CompareTo(y);
+            return string.Compare(FormatCell(left, column), FormatCell(right, column), StringComparison.CurrentCulture);
+        }
+        return a is byte[] first ? first.AsSpan().SequenceCompareTo((byte[])b) : System.Collections.Comparer.Default.Compare(a, b);
     }
+    private static double? Number(object value) => value is string text
+        ? double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null
+        : value is IConvertible and not (DateTime or bool) ? Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture) : null;
     private QueryPreviewResult(string[] columns, Type[] types, object[][] rows, bool truncated)
     {
         this.columns = columns; this.types = types; this.rows = rows; Truncated = truncated;

@@ -107,7 +107,7 @@ namespace DBUtil
                 matched.Add(i);
                 blankAsNull[i] = NumericOrDateColumn(destination.Type);
             }
-            if (matched.Count == 0) throw new InvalidOperationException("No matching columns were found in the destination table.");
+            if (matched.Count == 0) throw new DataPieCore.RefusedOperationException("No matching columns were found in the destination table.", "文件中没有与目标表同名的字段。请检查文件首行的字段名和所选的目标表。");
             var ordinals = matched.Where(i => !string.Equals(names[i], identity, StringComparison.OrdinalIgnoreCase)).ToArray();
             using var command = connection.CreateCommand();
             command.Transaction = transaction;

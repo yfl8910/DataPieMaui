@@ -45,6 +45,6 @@ public sealed class DefinitionService(WorkspaceContext context)
                 });
             }, draft => DataPieCore.SQLiteDefinitionValidator.Prepare(key, draft));
         }
-        await context.Dialogs.ShowDefinitionAsync(TableSelection.Label(key, current.DatabaseType), result.Sql, result.Notice, editor);
+        await context.Dialogs.ShowDefinitionAsync(TableSelection.Label(key, current.DatabaseType), result.Sql, result.Notice, editor, result.ChineseNotice);
     });
 }

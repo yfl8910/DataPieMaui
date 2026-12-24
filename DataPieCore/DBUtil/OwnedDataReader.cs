@@ -25,7 +25,7 @@ namespace DBUtil
                 command.CommandText = sql;
                 command.CommandTimeout = timeout;
                 if (access.conn.State != ConnectionState.Open) access.conn.Open();
-                return new OwnedDataReader(command.ExecuteReader(), command, access);
+                return new OwnedDataReader(SqlServerValueReader.Wrap(command.ExecuteReader()), command, access);
             }
             catch
             {

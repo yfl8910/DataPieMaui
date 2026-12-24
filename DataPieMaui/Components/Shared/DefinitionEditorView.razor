@@ -25,7 +25,7 @@ else
 {
     <SqlDefinitionView Sql="@Session.Original.Sql" />
     @if (Session.Original.CanEdit) { <button @onclick="Session.BeginEdit">@L("Edit", "编辑")</button> }
-    else if (!string.IsNullOrEmpty(Session.Original.EditRestriction)) { <p class="muted">@Session.Original.EditRestriction</p> }
+    else if (!string.IsNullOrEmpty(Session.Original.EditRestriction)) { <p class="muted">@L(Session.Original.EditRestriction, Session.Original.ChineseEditRestriction)</p> }
 }
 <div class="actions dialog-actions"><button data-dismiss disabled="@Session.Saving" @onclick="Close">@L("Close", "关闭")</button></div>
 

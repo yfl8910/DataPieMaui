@@ -76,7 +76,7 @@ public static class QueryPreview
             command.CommandTimeout = timeout;
             using var registration = DbCommandCancellation.Register(command, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            using var reader = command.ExecuteReader();
+            using var reader = DBUtil.SqlServerValueReader.Wrap(command.ExecuteReader());
             T result = read(command, reader);
             cancellation.ThrowIfCancellationRequested();
             return result;
