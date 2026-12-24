@@ -342,13 +342,12 @@
     public void OpenSql()
     {
         if (IsOperationRunning || selected is not { Kind: "Table" or "View" } item) return;
-        Form.Sql = "SELECT * FROM " + ObjectSqlName(item, Type);
+        try { Context.SqlWorkbench.Queries.Open("SELECT * FROM " + ObjectSqlName(item, Type)); }
+        catch (TooManyQueriesException ex) { _ = Dialogs.AlertAsync("Open query", ex.Message, "打开查询", ex.ChineseMessage); return; }
         if (item.Kind == "Table") Form.QueryTable = TableSelection.Key(SelectedTable(), Type);
         Context.SqlWorkbench.SelectedObject = item.Kind == "Table" ? "table:" + Form.QueryTable : "view:" + item.Schema + "." + item.Name;
         Context.SqlWorkbench.DesignerOpen = false;
-        Context.SqlWorkbench.Error = null; Context.SqlWorkbench.Message = ""; Context.SqlWorkbench.ElapsedMilliseconds = 0;
         Context.SqlWorkbench.Tab = "results";
-        Results.Set(null);
         Workspace.Navigate("Query");
     }
     public Task ToggleStructureAsync() => Context.Operations.RunReadAsync("Read table structure", async watch =>

@@ -31,9 +31,9 @@ public sealed class WorkspaceForm
     public int SelectedConnectionId { get; set; }
     public string ConnectionString { get; set; } = "";
     public string QueryTable { get; set; } = "";
-    public string Sql { get => sql; set { if (sql == value) return; sql = value; SqlChanged?.Invoke(); } }
-    private string sql = "";
-    internal event Action? SqlChanged;
+    /// <summary>The open SQL queries. <see cref="Sql"/> is the text of the one shown.</summary>
+    internal Services.Shared.SqlQueryTabs Queries { get; init; } = new();
+    public string Sql { get => Queries.Active.Sql; set => Queries.Active.Sql = value; }
 
     public string ImportTable { get; set; } = "";
     public string ImportPath { get => ImportOptions.Path; set => ImportOptions.Path = value; }

@@ -90,6 +90,10 @@
         <footer class="statusbar" aria-live="polite">
             <span class="status-dot @(Controller.Context.State.Busy ? "working" : "")"></span>
             <span class="status-text">@L(Controller.Context.State.Status, Controller.Context.State.ChineseStatus ?? Controller.Context.State.Status)</span>
+            @if (Tabs.Active == null && Controller.Context.Section == "Query" && Queries.Closed != null && Queries.ClosedStatusVersion == Controller.Context.State.StatusVersion)
+            {
+                <button data-restore-query @onclick="RestoreQuery">@L("Undo", "撤销关闭")</button>
+            }
             @if (Controller.Context.State.Converting) { <button class="danger" @onclick="Controller.Conversion.CancelConversion">@L("Cancel conversion", "取消转换")</button> }
             @if (Controller.Context.Preview.CanCancel) { <button @onclick="Controller.Context.Preview.Cancel">@L("Cancel query", "取消查询")</button> }
         </footer>
@@ -108,6 +112,12 @@
     private bool hasRenderedTabs;
     private ErrorBoundary? boundary;
     private WorkspaceTabs Tabs => Controller.Tabs;
+    private SqlQueryTabs Queries => Controller.Context.SqlWorkbench.Queries;
+    private void RestoreQuery()
+    {
+        Queries.Restore();
+        Controller.Context.State.SetStatus("Query restored.", "已恢复查询。");
+    }
     // A group heading is shown above the first item of each group.
     private readonly (string Id, string Label, string ChineseLabel, string Group, string ChineseGroup)[] navigation =
     [

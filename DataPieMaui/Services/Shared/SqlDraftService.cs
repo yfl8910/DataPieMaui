@@ -2,32 +2,34 @@ using System.Data.SQLite;
 
 namespace DataPieMaui.Services.Shared;
 
-/// <summary>Keeps the text of the SQL editor for each database, also after the app closes unless saving on this computer is turned off.</summary>
+/// <summary>Keeps the SQL of all open queries for each database, also after the app closes unless saving on this computer is turned off.</summary>
 public sealed class SqlDraftService
 {
     private const int MaxSavedLength = 1_000_000;
     private static readonly TimeSpan Delay = TimeSpan.FromMilliseconds(800);
     private readonly WorkspaceContext context;
-    private readonly Dictionary<string, string> drafts = [];
+    private readonly Dictionary<string, SqlDraft[]> drafts = [];
     private readonly Lock pendingLock = new(), saveLock = new();
     private readonly Timer timer;
-    private (string Key, string Sql)? pending;
+    private (string Key, SqlDraft[] Drafts)? pending;
     private string key = "";
     private bool opening;
+    private SqlQueryTabs Queries => context.SqlWorkbench.Queries;
 
     public SqlDraftService(WorkspaceContext context)
     {
         this.context = context;
         timer = new Timer(_ => Flush());
-        context.Form.SqlChanged += Remember;
+        Queries.SqlChanged += Remember;
+        Queries.Changed += Remember;
     }
 
     // Typing is saved after a short pause.
     private void Remember()
     {
         if (key.Length == 0 || opening) return;
-        drafts[key] = context.Form.Sql;
-        lock (pendingLock) pending = (key, context.Form.Sql);
+        var current = drafts[key] = Queries.ToDrafts();
+        lock (pendingLock) pending = (key, current);
         timer.Change(Delay, Timeout.InfiniteTimeSpan);
     }
 
@@ -37,31 +39,29 @@ public sealed class SqlDraftService
         // The latest text is taken inside the lock, so an older one can never be written after it.
         lock (saveLock)
         {
-            (string Key, string Sql)? draft;
-            lock (pendingLock) { draft = pending; pending = null; }
-            if (draft is not { } value) return;
-            try { new SqlHistoryStore(context.StorePath).SaveDraft(value.Key, value.Sql.Length > MaxSavedLength ? "" : value.Sql); }
+            (string Key, SqlDraft[] Drafts)? latest;
+            lock (pendingLock) { latest = pending; pending = null; }
+            if (latest is not { } value) return;
+            try { new SqlHistoryStore(context.StorePath).SaveDrafts(value.Key, value.Drafts.Where(draft => draft.Sql.Length <= MaxSavedLength && draft.Sql.Trim().Length > 0).ToArray()); }
             // The text stays in the editor. A locked or unwritable file must not interrupt work.
-            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException) { System.Diagnostics.Trace.TraceError("SQL draft was not saved: {0}", ex); }
+            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException) { System.Diagnostics.Trace.TraceError("SQL drafts were not saved: {0}", ex); }
         }
     }
 
-    /// <summary>Shows the draft of the database that was just connected.</summary>
+    /// <summary>Shows the queries of the database that was just connected.</summary>
     public async Task OpenAsync()
     {
         string next = ExportPlanStore.DatabaseKey(context.Database.Connection!);
-        string? sql = await Task.Run(() =>
+        var stored = await Task.Run(() =>
         {
             Flush();
             if (drafts.TryGetValue(next, out var current)) return current;
-            try { return File.Exists(context.StorePath) ? new SqlHistoryStore(context.StorePath).LoadDraft(next) : null; }
-            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException) { System.Diagnostics.Trace.TraceError("SQL draft was not read: {0}", ex); return null; }
+            try { return File.Exists(context.StorePath) ? new SqlHistoryStore(context.StorePath).LoadDrafts(next) : []; }
+            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException) { System.Diagnostics.Trace.TraceError("SQL drafts were not read: {0}", ex); return []; }
         });
         opening = true;
-        try { key = next; context.Form.Sql = drafts[next] = sql ?? ""; }
+        try { key = next; Queries.Load(stored); drafts[next] = Queries.ToDrafts(); }
         finally { opening = false; }
-        context.SqlWorkbench.FileName = "";
-        context.SqlWorkbench.Replaced = null;
     }
 
     internal Task SaveCurrentAsync() { Remember(); return Task.Run(Flush); }

@@ -13,11 +13,12 @@ public sealed class WorkspaceContext
     internal IDesktopServices Desktop { get; }
     internal string StorePath { get; }
     public WorkspaceState State { get; } = new();
-    public WorkspaceForm Form { get; } = new();
     public SqlWorkbenchState SqlWorkbench { get; } = new();
+    public WorkspaceForm Form { get; }
     public ObjectBrowserState ObjectBrowser { get; } = new();
     public WorkspaceDialogs Dialogs { get; } = new();
-    public QueryResultSession Results { get; } = new();
+    /// <summary>Results of the SQL query shown in the editor.</summary>
+    public QueryResultSession Results => SqlWorkbench.Queries.Active.Results;
     public QueryResultSession ObjectResults { get; } = new();
     public WorkspaceOperationRunner Operations { get; }
     public QueryPreviewService Preview { get; }
@@ -42,6 +43,7 @@ public sealed class WorkspaceContext
     {
         Desktop = desktop;
         StorePath = storePath;
+        Form = new() { Queries = SqlWorkbench.Queries };
         Operations = new WorkspaceOperationRunner(State, Dialogs);
         Operations.ReadCompleted += Notify;
         Preview = new QueryPreviewService(this);
@@ -94,7 +96,7 @@ public sealed class WorkspaceContext
 
     internal void ClearResults()
     {
-        Results.Set(null);
+        SqlWorkbench.Queries.ClearResults();
         ObjectResults.Set(null);
     }
 

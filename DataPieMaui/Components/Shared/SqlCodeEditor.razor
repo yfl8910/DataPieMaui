@@ -20,6 +20,8 @@
     [Parameter] public EventCallback OnRun { get; set; }
     /// <summary>Raised for Ctrl+O (false) and Ctrl+S (true).</summary>
     [Parameter] public EventCallback<bool> OnFile { get; set; }
+    /// <summary>Raised for Ctrl+T.</summary>
+    [Parameter] public EventCallback OnNew { get; set; }
     [Parameter] public EventCallback<bool> OnSelection { get; set; }
     [Parameter] public Func<string, int, bool, Task<SqlSuggestions?>>? Suggest { get; set; }
     private ElementReference input;
@@ -46,6 +48,13 @@
     /// <summary>The selected SQL, or null to use everything.</summary>
     public async Task<string?> SelectedTextAsync() => await JS.InvokeAsync<string?>("dataPie.sqlEditor.selection", input);
     [JSInvokable] public Task FileShortcut(bool save) => Busy ? Task.CompletedTask : InvokeAsync(() => OnFile.InvokeAsync(save));
+    [JSInvokable] public Task NewShortcut() => InvokeAsync(OnNew.InvokeAsync);
+    /// <summary>Brings the active query into view and optionally starts typing.</summary>
+    public async Task ShowQueryAsync(bool focus)
+    {
+        try { await JS.InvokeVoidAsync("dataPie.sqlEditor.showQuery", input, focus); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
+    }
     [JSInvokable] public Task SelectionChanged(bool selected) => InvokeAsync(() => OnSelection.InvokeAsync(selected));
     [JSInvokable] public async Task<Suggestions?> SuggestAsync(string sql, int caret, bool force)
     {

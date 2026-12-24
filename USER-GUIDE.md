@@ -64,7 +64,9 @@ The editor suggests tables, views, columns, and keywords while you type: use the
 
 **History** keeps the last 20 SQL texts you ran in each database, including failed ones. Click one to place it in the editor; **Restore previous SQL** undoes that. History is saved on this computer as plain text, including any passwords or personal data in the SQL. Clearing **Save on this computer** deletes the saved history and SQL drafts of all databases; later content lasts until you close the app.
 
-The SQL in the editor is saved automatically for each database and restored, without running it, when you connect again after switching databases or restarting the app. Use **More** to open or save a `.sql` file, or press Ctrl+O and Ctrl+S in the editor. UTF-8, UTF-16, and GBK files up to 5 MB can be opened; files are saved as UTF-8 and always contain the whole text. `GO` separators are not supported, so select one part of a SQL Server script to run it.
+Click **New query** or press Ctrl+T to keep up to 10 queries open. Each has its own SQL, results, and messages; the history is shared. One query runs at a time, and you can look at the others meanwhile. After closing a query, click **Undo** in the status bar to bring it back. Opening a `.sql` file or a query from **Database objects** uses a new query when the current one has content.
+
+The SQL of all queries is saved automatically for each database and restored, without results and without running it, when you connect again after switching databases or restarting the app. Use **More** to open or save a `.sql` file, or press Ctrl+O and Ctrl+S in the editor. UTF-8, UTF-16, and GBK files up to 5 MB can be opened; files are saved as UTF-8 and always contain the whole text. `GO` separators are not supported, so select one part of a SQL Server script to run it.
 
 
 **Query&Edit** opens an independent editor for the selected database table; it uses the table itself, rather than the SQL editor's result.

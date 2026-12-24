@@ -7,21 +7,19 @@ public sealed class SqlWorkbenchState
     public string ObjectKind { get; set; } = "Table";
     public string Search { get; set; } = "";
     public string SelectedObject { get; set; } = "";
-    public string Tab { get; set; } = "results";
-    public string Message { get; set; } = "";
-    public string? Error { get; set; }
-    public long ElapsedMilliseconds { get; set; }
+    /// <summary>The open queries. The members below belong to the one shown.</summary>
+    public SqlQueryTabs Queries { get; } = new();
+    public string Tab { get => Queries.Active.Tab; set => Queries.Active.Tab = value; }
+    public string Message { get => Queries.Active.Message; set => Queries.Active.Message = value; }
+    public string? Error { get => Queries.Active.Error; set => Queries.Active.Error = value; }
+    public long ElapsedMilliseconds { get => Queries.Active.ElapsedMilliseconds; set => Queries.Active.ElapsedMilliseconds = value; }
     public bool DesignerOpen { get; set; }
     public SqlQueryDesign Design { get; set; } = new();
     internal DBUtil.DbSchema? DesignSchema { get; set; }
     public List<SqlHistoryEntry> History { get; } = [];
     /// <summary>History entries kept for each database.</summary>
     public const int HistoryLimit = 20;
-    /// <summary>Name of the SQL file opened or saved last, offered when saving.</summary>
-    public string FileName { get; set; } = "";
     public string HistorySearch { get; set; } = "";
-    /// <summary>The SQL that a history entry replaced in the editor.</summary>
-    public (string Placed, string Previous)? Replaced { get; set; }
     public void Remember(string connection, string sql, long elapsed, long rows, string outcome = SqlHistoryEntry.Read)
     {
         if (sql.Length > 100_000) return;

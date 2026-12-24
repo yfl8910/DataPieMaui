@@ -10,6 +10,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     private const int PreviewLimit = 100;
     private CancellationTokenSource? activeCapture;
     public bool IsRunning => activeCapture != null;
+    /// <summary>The results being read.</summary>
+    public QueryResultSession? Running { get; private set; }
     public bool CanCancel => activeCapture is { IsCancellationRequested: false };
     public void Cancel()
     {
@@ -75,6 +77,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         watch.Start();
         using var cancellation = new CancellationTokenSource();
         activeCapture = cancellation;
+        Running = results;
         try
         {
             Context.Notify();
@@ -97,6 +100,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         finally
         {
             activeCapture = null;
+            Running = null;
             Context.Notify();
         }
     }
@@ -174,6 +178,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     }
     private void UpdateSummary(QueryResultSession results, string summary)
     {
-        if (ReferenceEquals(results, Context.Results)) Context.QuerySummary = summary;
+        if (!ReferenceEquals(results, Context.ObjectResults)) Context.QuerySummary = summary;
     }
 }

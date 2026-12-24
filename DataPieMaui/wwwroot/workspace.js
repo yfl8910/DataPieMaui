@@ -127,7 +127,7 @@ dataPie.sqlEditor = (() => {
     list.className = "sql-suggestions";
     list.setAttribute("role", "listbox");
     list.hidden = true;
-    let owner = null, items = [], from = 0, active = 0, caret = 0, request = 0, inserting = false;
+    let current = null, owner = null, items = [], from = 0, active = 0, caret = 0, request = 0, inserting = false;
 
     const selection = input => {
         const text = input.value.slice(input.selectionStart, input.selectionEnd);
@@ -247,8 +247,16 @@ dataPie.sqlEditor = (() => {
         if (!list.hidden && (input.selectionStart !== input.selectionEnd || input.selectionStart < from)) hide();
     });
     addEventListener("resize", hide);
+    // Works anywhere on the query page, except behind a dialog.
+    document.addEventListener("keydown", event => {
+        if (!event.ctrlKey || event.shiftKey || event.altKey || event.code !== "KeyT" || !current?.isConnected || !current.offsetParent || current.closest("[inert]")) return;
+        event.preventDefault();
+        hide();
+        editors.get(current).component.invokeMethodAsync("NewShortcut").catch(() => { });
+    });
     return {
         attach(input, component) {
+            current = input;
             if (!input || editors.has(input)) return;
             editors.set(input, { component, selected: false });
             input.setAttribute("aria-autocomplete", "list");
@@ -266,6 +274,11 @@ dataPie.sqlEditor = (() => {
             input.addEventListener("blur", hide);
             input.addEventListener("mousedown", hide);
             input.closest(".sql-code-box").addEventListener("scroll", hide);
+        },
+        // Shows the active query in a long tab strip and lets typing start at once in a new one.
+        showQuery(input, focus) {
+            if (focus) input?.focus();
+            input?.closest(".sql-workbench-main")?.querySelector('.sql-query-tab.active')?.scrollIntoView({ block: "nearest", inline: "nearest" });
         },
         refresh(input) { hide(); if (input) reportSelection(input); },
         selection: input => input ? selection(input) : null
