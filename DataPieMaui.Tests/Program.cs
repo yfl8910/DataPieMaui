@@ -719,6 +719,7 @@ try
     await TableStructureChecks.Run(root, Test);
     await SqlProtectionChecks.Run(root, Test, new TableStructureChecks.NoDesktop());
     await ExportChecks.Run(root, Test);
+    await SqlEditorChecks.Run(root, Test);
     await SQLiteImportChecks.Run(root, Test);
     await SqlFormattingChecks.Run(Test);
     await QueryResultsChecks.Run(Test);

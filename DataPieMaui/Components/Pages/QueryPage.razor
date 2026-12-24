@@ -29,7 +29,7 @@
         @if (!Workbench.DesignerOpen)
         {
         <div class="sql-workbench-toolbar" role="toolbar" aria-label="@L("SQL tools", "SQL 工具")">
-            <button class="primary" disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="PreviewAsync" title="Ctrl+Enter">▷ @L("Run query", "运行查询")</button>
+            <button class="primary" disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="RunEditorAsync" title="Ctrl+Enter">▷ @(hasSelection ? L("Run selection", "运行选中") : L("Run query", "运行查询"))</button>
             @if (Context.Preview.CanCancel) { <button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
             <button disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
             <button disabled="@string.IsNullOrWhiteSpace(Form.Sql)" @onclick="CopySqlAsync">@L("Copy SQL", "复制 SQL")</button>
@@ -40,7 +40,7 @@
                     <button disabled="@(QueryBusy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("DELETE")'>@L("Generate DELETE", "生成 DELETE")</button>
                 </div>
                 <div class="sql-menu-group">
-                    <button disabled="@QueryBusy" @onclick="ExecuteSqlAsync">@L("Execute SQL…", "执行 SQL…")</button>
+                    <button disabled="@QueryBusy" @onclick="ExecuteEditorAsync">@(hasSelection ? L("Execute selection…", "执行选中 SQL…") : L("Execute SQL…", "执行 SQL…"))</button>
                     <button disabled="@(QueryBusy || (string.IsNullOrWhiteSpace(Form.Sql) && Results.Current == null))" @onclick="ClearSql">@L("Clear editor", "清空编辑器")</button>
                 </div>
             </div></details>
@@ -56,7 +56,8 @@
         }
         else
         {
-        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveEditorSql" Busy="QueryBusy" OnRun="PreviewAsync" />
+        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveEditorSql" Busy="QueryBusy" OnRun="RunEditorAsync"
+                       OnSelection="selected => hasSelection = selected" Suggest="Context.SqlCompletion.SuggestAsync" @ref="editor" />
         }
         @if (!Workbench.DesignerOpen && !ExpandEditor)
         {
@@ -86,11 +87,29 @@
         }
         @if (Workbench.Tab == "history")
         {
-            <div class="sql-history"><button disabled="@QueryBusy" @onclick="() => Workbench.History.Clear()">@L("Clear history", "清空历史")</button>
-                @foreach (var item in Workbench.History.Where(h => h.Connection == State.Connection))
+            var history = Context.SqlHistory.Items;
+            var shown = history.Where(h => h.Sql.Contains(Workbench.HistorySearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            <div class="sql-history">
+                <div class="sql-history-tools">
+                    <input type="search" aria-label="@L("Search history", "搜索历史")" placeholder="@L("Search history", "搜索历史")" @bind="Workbench.HistorySearch" @bind:event="oninput" />
+                    <label class="option-check" title="@L("Saved as plain text, including any passwords or personal data in the SQL.", "以明文保存，包括 SQL 中的密码或个人信息。")"><input type="checkbox" data-save-history @key="historyChoice" checked="@Context.SqlHistory.IsSaved" disabled="@QueryBusy" @onchange="SaveHistoryAsync" /> @L("Save on this computer", "保存到本机")</label>
+                    <button data-clear-history disabled="@(QueryBusy || history.Count == 0)" @onclick="Context.SqlHistory.ClearAsync">@L("Clear history", "清空历史")</button>
+                </div>
+                @if (Context.SqlHistory.Error is { } historyError) { <p class="callout danger">@L("The history could not be read or saved: ", "无法读取或保存历史：")@historyError</p> }
+                @if (Workbench.Replaced is { } replaced && Form.Sql == replaced.Placed)
                 {
-                    <button disabled="@QueryBusy" @onclick='() => { Form.Sql = item.Sql; Workbench.Tab = "results"; }'><code>@item.Sql</code><small>@item.Rows.ToString("N0") @L("rows", "行") · @item.Milliseconds ms · @item.At.ToLocalTime().ToString("g")</small></button>
+                    <div class="sql-history-restore" role="status"><span>@L("Placed in the editor.", "已放入编辑器。")</span><button data-restore-sql disabled="@QueryBusy" @onclick="RestoreSql">@L("Restore previous SQL", "恢复原来的 SQL")</button></div>
                 }
+                @foreach (var item in shown)
+                {
+                    <button @key="item" class="sql-history-item" disabled="@QueryBusy" title="@(item.Sql.Length > 1000 ? item.Sql[..1000] + "…" : item.Sql)" @onclick="() => UseHistory(item)"><code>@(item.Sql.Length > 300 ? item.Sql[..300] : item.Sql)</code><small class="@(item.Outcome == SqlHistoryEntry.Failed ? "failed" : "")">@(item.Outcome switch
+                    {
+                        SqlHistoryEntry.Failed => L("Failed", "失败"),
+                        SqlHistoryEntry.Changed => L($"{item.Rows:N0} affected", $"影响 {item.Rows:N0} 行"),
+                        _ => L($"{item.Rows:N0} rows", $"{item.Rows:N0} 行")
+                    }) · @item.Milliseconds.ToString("N0") ms · @item.At.ToLocalTime().ToString("g")</small></button>
+                }
+                @if (shown.Length == 0) { <p class="empty">@(history.Count == 0 ? L("SQL you run appears here.", "运行过的 SQL 会显示在这里。") : L("No matching history.", "没有匹配的历史。"))</p> }
             </div>
         }
     </section>
@@ -150,6 +169,30 @@
     }
     private QueryObject? SelectedObject => QueryObjects.FirstOrDefault(o => o.Key == Workbench.SelectedObject);
     private bool renderedBusy;
+    private SqlCodeEditor? editor;
+    private bool hasSelection;
+    private int historyChoice;
+    private async Task RunEditorAsync() => await PreviewTextAsync(await SelectedTextAsync());
+    private async Task ExecuteEditorAsync() => await ExecuteTextAsync(await SelectedTextAsync());
+    private Task<string?> SelectedTextAsync() => editor?.SelectedTextAsync() ?? Task.FromResult<string?>(null);
+    private void UseHistory(SqlHistoryEntry item)
+    {
+        if (QueryBusy) return;
+        Workbench.Replaced = string.IsNullOrWhiteSpace(Form.Sql) || Form.Sql == item.Sql ? null : (item.Sql, Form.Sql);
+        Form.Sql = item.Sql;
+    }
+    private void RestoreSql()
+    {
+        if (QueryBusy || Workbench.Replaced is not { } replaced) return;
+        Form.Sql = replaced.Previous; Workbench.Replaced = null;
+    }
+    private async Task SaveHistoryAsync(ChangeEventArgs e)
+    {
+        await Context.SqlHistory.SetSavedAsync(e.Value is true);
+        // A new element shows the current setting again after a declined change.
+        historyChoice++;
+    }
+    private async Task LoadHistoryAsync() { await Context.SqlHistory.LoadAsync(); await InvokeAsync(StateHasChanged); }
     protected override void OnInitialized()
     {
         renderedBusy = QueryBusy;
@@ -167,6 +210,7 @@
     {
         if (ReferenceEquals(shownSchema, Database.Schema)) return;
         shownSchema = Database.Schema;
+        if (shownSchema != null) _ = LoadHistoryAsync();
         if (SelectedObject == null) Workbench.SelectedObject = "";
         if (!ReferenceEquals(Workbench.DesignSchema, shownSchema))
         {
@@ -283,10 +327,14 @@
         {
             await Context.Preview.LoadAsync(Results, sql, "SQL designer", watch, openResults: false, quick: true);
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
-            Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
+            await Context.SqlHistory.AddAsync(sql, Workbench.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException) { State.SetStatus("Query canceled.", "查询已取消。"); }
-        catch (Exception ex) { Workbench.Error = ErrorText(ex); State.SetStatus("Query failed.", "查询失败。"); }
+        catch (Exception ex)
+        {
+            Workbench.Error = ErrorText(ex); State.SetStatus("Query failed.", "查询失败。");
+            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
+        }
     });
     private DBUtil.TableStruct SelectedQueryTable() => TableSelection.Resolve(Database.Schema!.Tables, Required(Form.QueryTable, L("Select a table.", "请选择表。")), Type);
     public Task EditQueryTableAsync() => Context.Operations.RunReadAsync("Open table editor", watch => OpenTableEditorAsync(SelectedQueryTable(), watch));
@@ -308,19 +356,22 @@
         await Generate(kind);
     });
 
-    public Task PreviewAsync() => Context.Operations.RunReadAsync("Query", async watch =>
+    public Task PreviewAsync() => PreviewTextAsync(null);
+    /// <summary>Runs the selected SQL, or the whole editor when nothing is selected.</summary>
+    public Task PreviewTextAsync(string? selection) => Context.Operations.RunReadAsync("Query", async watch =>
     {
         if (Context.Preview.IsRunning) return;
-        if (string.IsNullOrWhiteSpace(Form.Sql)) await Generate("SELECT");
-        var sql = Form.Sql;
-        // Running a query executes whatever the editor contains.
+        if (selection == null && string.IsNullOrWhiteSpace(Form.Sql)) await Generate("SELECT");
+        var text = Form.Sql;
+        var sql = selection ?? text;
+        // Running a query executes whatever was selected or the editor contains.
         var warnings = Database.IsReadOnly ? [] : SqlRisk.Analyze(sql, Type);
         string? saved = null;
         if (warnings.Count > 0)
         {
             if (Dialogs.Current != null) return;
             var backup = Context.Structure.OfferBackup();
-            if (!await ConfirmRiskAsync(warnings, backup) || Form.Sql != sql) return;
+            if (!await ConfirmRiskAsync(warnings, backup) || Form.Sql != text) return;
             saved = await Context.Structure.BackupAsync(backup);
         }
         Workbench.Error = null; Workbench.Message = ""; Workbench.Tab = "results";
@@ -330,7 +381,7 @@
             Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
             Workbench.Message = Context.QuerySummary;
             if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
-            Workbench.Remember(State.Connection, sql, watch.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
+            await Context.SqlHistory.AddAsync(sql, Workbench.ElapsedMilliseconds, Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException)
         {
@@ -341,6 +392,7 @@
         {
             Workbench.Error = ErrorText(ex); Workbench.Tab = "messages";
             State.SetStatus("Query failed.", "查询失败，请查看消息。");
+            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
         }
     });
     private string ErrorText(Exception ex)
@@ -350,10 +402,10 @@
         return L(ex.Message, (ex as ILocalizedError)?.ChineseMessage ?? ex.Message);
     }
 
-    private Task<bool> ConfirmRiskAsync(IReadOnlyList<SqlWarning> warnings, BackupOption? backup) => Dialogs.ConfirmAsync("Risky SQL",
+    private Task<bool> ConfirmRiskAsync(IReadOnlyList<SqlWarning> warnings, BackupOption? backup, string? sql = null) => Dialogs.ConfirmAsync("Risky SQL",
         $"In {State.Connection}:\n" + string.Join("\n", warnings.Select(w => "• " + w.English)) + "\n\nThis cannot be undone here.", "Run anyway",
         "危险操作", $"将在 {State.Connection} 中执行：\n" + string.Join("\n", warnings.Select(w => "• " + w.Chinese)) + "\n\n执行后无法在程序中撤销。", "仍要执行",
-        backup: backup, danger: true);
+        sql: sql, backup: backup, danger: true);
 
     public Task LoadFullResultAsync() => Results.Current is { LoadFullResult: { } load } snapshot
         ? load(snapshot) : Task.CompletedTask;
@@ -364,14 +416,15 @@
         if (Results.Current != null) await Desktop.ShowTablePreviewAsync(Results);
     });
 
-    public Task ExecuteSqlAsync() => RunAsync("Run SQL", async watch =>
+    public Task ExecuteSqlAsync() => ExecuteTextAsync(null);
+    public Task ExecuteTextAsync(string? selection) => RunAsync("Run SQL", async watch =>
     {
-        var sql = Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
+        var sql = selection ?? Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
         Database.EnsureWritable();
         var warnings = SqlRisk.Analyze(sql, Type);
         var backup = Context.Structure.OfferBackup();
-        if (warnings.Count > 0 ? !await ConfirmRiskAsync(warnings, backup) : !await Dialogs.ConfirmAsync("Run SQL", "Run the SQL in the editor against the current database?", "Run",
-            "执行 SQL", "在当前数据库执行编辑器中的 SQL 吗？", "执行", backup: backup)) return;
+        if (warnings.Count > 0 ? !await ConfirmRiskAsync(warnings, backup, sql) : !await Dialogs.ConfirmAsync("Run SQL", selection == null ? "Run the SQL in the editor against the current database?" : "Run the selected SQL against the current database?", "Run",
+            "执行 SQL", selection == null ? "在当前数据库执行编辑器中的 SQL 吗？" : "在当前数据库执行选中的 SQL 吗？", "执行", sql: sql, backup: backup)) return;
         watch.Start();
         string? saved = await Context.Structure.BackupAsync(backup);
         watch.Restart();
@@ -385,12 +438,14 @@
         {
             Workbench.Error = ErrorText(ex); Workbench.Tab = "messages";
             State.SetStatus("SQL execution failed.", "SQL 执行失败，请查看消息。");
+            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
             return;
         }
         watch.Stop();
         Workbench.Error = null; Workbench.Tab = "messages";
         Workbench.ElapsedMilliseconds = watch.ElapsedMilliseconds;
         Workbench.Message = L($"Affected rows: {count:N0}", $"受影响行数：{count:N0}");
+        await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, Math.Max(count, 0), SqlHistoryEntry.Changed);
         State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {count:N0} rows affected{(saved == null ? "" : ". Backup: " + saved)}",
             $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{(saved == null ? "" : "备份：" + saved)}");
     });

@@ -55,10 +55,14 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
 ## 3. Query, search, and export
 
 1. Open **SQL query**, double-click a table or view to generate SELECT, use **More** to generate UPDATE or DELETE, or enter your own SQL in the editor.
-2. Click **Run query** to see the result below the editor. The result is read-only, but the SQL itself can modify the database. To run a non-query statement, use **More → Execute SQL…** and confirm. UPDATE/DELETE without WHERE, TRUNCATE, and DROP always list their effect and ask first; a change with a WHERE condition runs directly from **Run query**.
+2. Click **Run query** to see the result below the editor. The result is read-only, but the SQL itself can modify the database. To run a non-query statement, use **More → Execute SQL…** and confirm. UPDATE/DELETE without WHERE, TRUNCATE, and DROP always list their effect and ask first; a change with a WHERE condition runs directly from **Run query**. When part of the SQL is selected, the button becomes **Run selection**, and running or executing uses only that part.
 3. The preview shows the first 100 rows. To search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows.
 4. For simple search, select a field and enter a value; added conditions use AND. **Advanced filters** supports equals, not-equals, contains, ranges, multiple values, NULL, and other operations, combined with AND. **Clear search** removes filters.
 5. After the full result is loaded, use **Excel** or **CSV** in the result bar to export it.
+
+The editor suggests tables, views, columns, and keywords while you type: use the arrow keys to choose, Tab or Enter to accept, Esc to close, and Ctrl+Space to open the list. After `o.` it lists the columns of the table with the alias `o`.
+
+**History** keeps the last 20 SQL texts you ran in each database, including failed ones. Click one to place it in the editor; **Restore previous SQL** undoes that. History is saved on this computer as plain text, including any passwords or personal data in the SQL. Clearing **Save on this computer** deletes the saved history of all databases; later history lasts until you close the app.
 
 **Query&Edit** opens an independent editor for the selected database table; it uses the table itself, rather than the SQL editor's result.
 

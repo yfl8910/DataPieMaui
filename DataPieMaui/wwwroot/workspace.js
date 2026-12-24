@@ -118,3 +118,149 @@ document.addEventListener("keydown", event => {
         setHeight(event.target, editorHeight(event.target) + (event.key === "ArrowDown" ? 24 : -24));
     });
 })();
+
+// Suggestions and selection for the SQL editor. The text area keeps its own editing and undo.
+dataPie.sqlEditor = (() => {
+    const editors = new WeakMap();
+    const list = document.createElement("div");
+    list.id = "sql-suggestions";
+    list.className = "sql-suggestions";
+    list.setAttribute("role", "listbox");
+    list.hidden = true;
+    let owner = null, items = [], from = 0, active = 0, caret = 0, request = 0, inserting = false;
+
+    const selection = input => {
+        const text = input.value.slice(input.selectionStart, input.selectionEnd);
+        return text.trim() ? text : null;
+    };
+    function hide() {
+        request++;
+        if (list.hidden) return;
+        list.hidden = true;
+        owner?.removeAttribute("aria-activedescendant");
+        owner?.setAttribute("aria-expanded", "false");
+        owner = null;
+    }
+    function reportSelection(input) {
+        const editor = editors.get(input), selected = selection(input) !== null;
+        if (!editor || editor.selected === selected) return;
+        editor.selected = selected;
+        editor.component.invokeMethodAsync("SelectionChanged", selected).catch(() => { });
+    }
+    function activate(index) {
+        active = (index + items.length) % items.length;
+        [...list.children].forEach((option, i) => option.setAttribute("aria-selected", i === active));
+        list.children[active].scrollIntoView({ block: "nearest" });
+        owner.setAttribute("aria-activedescendant", list.children[active].id);
+    }
+    // The coloured text under the text area has the same layout, so it gives the exact place of a character.
+    function place(input) {
+        const box = input.closest(".sql-code-box").getBoundingClientRect();
+        const line = input.value.lastIndexOf("\n", from - 1) + 1;
+        const walker = document.createTreeWalker(input.previousElementSibling, NodeFilter.SHOW_TEXT);
+        const row = input.value.slice(0, line).split("\n").length - 1;
+        const area = input.getBoundingClientRect();
+        let x = area.left + 10, y = area.top + 10 + (row + 1) * 22, left = from;
+        for (let node; from > line && (node = walker.nextNode());) {
+            if (left > node.length) { left -= node.length; continue; }
+            const range = document.createRange();
+            range.setStart(node, left - 1);
+            range.setEnd(node, left);
+            x = range.getBoundingClientRect().right;
+            break;
+        }
+        if (y < box.top || y - 22 > box.bottom) return false;
+        list.style.left = `${Math.max(8, Math.min(x - 9, innerWidth - list.offsetWidth - 8))}px`;
+        const above = y + list.offsetHeight + 8 > innerHeight && y - 22 - list.offsetHeight > 8;
+        list.style.top = `${above ? y - 24 - list.offsetHeight : y + 2}px`;
+        return true;
+    }
+    async function suggest(input, force) {
+        const editor = editors.get(input), id = ++request, text = input.value, position = input.selectionStart;
+        if (position !== input.selectionEnd || text.length > 100000) return hide();
+        let found = null;
+        try { found = await editor.component.invokeMethodAsync("SuggestAsync", text, position, force); } catch { }
+        if (id !== request) return;
+        if (!found || document.activeElement !== input || input.value !== text || input.selectionStart !== position) return hide();
+        items = found.items;
+        from = found.from;
+        caret = position;
+        owner = input;
+        list.replaceChildren(...items.map((item, i) => {
+            const option = document.createElement("div"), name = document.createElement("span"), detail = document.createElement("small");
+            option.id = `sql-suggestion-${i}`;
+            option.setAttribute("role", "option");
+            name.textContent = item.label;
+            detail.textContent = item.detail;
+            option.append(name, detail);
+            option.addEventListener("mousedown", event => { event.preventDefault(); accept(i); });
+            return option;
+        }));
+        if (!list.isConnected) document.body.append(list);
+        list.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+        list.scrollTop = 0;
+        activate(0);
+        if (!place(input)) hide();
+    }
+    function accept(index) {
+        const input = owner, item = items[index];
+        hide();
+        input.focus();
+        input.setSelectionRange(from, caret);
+        inserting = true;
+        // Keeps the change in the undo history.
+        try { document.execCommand("insertText", false, item.text); } finally { inserting = false; }
+    }
+    function keydown(event) {
+        const input = event.currentTarget;
+        if (event.isComposing) return;
+        if (event.ctrlKey && event.code === "Space") {
+            event.preventDefault();
+            suggest(input, true);
+            return;
+        }
+        if (list.hidden) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            activate(active + (event.key === "ArrowDown" ? 1 : -1));
+        } else if ((event.key === "Enter" || event.key === "Tab") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+            event.preventDefault();
+            accept(active);
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            hide();
+        } else if (["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Tab"].includes(event.key)) hide();
+    }
+    document.addEventListener("selectionchange", () => {
+        const input = document.activeElement;
+        if (!editors.has(input)) return;
+        reportSelection(input);
+        if (!list.hidden && (input.selectionStart !== input.selectionEnd || input.selectionStart < from)) hide();
+    });
+    addEventListener("resize", hide);
+    return {
+        attach(input, component) {
+            if (!input || editors.has(input)) return;
+            editors.set(input, { component, selected: false });
+            input.setAttribute("aria-autocomplete", "list");
+            input.setAttribute("aria-controls", list.id);
+            input.addEventListener("keydown", keydown);
+            input.addEventListener("input", event => {
+                reportSelection(input);
+                if (inserting) return;
+                if (event.isComposing) return hide();
+                // Deleting narrows an open list but does not open one.
+                if (event.inputType === "insertText" || !list.hidden && event.inputType === "deleteContentBackward") suggest(input, false);
+                else hide();
+            });
+            input.addEventListener("compositionend", () => suggest(input, false));
+            input.addEventListener("blur", hide);
+            input.addEventListener("mousedown", hide);
+            input.closest(".sql-code-box").addEventListener("scroll", hide);
+        },
+        refresh(input) { hide(); if (input) reportSelection(input); },
+        selection: input => input ? selection(input) : null
+    };
+})();

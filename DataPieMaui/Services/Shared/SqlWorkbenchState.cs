@@ -15,12 +15,21 @@ public sealed class SqlWorkbenchState
     public SqlQueryDesign Design { get; set; } = new();
     internal DBUtil.DbSchema? DesignSchema { get; set; }
     public List<SqlHistoryEntry> History { get; } = [];
-    public void Remember(string connection, string sql, long elapsed, long rows)
+    /// <summary>History entries kept for each database.</summary>
+    public const int HistoryLimit = 20;
+    public string HistorySearch { get; set; } = "";
+    /// <summary>The SQL that a history entry replaced in the editor.</summary>
+    public (string Placed, string Previous)? Replaced { get; set; }
+    public void Remember(string connection, string sql, long elapsed, long rows, string outcome = SqlHistoryEntry.Read)
     {
         if (sql.Length > 100_000) return;
         History.RemoveAll(item => item.Connection == connection && item.Sql == sql);
-        History.Insert(0, new(connection, sql, elapsed, rows, DateTimeOffset.Now));
-        if (History.Count > 20) History.RemoveRange(20, History.Count - 20);
+        History.Insert(0, new(connection, sql, elapsed, rows, DateTimeOffset.Now, outcome));
+        foreach (var item in History.Where(item => item.Connection == connection).Skip(HistoryLimit).ToArray()) History.Remove(item);
     }
 }
-public sealed record SqlHistoryEntry(string Connection, string Sql, long Milliseconds, long Rows, DateTimeOffset At);
+/// <summary>Connection identifies the database without credentials.</summary>
+public sealed record SqlHistoryEntry(string Connection, string Sql, long Milliseconds, long Rows, DateTimeOffset At, string Outcome = SqlHistoryEntry.Read)
+{
+    public const string Read = "Read", Changed = "Changed", Failed = "Failed";
+}

@@ -1,4 +1,7 @@
 @inherits LocalizedComponent
+@using DataPieCore
+@inject IJSRuntime JS
+@implements IDisposable
 @{
     int lines = Value.Count(c => c == '\n') + 1;
 }
@@ -6,7 +9,7 @@
     <div class="sql-line-numbers" aria-hidden="true">@for (int i = 1; i <= lines; i++) { <span>@i</span> }</div>
     <div class="sql-code-layer">
         <pre aria-hidden="true">@(Value.Length <= 100000 ? SqlHighlighter.Render(Value) : new MarkupString(System.Net.WebUtility.HtmlEncode(Value)))</pre>
-        <textarea class="sql-code-input" aria-label="@L("SQL editor", "SQL 编辑器")" wrap="off" spellcheck="false" disabled="@Busy"
+        <textarea @ref="input" class="sql-code-input" aria-label="@L("SQL editor", "SQL 编辑器")" wrap="off" spellcheck="false" autocomplete="off" disabled="@Busy"
                   value="@Value" @oninput="Changed" @onkeydown="Key" placeholder="@L("Write SQL, or double-click a table.", "输入 SQL，或双击左侧表名。")"></textarea>
     </div>
 </div>
@@ -15,6 +18,39 @@
     [Parameter] public Action<string>? SaveValue { get; set; }
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnRun { get; set; }
-    private void Changed(ChangeEventArgs args) { Value = args.Value?.ToString() ?? ""; SaveValue?.Invoke(Value); }
+    [Parameter] public EventCallback<bool> OnSelection { get; set; }
+    [Parameter] public Func<string, int, bool, Task<SqlSuggestions?>>? Suggest { get; set; }
+    private ElementReference input;
+    private DotNetObjectReference<SqlCodeEditor>? self;
+    private string rendered = "";
+    public sealed record Item(string Text, string Label, string Detail);
+    public sealed record Suggestions(int From, Item[] Items);
+
+    private void Changed(ChangeEventArgs args) { Value = rendered = args.Value?.ToString() ?? ""; SaveValue?.Invoke(Value); }
     private Task Key(KeyboardEventArgs args) => !Busy && args.Key == "Enter" && (args.CtrlKey || args.MetaKey) ? OnRun.InvokeAsync() : Task.CompletedTask;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        bool replaced = rendered != Value; rendered = Value;
+        if (!firstRender && !replaced) return;
+        try
+        {
+            if (firstRender) await JS.InvokeVoidAsync("dataPie.sqlEditor.attach", input, self = DotNetObjectReference.Create(this));
+            // New text drops the old selection.
+            else await JS.InvokeVoidAsync("dataPie.sqlEditor.refresh", input);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
+    }
+    /// <summary>The selected SQL, or null to use everything.</summary>
+    public async Task<string?> SelectedTextAsync() => await JS.InvokeAsync<string?>("dataPie.sqlEditor.selection", input);
+    [JSInvokable] public Task SelectionChanged(bool selected) => InvokeAsync(() => OnSelection.InvokeAsync(selected));
+    [JSInvokable] public async Task<Suggestions?> SuggestAsync(string sql, int caret, bool force)
+    {
+        if (Busy || Suggest == null || await Suggest(sql, caret, force) is not { } found) return null;
+        return new(found.From, found.Items.Select(item => new Item(item.Text, item.Label, item.Kind switch
+        {
+            "Column" => item.Source, "Table" => L("Table", "表"), "View" => L("View", "视图"), _ => L("Keyword", "关键字")
+        })).ToArray());
+    }
+    public void Dispose() => self?.Dispose();
 }

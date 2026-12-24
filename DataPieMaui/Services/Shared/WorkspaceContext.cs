@@ -26,6 +26,8 @@ public sealed class WorkspaceContext
     public TableStructureService Structure { get; }
     public ProcedureActionService ProcedureActions { get; }
     public ExportService Exporting { get; }
+    public SqlHistoryService SqlHistory { get; }
+    public SqlCompletionService SqlCompletion { get; }
     public string Section { get; internal set; } = "Connections";
     public string QuerySummary { get; internal set; } = "Run a preview to open the query results.";
     public IReadOnlyList<Dbinfo> Connections { get; internal set; } = [];
@@ -47,6 +49,8 @@ public sealed class WorkspaceContext
         Structure = new TableStructureService(this);
         ProcedureActions = new ProcedureActionService(this);
         Exporting = new ExportService(this);
+        SqlHistory = new SqlHistoryService(this);
+        SqlCompletion = new SqlCompletionService(this);
         State.Changed += Notify;
         Dialogs.Changed += Notify;
     }
