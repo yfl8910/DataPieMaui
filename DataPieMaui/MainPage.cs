@@ -60,6 +60,7 @@ public sealed class MainPage : ContentPage
 
     public void Close()
     {
+        Workspace.Context.SqlDrafts.Flush();
         Workspace.Context.Dialogs.Complete(false);
         Workspace.Tabs.Release();
         Workspace.Context.ClearResults();

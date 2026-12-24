@@ -31,7 +31,9 @@ public sealed class WorkspaceForm
     public int SelectedConnectionId { get; set; }
     public string ConnectionString { get; set; } = "";
     public string QueryTable { get; set; } = "";
-    public string Sql { get; set; } = "";
+    public string Sql { get => sql; set { if (sql == value) return; sql = value; SqlChanged?.Invoke(); } }
+    private string sql = "";
+    internal event Action? SqlChanged;
 
     public string ImportTable { get; set; } = "";
     public string ImportPath { get => ImportOptions.Path; set => ImportOptions.Path = value; }

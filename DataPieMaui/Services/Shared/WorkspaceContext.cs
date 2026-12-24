@@ -28,6 +28,7 @@ public sealed class WorkspaceContext
     public ExportService Exporting { get; }
     public SqlHistoryService SqlHistory { get; }
     public SqlCompletionService SqlCompletion { get; }
+    public SqlDraftService SqlDrafts { get; }
     public string Section { get; internal set; } = "Connections";
     public string QuerySummary { get; internal set; } = "Run a preview to open the query results.";
     public IReadOnlyList<Dbinfo> Connections { get; internal set; } = [];
@@ -51,6 +52,7 @@ public sealed class WorkspaceContext
         Exporting = new ExportService(this);
         SqlHistory = new SqlHistoryService(this);
         SqlCompletion = new SqlCompletionService(this);
+        SqlDrafts = new SqlDraftService(this);
         State.Changed += Notify;
         Dialogs.Changed += Notify;
     }

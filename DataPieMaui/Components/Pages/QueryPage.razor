@@ -39,6 +39,10 @@
                     <button disabled="@(QueryBusy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("UPDATE")'>@L("Generate UPDATE", "生成 UPDATE")</button>
                     <button disabled="@(QueryBusy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("DELETE")'>@L("Generate DELETE", "生成 DELETE")</button>
                 </div>
+                <div class="sql-menu-group" role="group" aria-label="@L("SQL files", "SQL 文件")">
+                    <button data-open-sql disabled="@QueryBusy" title="Ctrl+O" @onclick="OpenFileAsync">@L("Open .sql file…", "打开 .sql 文件…")</button>
+                    <button data-save-sql disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" title="Ctrl+S" @onclick="SaveFileAsync">@L("Save as .sql file…", "保存为 .sql 文件…")</button>
+                </div>
                 <div class="sql-menu-group">
                     <button disabled="@QueryBusy" @onclick="ExecuteEditorAsync">@(hasSelection ? L("Execute selection…", "执行选中 SQL…") : L("Execute SQL…", "执行 SQL…"))</button>
                     <button disabled="@(QueryBusy || (string.IsNullOrWhiteSpace(Form.Sql) && Results.Current == null))" @onclick="ClearSql">@L("Clear editor", "清空编辑器")</button>
@@ -57,7 +61,7 @@
         else
         {
         <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveEditorSql" Busy="QueryBusy" OnRun="RunEditorAsync"
-                       OnSelection="selected => hasSelection = selected" Suggest="Context.SqlCompletion.SuggestAsync" @ref="editor" />
+                       OnSelection="selected => hasSelection = selected" OnFile="save => save ? SaveFileAsync() : OpenFileAsync()" Suggest="Context.SqlCompletion.SuggestAsync" @ref="editor" />
         }
         @if (!Workbench.DesignerOpen && !ExpandEditor)
         {
@@ -92,7 +96,7 @@
             <div class="sql-history">
                 <div class="sql-history-tools">
                     <input type="search" aria-label="@L("Search history", "搜索历史")" placeholder="@L("Search history", "搜索历史")" @bind="Workbench.HistorySearch" @bind:event="oninput" />
-                    <label class="option-check" title="@L("Saved as plain text, including any passwords or personal data in the SQL.", "以明文保存，包括 SQL 中的密码或个人信息。")"><input type="checkbox" data-save-history @key="historyChoice" checked="@Context.SqlHistory.IsSaved" disabled="@QueryBusy" @onchange="SaveHistoryAsync" /> @L("Save on this computer", "保存到本机")</label>
+                    <label class="option-check" title="@L("Saves the history and the SQL in the editor as plain text, including any passwords or personal data.", "以明文保存历史和编辑器中的 SQL，包括其中的密码或个人信息。")"><input type="checkbox" data-save-history @key="historyChoice" checked="@Context.SqlHistory.IsSaved" disabled="@QueryBusy" @onchange="SaveHistoryAsync" /> @L("Save on this computer", "保存到本机")</label>
                     <button data-clear-history disabled="@(QueryBusy || history.Count == 0)" @onclick="Context.SqlHistory.ClearAsync">@L("Clear history", "清空历史")</button>
                 </div>
                 @if (Context.SqlHistory.Error is { } historyError) { <p class="callout danger">@L("The history could not be read or saved: ", "无法读取或保存历史：")@historyError</p> }
@@ -286,6 +290,30 @@
         try { Form.Sql = SqlDisplayFormatter.Format(Form.Sql); }
         catch (Exception ex) { Workbench.Error = ErrorText(ex); Workbench.Tab = "messages"; }
     }
+    public Task OpenFileAsync() => RunAsync("Open SQL file", async watch =>
+    {
+        var path = await Desktop.OpenAsync(".sql", ".txt");
+        if (path == null) return;
+        string name = Path.GetFileName(path), sql = await Task.Run(() => SqlFile.Read(path));
+        if (!string.IsNullOrWhiteSpace(Form.Sql) && Form.Sql != sql && !await Dialogs.ConfirmAsync(
+            "Replace SQL", $"Replace the SQL in the editor with {name}?", "Replace",
+            "替换 SQL", $"将编辑器中的 SQL 替换为 {name} 的内容吗？", "替换")) return;
+        watch.Start();
+        Form.Sql = sql;
+        Workbench.FileName = Path.GetFileNameWithoutExtension(path);
+        Workbench.Error = null;
+        State.SetStatus("SQL file opened: " + path, "已打开 SQL 文件：" + path);
+    });
+    public Task SaveFileAsync() => RunAsync("Save SQL file", async watch =>
+    {
+        string sql = Required(Form.Sql, L("Enter SQL.", "请输入 SQL。"));
+        var path = await Desktop.SaveAsync(Workbench.FileName.Length > 0 ? Workbench.FileName : "query", ".sql");
+        if (path == null) return;
+        watch.Start();
+        await Task.Run(() => SqlFile.Write(path, sql));
+        Workbench.FileName = Path.GetFileNameWithoutExtension(path);
+        State.SetStatus("SQL file saved: " + path, "已保存 SQL 文件：" + path);
+    });
     private Task CopySqlAsync() => Desktop.CopyTextAsync(Form.Sql);
     private void ToggleDesigner()
     {

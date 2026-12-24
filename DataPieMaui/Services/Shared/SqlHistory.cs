@@ -70,13 +70,14 @@ public sealed class SqlHistoryService(WorkspaceContext context)
     public Task SetSavedAsync(bool saved) => context.Operations.RunAsync("Change history setting", async watch =>
     {
         if (saved == IsSaved) return;
-        if (!saved && !await context.Dialogs.ConfirmAsync("Stop saving history", "This deletes the saved query history of all databases from this computer. The history shown now stays until you close the app.", "Stop and delete",
-            "不再保存历史", "将删除本机保存的所有数据库的查询历史。当前显示的历史会保留到退出程序。", "停止并删除", danger: true)) return;
+        if (!saved && !await context.Dialogs.ConfirmAsync("Stop saving history", "This deletes the saved query history and SQL drafts of all databases from this computer. The history and SQL shown now stay until you close the app.", "Stop and delete",
+            "不再保存历史", "将删除本机保存的所有数据库的查询历史和 SQL 草稿。当前的历史和 SQL 会保留到退出程序。", "停止并删除", danger: true)) return;
         watch.Start();
         // Oldest first, so the saved order matches the list.
         var entries = All.AsEnumerable().Reverse().ToArray();
         await Task.Run(() => Store.SetSaved(saved, entries));
         IsSaved = saved;
+        if (saved) await context.SqlDrafts.SaveCurrentAsync();
     });
 }
 
@@ -90,7 +91,7 @@ internal sealed class SqlHistoryStore(string path)
         connection.Open();
         // Deleted SQL must not stay readable in the file.
         Run(connection, "PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS SqlHistory(Id INTEGER PRIMARY KEY AUTOINCREMENT, DatabaseKey TEXT NOT NULL, Sql TEXT NOT NULL, Outcome TEXT NOT NULL, "
-            + "RowTotal INTEGER NOT NULL, Milliseconds INTEGER NOT NULL, ExecutedAt TEXT NOT NULL, UNIQUE(DatabaseKey, Sql)); CREATE TABLE IF NOT EXISTS WorkspaceSetting(Name TEXT PRIMARY KEY, Value TEXT NOT NULL)");
+            + "RowTotal INTEGER NOT NULL, Milliseconds INTEGER NOT NULL, ExecutedAt TEXT NOT NULL, UNIQUE(DatabaseKey, Sql)); CREATE TABLE IF NOT EXISTS SqlDraft(DatabaseKey TEXT PRIMARY KEY, Sql TEXT NOT NULL); CREATE TABLE IF NOT EXISTS WorkspaceSetting(Name TEXT PRIMARY KEY, Value TEXT NOT NULL)");
         return action(connection);
     }
     private static object? Run(SQLiteConnection connection, string sql, params (string Name, object Value)[] parameters)
@@ -126,6 +127,19 @@ internal sealed class SqlHistoryStore(string path)
         + "DELETE FROM SqlHistory WHERE DatabaseKey=@database AND Id NOT IN (SELECT Id FROM SqlHistory WHERE DatabaseKey=@database ORDER BY Id DESC LIMIT " + SqlWorkbenchState.HistoryLimit + ")",
         ("@database", entry.Connection), ("@sql", entry.Sql), ("@outcome", entry.Outcome), ("@rows", entry.Rows), ("@elapsed", entry.Milliseconds), ("@at", entry.At.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
 
+    public string? LoadDraft(string database) => Use(connection => Run(connection, "SELECT Sql FROM SqlDraft WHERE DatabaseKey=@database", ("@database", database)) as string);
+
+    /// <summary>Keeps one draft for each database. Empty text removes it.</summary>
+    public void SaveDraft(string database, string sql) => Use(connection =>
+    {
+        using var transaction = connection.BeginTransaction();
+        bool save = sql.Trim().Length > 0 && Run(connection, "SELECT Value FROM WorkspaceSetting WHERE Name='SaveSqlHistory'") as string != "0";
+        Run(connection, save ? "INSERT INTO SqlDraft(DatabaseKey, Sql) VALUES(@database, @sql) ON CONFLICT(DatabaseKey) DO UPDATE SET Sql=excluded.Sql" : "DELETE FROM SqlDraft WHERE DatabaseKey=@database",
+            ("@database", database), ("@sql", sql));
+        transaction.Commit();
+        return true;
+    });
+
     public void Clear(string database) => Use(connection => Run(connection, "DELETE FROM SqlHistory WHERE DatabaseKey=@database", ("@database", database)));
 
     public void SetSaved(bool saved, IReadOnlyList<SqlHistoryEntry> entries) => Use(connection =>
@@ -133,7 +147,7 @@ internal sealed class SqlHistoryStore(string path)
         using var transaction = connection.BeginTransaction();
         Run(connection, "INSERT INTO WorkspaceSetting(Name, Value) VALUES('SaveSqlHistory', @value) ON CONFLICT(Name) DO UPDATE SET Value=excluded.Value", ("@value", saved ? "1" : "0"));
         if (saved) foreach (var entry in entries) Insert(connection, entry);
-        else Run(connection, "DELETE FROM SqlHistory");
+        else Run(connection, "DELETE FROM SqlHistory; DELETE FROM SqlDraft");
         transaction.Commit();
         return true;
     });

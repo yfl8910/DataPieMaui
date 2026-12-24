@@ -17,6 +17,8 @@ public sealed class SqlWorkbenchState
     public List<SqlHistoryEntry> History { get; } = [];
     /// <summary>History entries kept for each database.</summary>
     public const int HistoryLimit = 20;
+    /// <summary>Name of the SQL file opened or saved last, offered when saving.</summary>
+    public string FileName { get; set; } = "";
     public string HistorySearch { get; set; } = "";
     /// <summary>The SQL that a history entry replaced in the editor.</summary>
     public (string Placed, string Previous)? Replaced { get; set; }

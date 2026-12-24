@@ -267,7 +267,8 @@ else
         Tables = Database.Schema!.Tables.Select(t => t.Name).ToArray();
         Form.ImportTable = Database.Schema.Tables.FirstOrDefault() is { } first ? DataPieMaui.Services.Shared.TableSelection.Key(first, Type) : "";
         Form.QueryTable = Form.ImportTable;
-        Form.Sql = Form.ImportPath = Form.ImportFolder = "";
+        await Context.SqlDrafts.OpenAsync();
+        Form.ImportPath = Form.ImportFolder = "";
         Form.CreateTableSql = "";
         Form.GeneratedTableSql = null;
         Context.ClearResults();

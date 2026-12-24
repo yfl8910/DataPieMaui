@@ -220,6 +220,13 @@ dataPie.sqlEditor = (() => {
             suggest(input, true);
             return;
         }
+        if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.code === "KeyS" || event.code === "KeyO")) {
+            // The web view would save or open its own page.
+            event.preventDefault();
+            hide();
+            editors.get(input).component.invokeMethodAsync("FileShortcut", event.code === "KeyS").catch(() => { });
+            return;
+        }
         if (list.hidden) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
