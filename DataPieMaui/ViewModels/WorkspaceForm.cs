@@ -28,6 +28,12 @@ public sealed class WorkspaceForm
     public string DatabaseName { get; set; } = "";
     public string SqlitePath { get; set; } = "";
     public string SqlitePassword { get; set; } = "";
+    /// <summary>Shows the password of a new SQLite connection. Turning it off also forgets the password.</summary>
+    public bool SqliteEncrypted
+    {
+        get;
+        set { field = value; if (!value) SqlitePassword = ""; }
+    }
     public int SelectedConnectionId { get; set; }
     public string ConnectionString { get; set; } = "";
     public string QueryTable { get; set; } = "";

@@ -101,12 +101,18 @@ else
     }
     else
     {
-        <h2>@L("Connect to SQLite", "连接 SQLite")</h2><p class="muted">@L("Connect and save opens an existing database and saves its connection. Creating a blank database connects without saving the connection.", "“连接并保存”会打开现有数据库并保存连接。创建空数据库时会直接连接。")</p>
+        <h2>@L("Connect to SQLite", "连接 SQLite")</h2>
         <div class="actions align-end"><label class="grow">@L("Database file", "数据库文件")<input @bind="Model.Form.SqlitePath" @bind:event="oninput" placeholder="@L("Path to a SQLite database", "SQLite 数据库文件路径")" /></label><button @onclick="BrowseSqliteAsync">@L("Browse file", "浏览文件")</button></div>
-        <label>@L("Password (optional)", "密码（可选）")<input type="password" @bind="Model.Form.SqlitePassword" @bind:event="oninput" autocomplete="off" /></label>
-        <p class="muted">@L("Supports SQLCipher 4 databases. Leave blank for unencrypted files. Passwords are used for this session only.", "支持 SQLCipher 4 数据库。未加密的文件可留空。密码仅用于当前会话。")</p>
+        <label class="option-check"><input type="checkbox" data-sqlite-encrypted @bind="Form.SqliteEncrypted" /> @L("The file is encrypted and needs a password", "文件已加密，需要密码")</label>
+        @if (Form.SqliteEncrypted)
+        {
+            <div class="connection-password">
+                <label>@L("Password", "密码")<input type="password" @bind="Form.SqlitePassword" @bind:event="oninput" autocomplete="off" /></label>
+                <p class="muted">@L("Supports SQLCipher 4. The password is used for this session only and is not saved.", "支持 SQLCipher 4。密码仅用于当前会话，不会保存。")</p>
+            </div>
+        }
         <label class="option-check"><input type="checkbox" data-new-read-only @bind="Form.NewReadOnly" /> @L("Read-only: block changes to data and structure through this connection", "只读：禁止通过此连接修改数据和结构")</label>
-        <div class="actions"><button @onclick="ConnectSqliteOnceAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectSqliteAsync" disabled="@string.IsNullOrWhiteSpace(Form.SqlitePath)">@L("Connect and save", "连接并保存")</button><button @onclick="CreateSqliteAsync" disabled="@(Model.Form.SqlitePassword.Length > 0 || Form.NewReadOnly)">@L("Create blank database and connect", "创建空数据库并连接")</button></div>
+        <div class="actions"><button @onclick="ConnectSqliteOnceAsync" disabled="@(!CanConnectSqlite)">@L("Connect only", "仅连接")</button><button class="primary" @onclick="ConnectSqliteAsync" disabled="@(!CanConnectSqlite)">@L("Connect and save", "连接并保存")</button><button @onclick="CreateSqliteAsync" disabled="@(Form.SqliteEncrypted || Form.NewReadOnly)">@L("Create blank database and connect", "创建空数据库并连接")</button></div>
     }
 </section>
 }
@@ -159,7 +165,7 @@ else
         Form.SelectedConnectionId = id;
         var selected = Connections.FirstOrDefault(x => x.Id == id);
         Form.ConnectionString = selected == null ? "" : DataPieMaui.Services.Shared.ConnectionCredentials.Display(Info(selected).ConnectionString);
-        Form.SqlitePassword = "";
+        Form.SqliteEncrypted = false;
         Notify();
     }
     private ConnectionDraft? draft;
@@ -198,7 +204,8 @@ else
         draft = null;
         // Forget the previous selection, including a password typed for the old settings.
         Form.SelectedConnectionId = 0;
-        Form.ConnectionString = Form.SqlitePassword = "";
+        Form.ConnectionString = "";
+        Form.SqliteEncrypted = false;
         bool reconnect = edit.ReadOnlyChanged && State.IsConnected;
         State.SetStatus($"Connection saved: {record.Dbname}{(reconnect ? ". Reconnect to apply the read-only setting." : "")}", $"已保存连接：{record.Dbname}{(reconnect ? "。只读设置在重新连接后生效。" : "")}");
 
@@ -281,7 +288,7 @@ else
         Procedures.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => new SelectableObject(o.Name, o.Kind) { DefinitionObject = o }));
         State.Connection = record.Dbname + " · " + record.Dbtype;
         if (save) { await Task.Run(() => Store.Save(record, true, used: true)); await ReloadConnectionsAsync(); }
-        if (record.Dbtype == "SQLITE") Form.SqlitePassword = "";
+        if (record.Dbtype == "SQLITE") Form.SqliteEncrypted = false;
         Form.ConnectionTab = "";
         Section = "Query";
         setupWatch.Stop();
@@ -337,10 +344,21 @@ else
         var path = await Desktop.OpenAsync(".db", ".sqlite", ".sqlite3");
         if (path == null) return;
         watch.Start(); Form.SqlitePath = path; Form.SqlitePassword = "";
+        Form.SqliteEncrypted = ConnectionCredentials.MayBeEncrypted(path);
     });
     public Task ConnectSqliteAsync() => ConnectSqliteAsync(save: true);
     private Task ConnectSqliteOnceAsync() => ConnectSqliteAsync(save: false);
-    private Task ConnectSqliteAsync(bool save) => RunAsync("Connect to SQLite", async watch =>
+    private bool CanConnectSqlite => !string.IsNullOrWhiteSpace(Form.SqlitePath) && (!Form.SqliteEncrypted || Form.SqlitePassword.Length > 0);
+    private Task ConnectSqliteAsync(bool save)
+    {
+        // Ask for the password only when the file seems to need one.
+        if (Form.SqliteEncrypted || !ConnectionCredentials.MayBeEncrypted(Form.SqlitePath)) return OpenSqliteAsync(save);
+        Form.SqliteEncrypted = true;
+        State.SetStatus("This file may be encrypted. Enter its password.", "这个文件可能已加密，请输入密码。");
+        Notify();
+        return Task.CompletedTask;
+    }
+    private Task OpenSqliteAsync(bool save) => RunAsync("Connect to SQLite", async watch =>
     {
         if (!File.Exists(Form.SqlitePath)) throw new FileNotFoundException("Select an existing SQLite database.");
         var path = Path.GetFullPath(Form.SqlitePath); watch.Start();
@@ -350,7 +368,7 @@ else
 
     public Task CreateSqliteAsync() => RunAsync("Create SQLite database", async watch =>
     {
-        if (Form.SqlitePassword.Length > 0) throw new InvalidOperationException(L("Clear the password to create a blank, unencrypted database. Creating encrypted databases is not supported.", "请清除密码以创建未加密的空数据库。"));
+        if (Form.SqliteEncrypted) throw new InvalidOperationException(L("Clear the password to create a blank, unencrypted database. Creating encrypted databases is not supported.", "请清除密码以创建未加密的空数据库。"));
         var selectedPath = await Desktop.SelectNewFilePathAsync("NewDatabase", ".db");
         if (selectedPath == null) return;
         var path = Path.GetFullPath(selectedPath);

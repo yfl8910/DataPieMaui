@@ -31,7 +31,7 @@ A Windows desktop workspace for querying, importing, exporting, designing tables
 
 ## SQLite passwords
 
-The optional SQLite password supports SQLCipher 4 files with default encryption settings. Leave it empty for plain files. Passwords remain in the current session and are excluded from saved connections; re-enter the password when reconnecting. Queries, editing and exports reuse these credentials. The connection page does not change file encryption or create encrypted databases.
+The optional SQLite password supports SQLCipher 4 files with default encryption settings. The field is hidden until the file seems to be encrypted or you select the encryption option. Passwords remain in the current session and are excluded from saved connections; re-enter the password when reconnecting. Queries, editing and exports reuse these credentials. The connection page does not change file encryption or create encrypted databases.
 
 Encrypted connections use `Microsoft.Data.Sqlite.Core` and `SQLitePCLRaw.bundle_e_sqlcipher 2.1.11`, including the provider, batteries and native binaries. Plain files retain the existing provider. Upstream has deprecated this bundle; future native-library upgrades require compatibility testing.
 

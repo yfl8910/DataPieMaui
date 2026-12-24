@@ -3,6 +3,10 @@ using System.Data.Common;
 using System.Text;
 using DataPieCore;
 using DBUtil;
+using DataPieMaui.Components.Pages;
+using DataPieMaui.Services.Shared;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using DataPieMaui.Services;
 using Microsoft.Data.Sqlite;
 
@@ -46,6 +50,29 @@ internal static class SqlCipherChecks
             bool rejected = false;
             try { absent.conn.Open(); } catch (DbException) { rejected = true; }
             Check(rejected && !File.Exists(missing), "Connecting created an unintended encrypted file");
+        });
+        await test("The SQLite password appears only when it is needed", async () =>
+        {
+            string plain = Path.Combine(root, "plain-login.db"), empty = Path.Combine(root, "empty-login.db"); File.WriteAllBytes(empty, []);
+            using (var db = new System.Data.SQLite.SQLiteConnection("Data Source=" + plain + ";Pooling=False")) { db.Open(); using var command = new System.Data.SQLite.SQLiteCommand("CREATE TABLE T(A)", db); command.ExecuteNonQuery(); }
+            Check(ConnectionCredentials.MayBeEncrypted(path) && !ConnectionCredentials.MayBeEncrypted(plain) && !ConnectionCredentials.MayBeEncrypted(empty)
+                && !ConnectionCredentials.MayBeEncrypted(Path.Combine(root, "nowhere.db")) && !ConnectionCredentials.MayBeEncrypted(""), "Encrypted files were not recognized");
+            var controller = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, "cipher-login.db")); var form = controller.Context.Form; form.NewConnectionTab = "Sqlite";
+            using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var page = new ConnectionsPage { Workspace = controller }; int id = await renderer.Mount(page, []);
+                Check(renderer.HasElement(id, "type", "checkbox") && !renderer.HasElement(id, "type", "password"), "The password was shown by default");
+                form.SqlitePath = path; await page.ConnectSqliteAsync();
+                Check(form.SqliteEncrypted && !controller.Context.State.IsConnected && controller.Context.Dialogs.Current == null, "The password was not requested");
+                int again = await renderer.Mount(new ConnectionsPage { Workspace = controller }, []);
+                Check(renderer.HasElement(again, "type", "password"), "The password field did not open");
+                form.SqlitePassword = "x"; form.SqliteEncrypted = false; Check(form.SqlitePassword == "", "A hidden password was kept");
+                form.SqliteEncrypted = true; form.SqlitePassword = password; await page.ConnectSqliteAsync();
+                Check(controller.Context.State.IsConnected && !form.SqliteEncrypted && form.SqlitePassword == "", "The encrypted file did not open or its password was kept");
+                form.SqlitePath = plain; await page.ConnectSqliteAsync(); Check(controller.Context.State.Connection.StartsWith("plain-login"), "A plain file did not open directly");
+            });
         });
         await test("SQLCipher supports queries, bulk import, editing, search and exports after reopening", () =>
         {

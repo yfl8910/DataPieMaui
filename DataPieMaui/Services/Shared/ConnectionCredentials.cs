@@ -22,6 +22,18 @@ internal static class ConnectionCredentials
         return builder.ConnectionString;
     }
 
+    /// <summary>An encrypted SQLite file does not start with the usual file header. Empty files are plain databases.</summary>
+    public static bool MayBeEncrypted(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var header = new byte[16];
+            return file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) > 0 && !header.AsSpan().SequenceEqual("SQLite format 3\0"u8);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
+
     public static string WithSqlitePassword(string connectionString, string password)
     {
         var builder = new SQLiteConnectionStringBuilder(WithoutPassword(connectionString)) { FailIfMissing = true };

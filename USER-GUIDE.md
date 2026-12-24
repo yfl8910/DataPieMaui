@@ -20,8 +20,8 @@ Connection loads an object list first; a table's fields are loaded when needed. 
 ### SQLite
 
 1. On the **SQLite** tab, click **Browse file** and choose an existing `.db`, `.sqlite`, or `.sqlite3` file.
-2. Leave the password blank for an unencrypted file. For a default-configuration SQLCipher 4 file, enter its password, then click **Connect and save**. The password is kept only for the session and must be re-entered after reconnecting.
-3. To create a database, leave the password blank, click **Create blank database and connect**, and choose a new filename. This operation does not automatically save the connection.
+2. Click **Connect and save**. If the file seems to be encrypted, the password field opens; you can also select **The file is encrypted and needs a password** yourself. SQLCipher 4 files with the default configuration are supported. The password is kept only for the session and must be re-entered after reconnecting.
+3. To create a database, leave the encryption option off, click **Create blank database and connect**, and choose a new filename. This operation does not automatically save the connection.
 
 ## 2. Browse database schema
 
