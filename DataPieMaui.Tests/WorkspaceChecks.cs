@@ -1524,7 +1524,7 @@ internal static class WorkspaceChecks
         public Task ShowTableEditorAsync(DataPieCore.TableEditorSession session, string connectionLabel) { TableEditor = session; return Task.CompletedTask; }
         public Func<Task<string?>> Save { get; set; } = () => Task.FromResult<string?>(null);
         public Func<Task<string?>> NewSave { get; set; } = () => Task.FromResult<string?>(null);
-        public Task<string?> SelectNewFilePathAsync(string name, string extension) => NewSave();
+        public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => NewSave();
         public string? Folder { get; set; }
         public Task CopyTextAsync(string text) => Task.CompletedTask;
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);

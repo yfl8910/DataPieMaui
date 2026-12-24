@@ -115,7 +115,7 @@ internal static class SearchConditionChecks
         public Task CopyTextAsync(string text) => Task.CompletedTask;
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
         public Task<string?> SaveAsync(string name, string extension) { SaveCalls++; return Task.FromResult(SavePath); }
-        public Task<string?> SelectNewFilePathAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
         public Task<string?> FolderAsync() => Task.FromResult<string?>(null);
         public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
         public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;

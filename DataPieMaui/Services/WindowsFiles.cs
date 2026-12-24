@@ -18,7 +18,9 @@ internal static class WindowsFiles
         var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = Shared.FileNames.SafeFileName(name) };
         picker.FileTypeChoices.Add(extension.TrimStart('.').ToUpperInvariant(), new[] { extension });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle(owner));
-        return (await picker.PickSaveFileAsync())?.Path;
+        var path = (await picker.PickSaveFileAsync())?.Path;
+        if (path != null) await Task.Run(() => DataPieCore.OutputFile.DiscardEmpty(path));
+        return path;
     }
 
     public static async Task<string?> FolderAsync(Window owner)

@@ -370,7 +370,7 @@ else
     public Task CreateSqliteAsync() => RunAsync("Create SQLite database", async watch =>
     {
         if (Form.SqliteEncrypted) throw new InvalidOperationException(L("Clear the password to create a blank, unencrypted database. Creating encrypted databases is not supported.", "请清除密码以创建未加密的空数据库。"));
-        var selectedPath = await Desktop.SelectNewFilePathAsync("NewDatabase", ".db");
+        var selectedPath = await Desktop.SelectNewFilePathAsync(L("NewDatabase", "新数据库"), ".db", L("Create blank SQLite database", "创建空 SQLite 数据库"));
         if (selectedPath == null) return;
         var path = Path.GetFullPath(selectedPath);
         if (File.Exists(path))

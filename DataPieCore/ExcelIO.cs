@@ -98,8 +98,6 @@ namespace DataPieCore
 
             var watch = Stopwatch.StartNew();
 
-            PrepareOutputFile(filePath);
-
             var sheets = new Dictionary<string, object>();
 
             var readers = new List<IDataReader>();
@@ -113,7 +111,7 @@ namespace DataPieCore
                     sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), reader);
                 }
 
-                MiniExcel.SaveAs(filePath, sheets, printHeader: true, configuration: CreateExportConfiguration());
+                OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, sheets, printHeader: true, configuration: CreateExportConfiguration()));
             }
             finally
             {
@@ -134,17 +132,10 @@ namespace DataPieCore
 
             var watch = Stopwatch.StartNew();
 
-            PrepareOutputFile(filePath);
-
-            MiniExcel.SaveAs(filePath, reader, printHeader: true, sheetName: sheetName, configuration: CreateExportConfiguration());
+            OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, reader, printHeader: true, sheetName: sheetName, configuration: CreateExportConfiguration()));
 
             watch.Stop();
             return (int)watch.Elapsed.TotalSeconds;
-        }
-
-        private static void PrepareOutputFile(string filePath)
-        {
-            if (File.Exists(filePath)) File.Delete(filePath);
         }
 
         private static OpenXmlConfiguration CreateExportConfiguration()

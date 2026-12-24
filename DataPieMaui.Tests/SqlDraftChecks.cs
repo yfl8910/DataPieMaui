@@ -125,7 +125,7 @@ internal static class SqlDraftChecks
         public string? Suggested { get; private set; }
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult(Path);
         public Task<string?> SaveAsync(string name, string extension) { Suggested = name; return Task.FromResult(Path); }
-        public Task<string?> SelectNewFilePathAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
         public Task<string?> FolderAsync() => Task.FromResult<string?>(null);
         public Task CopyTextAsync(string text) => Task.CompletedTask;
         public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;

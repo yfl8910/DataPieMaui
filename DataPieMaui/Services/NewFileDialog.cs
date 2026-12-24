@@ -31,7 +31,7 @@ internal static class NewFileDialog
     [DllImport("comdlg32.dll")]
     private static extern int CommDlgExtendedError();
 
-    public static string? Select(nint owner, string name, string extension)
+    public static string? Select(nint owner, string name, string extension, string title)
     {
         const int capacity = 32768;
         var buffer = Marshal.AllocHGlobal(capacity * sizeof(char));
@@ -44,15 +44,15 @@ internal static class NewFileDialog
             var dialog = new OpenFileName
             {
                 Size = Marshal.SizeOf<OpenFileName>(), Owner = owner,
-                Filter = $"SQLite database (*{extension})\0*{extension}\0\0", FilterIndex = 1,
-                File = buffer, MaxFile = capacity, Title = "Create blank SQLite database",
+                Filter = $"SQLite (*{extension})\0*{extension}\0\0", FilterIndex = 1,
+                File = buffer, MaxFile = capacity, Title = title,
                 DefaultExtension = extension.TrimStart('.'),
                 // Explorer, no current-directory change, existing directory, overwrite prompt.
                 Flags = 0x80000 | 0x8 | 0x800 | 0x2
             };
             if (GetSaveFileName(ref dialog)) return Marshal.PtrToStringUni(buffer);
             var error = CommDlgExtendedError();
-            if (error != 0) throw new InvalidOperationException($"The save dialog failed (0x{error:X}).");
+            if (error != 0) throw new Shared.UserException($"The save dialog failed (0x{error:X}).", $"无法打开保存对话框（0x{error:X}）。");
             return null;
         }
         finally { Marshal.FreeHGlobal(buffer); }

@@ -263,7 +263,7 @@ internal static class ExportChecks
         public (string, bool) Opened { get; private set; }
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
         public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);
-        public Task<string?> SelectNewFilePathAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
         public Task<string?> FolderAsync() => Task.FromResult(Folder);
         public Task OpenFileAsync(string path, bool inFolder) { Opened = (path, inFolder); return Task.CompletedTask; }
         public Task CopyTextAsync(string text) => Task.CompletedTask;

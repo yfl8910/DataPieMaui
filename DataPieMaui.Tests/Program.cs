@@ -298,6 +298,35 @@ try
         Check(Count(destination, "Items") == 6, "SQLite file import failed");
         return Task.CompletedTask;
     });
+    await Test("Failed exports keep the previous file and leave nothing behind", () =>
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(root, "failed 导出")).FullName;
+        string FailingRows() => "SELECT Id, CASE WHEN Id = (SELECT MAX(Id) FROM Items) THEN abs(-9223372036854775808) ELSE 1 END AS V FROM Items ORDER BY Id";
+        foreach (string extension in new[] { ".xlsx", ".csv", ".sheets.xlsx" })
+        {
+            string output = Path.Combine(folder, "旧文件" + extension);
+            File.WriteAllText(output, "previous");
+            bool failed = false;
+            try
+            {
+                using var access = operations.OpenAccess();
+                if (extension == ".sheets.xlsx") ExcelIO.ExportSheetsWithMiniExcel([("Items", FailingRows())], output, access);
+                else
+                {
+                    using var reader = access.GetDataReader(FailingRows());
+                    if (extension == ".csv") CsvExporter.SaveCsv(reader, output); else ExcelIO.SaveMiniExcel(output, reader, "Items");
+                }
+            }
+            catch (Exception ex) when (ex.ToString().Contains("overflow")) { failed = true; }
+            Check(failed && File.ReadAllText(output) == "previous", "A failed export changed the previous file: " + extension);
+        }
+        Check(Directory.GetFiles(folder).Length == 3, "A failed export left a temporary file");
+        string empty = Path.Combine(folder, "empty.xlsx"), used = Path.Combine(folder, "旧文件.csv");
+        File.WriteAllText(empty, "");
+        OutputFile.DiscardEmpty(empty); OutputFile.DiscardEmpty(used); OutputFile.DiscardEmpty(Path.Combine(folder, "missing.xlsx"));
+        Check(!File.Exists(empty) && File.Exists(used), "Only the empty file of the save dialog should be removed");
+        return Task.CompletedTask;
+    });
     await Test("Multi-sheet MiniExcel export", () =>
     {
         using var access = operations.OpenAccess();
