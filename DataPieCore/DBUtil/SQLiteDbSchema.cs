@@ -202,6 +202,9 @@ namespace DBUtil
             using (var command = SQLiteConnections.Command("PRAGMA main.table_xinfo(" + quoted + ")", connection))
             using (var reader = command.ExecuteReader())
                 while (reader.Read())
+                {
+                    // Hidden columns of virtual tables cannot be queried like fields.
+                    if (Convert.ToInt32(reader.GetValue(6)) == 1) continue;
                     columns.Add(new Column
                     {
                         Name = reader.GetString(1), Type = reader.GetString(2),
@@ -210,6 +213,7 @@ namespace DBUtil
                         IsPrimaryKey = Convert.ToInt32(reader.GetValue(5)) > 0,
                         IsComputed = Convert.ToInt32(reader.GetValue(6)) is 2 or 3
                     });
+                }
             var keys = columns.Where(c => c.IsPrimaryKey).ToList();
             if (keys.Count == 1 && keys[0].Type.Equals("INTEGER", StringComparison.OrdinalIgnoreCase))
             {

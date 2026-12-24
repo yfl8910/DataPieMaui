@@ -67,7 +67,7 @@ namespace DBUtil
                     || Type == "decimal"
                     || Type == "numeric"
                     || Type == "time")
-                    && (!Type.Contains("(")))
+                    && (!Type.Contains("(")) && MaxLength != 0)
                 {
                     //采取的是Type和MaxLength分离的方式
                     return Type + "(" + (MaxLength == -1 ? "max" : MaxLength.ToString()) + ")";

@@ -176,17 +176,17 @@ ORDER BY c.object_id, c.column_id";
 
         public TableStruct ReadTable(string schema, string name)
         {
-            const string sql = @"SELECT t.name, SCHEMA_NAME(t.schema_id), t.object_id FROM sys.tables t WHERE SCHEMA_NAME(t.schema_id)=@schema AND t.name=@name;
-WITH PrimaryKeyColumns AS (
- SELECT ic.object_id, ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id
- WHERE i.is_primary_key=1 AND ic.key_ordinal>0
-)
+            // Searching by object id stays fast in databases with thousands of tables.
+            const string sql = @"DECLARE @id int = (SELECT t.object_id FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@schema AND t.name=@name);
+SELECT t.name, SCHEMA_NAME(t.schema_id), t.object_id FROM sys.tables t WHERE t.object_id=@id;
 SELECT c.object_id,c.name,ty.name,c.max_length,OBJECT_DEFINITION(c.default_object_id),c.is_nullable,c.is_identity,
 CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END,c.precision,c.scale,c.is_computed
-FROM sys.tables t JOIN sys.columns c ON c.object_id=t.object_id
+FROM sys.columns c
 JOIN sys.types ty ON ty.user_type_id=CASE WHEN c.system_type_id=240 THEN c.user_type_id ELSE c.system_type_id END
-LEFT JOIN PrimaryKeyColumns pk ON pk.object_id=c.object_id AND pk.column_id=c.column_id
-WHERE SCHEMA_NAME(t.schema_id)=@schema AND t.name=@name ORDER BY c.object_id,c.column_id";
+LEFT JOIN (SELECT ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id
+ WHERE i.object_id=@id AND i.is_primary_key=1 AND ic.key_ordinal>0) pk ON pk.column_id=c.column_id
+WHERE c.object_id=@id ORDER BY c.column_id";
+
             if (conn.State != ConnectionState.Open) conn.Open();
             using var command = (SqlCommand)conn.CreateCommand();
             command.CommandText = sql; command.CommandTimeout = 30;

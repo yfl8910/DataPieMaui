@@ -204,6 +204,10 @@ internal static class SqlProtectionChecks
             using var access = (SqlServerDbAccess)DbAccessFactory.Create(locked, "SQLSERVER");
             var schema = access.ShowDbSchemaSummary();
             Check(schema.Tables.Count == 1 && access.ShowTables().Count == 1 && access.ReadTable("dbo", "T").Columns.Count == 2, "Schema could not be read");
+            On(name, "CREATE SCHEMA s"); On(name, "CREATE TABLE s.T(K2 nvarchar(20) NOT NULL, K1 int IDENTITY(5,1), V decimal(9,3) NULL DEFAULT 7, W AS (K1*2), CONSTRAINT PK_sT PRIMARY KEY(K1,K2)); CREATE UNIQUE INDEX IX ON s.T(V)");
+            string details = string.Join(",", access.ReadTable("s", "T").Columns.Select(c => $"{c.Name}:{c.DisplayType("SQLSERVER")}:{(c.IsPrimaryKey ? "P" : "")}{(c.IsIdentity ? "I" : "")}{(c.IsNullable ? "N" : "")}{(c.IsComputed == true ? "C" : "")}{c.Default}"));
+            Check(details == "K2:nvarchar(20):P,K1:int:PI,V:decimal(9,3):N((7)),W:int:NC", "Columns are wrong: " + details);
+            try { access.ReadTable("s", "Missing"); throw new Exception("Missing table was read"); } catch (InvalidOperationException) { }
             var structure = new TableStructure(locked, "SQLSERVER", "dbo", "T");
             Check(structure.ReadIndexes().Count == 1 && QueryPreview.Load(locked, "SQLSERVER", "SELECT * FROM T", 10).RowCount == 2, "Read failed");
             using (var session = TableEditorSession.Open(locked, "SQLSERVER", "dbo", "T")) Check(!session.CanEdit && !session.CanInsert && session.Data.Rows.Count == 2, "Table editor allowed changes");

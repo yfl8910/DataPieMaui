@@ -64,6 +64,22 @@ internal static class SqlEditorChecks
             reads = 0; await Ask("SELECT i| FROM Orders"); Check(reads == 0, "Columns were read before they were needed");
         });
 
+        await test("Table columns are read once when a table is selected, and generated SQL keeps their types", async () =>
+        {
+            string value = new SQLiteConnectionStringBuilder { DataSource = Path.Combine(root, "columns.db"), Pooling = false }.ToString();
+            Scalar("CREATE TABLE T(Id INTEGER PRIMARY KEY, Name varchar(20), Note varchar, Twice AS (Id*2)); CREATE VIRTUAL TABLE Search USING fts4(Body); CREATE TABLE Gone(Id INT)", value);
+            var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), store); var context = workspace.Context; var database = context.Database;
+            await database.ConnectAsync(new("SQLITE", value, "data")); context.State.DatabaseType = "SQLITE"; await context.RefreshSchemaAsync();
+            DBUtil.TableStruct Table(string name) => database.Schema!.Tables.Single(t => t.Name == name);
+            var table = Table("T"); await Task.WhenAll(database.EnsureColumnsAsync(table), database.PrepareColumnsAsync(table), database.EnsureColumnsAsync(table));
+            var first = table.Columns; await database.EnsureColumnsAsync(table);
+            Check(ReferenceEquals(first, table.Columns) && string.Join(",", first.Select(c => c.Name + ":" + c.FinalType)) == "Id:INTEGER,Name:varchar(20),Note:varchar,Twice:", "Columns or their types are wrong: " + string.Join(",", first.Select(c => c.Name + ":" + c.FinalType)));
+            await database.EnsureColumnsAsync(Table("Search")); Check(Table("Search").Columns.Select(c => c.Name).SequenceEqual(["Body"]), "Hidden columns of a virtual table were listed");
+            // A failed preparation stays silent and is repeated when the columns are needed.
+            var gone = Table("Gone"); var prepare = database.PrepareColumnsAsync(gone); await database.ConnectAsync(database.Connection!); await prepare;
+            var again = Table("Gone"); await database.EnsureColumnsAsync(again); Check(again.Columns.Count == 1, "Columns were not read after reconnecting");
+        });
+
         await test("Selected SQL runs alone and query history is kept for each database", async () =>
         {
             var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), store); var context = workspace.Context;

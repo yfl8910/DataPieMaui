@@ -45,9 +45,28 @@ internal sealed class DatabaseOperations
         ChineseConnectionTiming = result.chinese;
     }
 
+    private readonly Dictionary<TableStruct, Task> loadingColumns = [];
+
+    /// <summary>Reads the columns once, also when several callers need them at the same time.</summary>
     public async Task EnsureColumnsAsync(TableStruct table)
     {
         if (table.ColumnsLoaded) return;
+        Task? loading;
+        lock (loadingColumns)
+            if (!loadingColumns.TryGetValue(table, out loading)) loadingColumns[table] = loading = ReadColumnsAsync(table);
+        try { await loading; }
+        finally { lock (loadingColumns) loadingColumns.Remove(table); }
+    }
+
+    /// <summary>Starts reading the columns of a table that will probably be used next. A failure is reported when they are needed.</summary>
+    public async Task PrepareColumnsAsync(TableStruct table)
+    {
+        try { await EnsureColumnsAsync(table); }
+        catch (Exception ex) { Trace.TraceWarning("Columns of {0} were not prepared: {1}", table.Name, ex.Message); }
+    }
+
+    private async Task ReadColumnsAsync(TableStruct table)
+    {
         var owner = Schema;
         var watch = Stopwatch.StartNew();
         var columns = await Task.Run(() =>
@@ -55,7 +74,7 @@ internal sealed class DatabaseOperations
             using var access = OpenAccess();
             return access is SqlServerDbAccess sqlServer
                 ? sqlServer.ReadTable(table.TableSchemaName, table.Name).Columns
-                : ((SQLiteDbAccess)access).ShowColumns(table.Name);
+                : ((SQLiteDbAccess)access).ReadSchemaColumns(table.Name);
         });
         if (!ReferenceEquals(owner, Schema) || owner == null || !owner.Tables.Contains(table)) throw new InvalidOperationException("The database schema changed. Refresh and select the table again.");
         table.Columns = columns; table.ColumnsLoaded = true;

@@ -18,7 +18,8 @@ button:hover:not(:disabled) { background: var(--hover); border-color: var(--gree
 button.primary { background: var(--green); color: white; border-color: var(--green); }
 button.primary:hover:not(:disabled) { background: var(--green-dark); }
 button.danger { color: var(--danger); border-color: var(--danger-border); }
-button:disabled { opacity: .45; cursor: default; }
+/* Quick operations disable the page for a moment. Dimming starts later, so the screen does not flash. */
+button:disabled { opacity: .45; cursor: default; transition: opacity 0s .2s, background 0s .2s, border-color 0s .2s; }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workspace-body { height: 100vh; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 .sidebar { display: flex; flex-direction: column; padding: 18px 12px 14px; background: white; border-right: 1px solid var(--border); overflow-y: auto; }
@@ -53,7 +54,7 @@ label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-w
 label:where(:has(> input[type=checkbox])) { flex-direction: row; align-items: center; }
 .option-check { width: fit-content; margin: 10px 0; cursor: pointer; }
 input:not([type=checkbox]), select, textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: white; color: var(--text); }
-input:disabled, select:disabled, textarea:disabled { background: var(--bg); color: var(--muted); }
+input:disabled, select:disabled, textarea:disabled { background: var(--bg); color: var(--muted); transition: opacity 0s .2s, background 0s .2s, color 0s .2s; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }

@@ -25,7 +25,6 @@
         }
     </aside>
     <section class="sql-workbench-main">
-        @if (Workbench.DesignerOpen && Context.Preview.CanCancel) { <div class="sql-workbench-toolbar"><button @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button></div> }
         @if (!Workbench.DesignerOpen)
         {
         @if (Queries.Items.Count > 1)
@@ -280,7 +279,10 @@
     private void SelectObject(QueryObject item)
     {
         Workbench.SelectedObject = item.Key;
-        if (item.Table != null) Form.QueryTable = TableSelection.Key(item.Table, Type);
+        if (item.Table == null) return;
+        Form.QueryTable = TableSelection.Key(item.Table, Type);
+        // The first click of a double click already starts reading.
+        _ = Database.PrepareColumnsAsync(item.Table);
     }
     // The parent re-render skips this page because its parameters are unchanged, so refresh the toolbar here.
     private void SaveEditorSql(string value)
