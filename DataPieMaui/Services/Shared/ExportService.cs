@@ -26,6 +26,27 @@ public sealed class ExportService(WorkspaceContext context)
     }
     internal void ClearFiles() => Files = [];
 
+    /// <summary>Settings that are neither exported nor saved. A plain selection is quickly made again and does not count.</summary>
+    internal bool HasUnsavedSettings => Files.Count == 0 && (PlanId != 0 ? IsPlanModified
+        : Selected.Any(x => !x.Export.IsDefault) || Content([], Output) != Content([], new()));
+
+    /// <summary>Ends a custom export: clears the selected objects and every setting. Saved plans stay. Returns false when the user keeps editing.</summary>
+    public async Task<bool> CloseAsync()
+    {
+        if (context.State.Busy || context.Dialogs.Current != null) return false;
+        if (HasUnsavedSettings && !await context.Dialogs.ConfirmAsync("Close custom export", "The selected objects and their settings have not been exported or saved. Closing clears them.", "Clear and close",
+            "关闭自定义导出", "这次的设置还没有导出，也没有保存。关闭后，已选对象和设置会清空。", "清空并关闭", danger: true, cancel: "Keep editing", chineseCancel: "继续编辑")) return false;
+        Clear();
+        context.Notify();
+        return true;
+    }
+
+    private void Clear()
+    {
+        foreach (var item in context.Exports) { item.Selected = false; item.Export = new(); }
+        Output = new(); Files = []; PlanId = 0; Missing = [];
+    }
+
     private ExportQuery Query(SelectableObject item) => new(Connection.DatabaseType, item.Schema, item.Name);
     public Task LoadColumnsAsync(SelectableObject item) => item.Export.Available != null ? Task.CompletedTask
         : context.Operations.RunReadAsync("Read fields", async watch =>
@@ -186,12 +207,11 @@ public sealed class ExportService(WorkspaceContext context)
         {
             string name = Plans.FirstOrDefault(p => p.Id == id)?.Name ?? "";
             int count = Selected.Count();
-            // Leaving a plan keeps the current choices.
-            if (id != 0 && IsPlanModified)
+            if (IsPlanModified)
             {
                 string current = Plans.First(p => p.Id == PlanId).Name;
-                if (!await context.Dialogs.ConfirmAsync("Discard changes", $"The plan {current} has unsaved changes. Discard them and open {name}?", "Discard",
-                    "放弃修改", $"方案“{current}”有未保存的修改。要放弃修改并打开“{name}”吗？", "放弃修改", danger: true)) return;
+                if (!await context.Dialogs.ConfirmAsync("Discard changes", $"The plan {current} has unsaved changes. Discard them and {(id == 0 ? "start without a plan" : "open " + name)}?", "Discard",
+                    "放弃修改", $"方案“{current}”有未保存的修改。要放弃修改并{(id == 0 ? "切换到“不使用方案”" : $"打开“{name}”")}吗？", "放弃修改", danger: true)) return;
             }
             else if (id != 0 && PlanId == 0 && count > 0 && !await context.Dialogs.ConfirmAsync("Replace selection", $"Opening {name} replaces the {count} selected objects and their export settings.", "Open plan",
                 "替换已选对象", $"打开“{name}”会替换当前已选的 {count} 个对象及其导出设置。", "打开方案")) return;
@@ -204,10 +224,9 @@ public sealed class ExportService(WorkspaceContext context)
     private void SelectPlan(int id)
     {
         var saved = Plans.FirstOrDefault(p => p.Id == id);
-        PlanId = saved?.Id ?? 0; Files = []; Missing = [];
-        // Leaving a plan keeps the current choices.
+        Clear();
         if (saved == null) { context.Notify(); return; }
-        foreach (var item in context.Exports) { item.Selected = false; item.Export = new(); }
+        PlanId = saved.Id;
         var missing = new List<string>();
         foreach (var entry in saved.Plan.Items)
         {

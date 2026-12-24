@@ -68,6 +68,35 @@
             <button class="primary" data-settings-done @onclick="FinishSettings">@L("Done", "完成")</button>
         </div>
     }
+    else if (picking)
+    {
+        var found = Exports.Where(x => x.Kind == pickKind && x.DisplayName.Contains(pickSearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        <div class="export-heading" tabindex="-1" @ref="panel" @key="@("pick")">
+            <button data-dismiss @onclick="FinishPicking">← @L("Back", "返回")</button>
+            <h2 id="export-dialog-title">@L("Add tables or views", "添加表或视图")</h2>
+        </div>
+        <div class="export-section">
+            <div class="export-line">
+                <div class="segments">
+                    @foreach (var (kind, label) in new[] { ("Table", L("Tables", "表")), ("View", L("Views", "视图")) })
+                    {
+                        <button type="button" data-pick-kind="@kind" class="@(pickKind == kind ? "active" : "")" aria-pressed="@Aria(pickKind == kind)" @onclick="() => pickKind = kind">@label</button>
+                    }
+                </div>
+                <input type="search" data-pick-search aria-label="@L("Search by name", "搜索名称")" placeholder="@L("Search by name", "搜索名称")" @bind="pickSearch" @bind:event="oninput" />
+            </div>
+            <div class="export-pick" role="group" aria-label="@L("Available objects", "可选对象")" @key="pickKind">
+                @if (found.Count == 0) { <p class="empty">@L("No matching objects.", "没有匹配的对象。")</p> }
+                <ObjectListViewport Items="found" ItemSize="34">
+                    <Row Context="item"><label @key="item" title="@item.DisplayName"><input type="checkbox" data-pick="@item.Name" checked="@item.Selected" @onchange="e => Change(() => item.Selected = e.Value is true)" /><span>@item.DisplayName</span></label></Row>
+                </ObjectListViewport>
+            </div>
+        </div>
+        <div class="export-section export-footer">
+            <span class="muted" role="status">@L($"Selected: {items.Count:N0}", $"已选 {items.Count:N0} 个对象")</span>
+            <button class="primary" data-pick-done @onclick="FinishPicking">@L("Done", "完成")</button>
+        </div>
+    }
     else
     {
         <div class="export-heading" tabindex="-1" @ref="panel" @key="Service">
@@ -92,7 +121,7 @@
             <div class="callout danger" role="status">@L("Not in this database any more, skipped: ", "以下对象已不存在，已跳过：")@string.Join(L(", ", "、"), Service.Missing)</div>
         }
         <div class="export-items" role="group" aria-label="@L("Selected objects", "已选对象")">
-            @if (items.Count == 0) { <p class="empty">@L("Close this window and select tables or views, or choose a plan.", "请关闭窗口后勾选表或视图，或在上方选择方案。")</p> }
+            @if (items.Count == 0) { <p class="empty">@L("Add tables or views, or choose a plan above.", "请添加表或视图，或在上方选择方案。")</p> }
             @foreach (var item in items)
             {
                 <div class="export-item" @key="item">
@@ -103,6 +132,7 @@
                 </div>
             }
         </div>
+        <div class="export-add"><button type="button" data-add-objects disabled="@IsOperationRunning" @onclick="StartPicking">+ @L("Add tables or views", "添加表或视图")</button></div>
         <fieldset class="export-section" disabled="@IsOperationRunning">
             <div class="export-line">
                 <span>@L("Format", "格式")</span>
@@ -187,6 +217,8 @@
     private SelectableObject? open;
     private ExportException? settingsError;
     private string fieldSearch = "";
+    private bool picking;
+    private string pickKind = "Table", pickSearch = "";
     private string? planName;
     private bool? moreOptions;
     private int planChoice;
@@ -213,7 +245,12 @@
         focusPanel = false;
         await panel.FocusAsync();
     }
-    private Task CloseAsync() => IsOperationRunning ? Task.CompletedTask : OnClose.InvokeAsync();
+    private async Task CloseAsync()
+    {
+        if (!IsOperationRunning && await Service.CloseAsync()) await OnClose.InvokeAsync();
+    }
+    private void StartPicking() { picking = true; pickSearch = ""; focusPanel = true; }
+    private void FinishPicking() { picking = false; focusPanel = true; }
 
     // The finished export no longer matches the window once a choice changes.
     private void Change(Action change)

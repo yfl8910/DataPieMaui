@@ -33,7 +33,7 @@
                 <label class="option-check"><input type="checkbox" data-backup @bind="backup.Enabled" /> @L($"Back up the database first ({backup.Size})", $"先备份数据库（{backup.Size}）")</label>
             }
             <div class="actions dialog-actions">
-                @if (dialog.CanCancel) { <button data-dismiss @onclick="() => Dialogs.Complete(false)">@L("Cancel", "取消")</button> }
+                @if (dialog.CanCancel) { <button data-dismiss @onclick="() => Dialogs.Complete(false)">@L(dialog.Cancel, dialog.ChineseCancel)</button> }
                 <button class="@(dialog.Danger ? "danger" : "primary")" data-accept @onclick="() => Dialogs.Complete(true)">@L(dialog.Accept, dialog.ChineseAccept ?? dialog.Accept)</button>
             </div>
         }

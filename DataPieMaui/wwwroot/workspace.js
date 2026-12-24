@@ -12,6 +12,16 @@ window.dataPie = {
     }
 };
 
+// Escape dismisses only the top dialog. The browser itself can close several at once, without asking the page.
+document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    const dialog = document.querySelector("#workspace-dialog:modal") ?? document.querySelector("dialog:modal");
+    if (!dialog) return;
+    event.preventDefault();
+    if (event.repeat || dialog.querySelector(".object-browser-more[open]")) return;
+    (dialog.querySelector("[data-dismiss]") || dialog.querySelector("[data-accept]"))?.click();
+});
+
 // Keep the SQL menu out of the way after a choice, an outside click, or Escape.
 document.addEventListener("click", event => {
     for (const menu of document.querySelectorAll(".sql-more[open], .object-browser-more[open]")) {

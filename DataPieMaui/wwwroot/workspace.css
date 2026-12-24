@@ -114,6 +114,12 @@ hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
 .export-item > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .export-item > button > .muted { font-size: 12px; }
 .export-dialog .export-remove { color: var(--muted); font-size: 16px; }
+.export-add { padding: 4px 24px 8px; }
+.export-dialog .export-add button { padding: 5px 8px; border-color: transparent; background: transparent; color: var(--green); }
+.export-pick { height: 46vh; margin-top: 12px; overflow: auto; }
+.export-pick label { display: flex; flex-direction: row; align-items: center; gap: 8px; height: 34px; padding: 0 4px; font-weight: 400; cursor: pointer; }
+.export-pick label:hover { background: var(--hover); }
+.export-pick label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .export-section { min-width: 0; margin: 0; padding: 14px 24px; border: 0; border-top: 1px solid var(--border); }
 .export-dialog .export-footer { display: flex; align-items: center; gap: 10px; margin: 0; }
 .export-footer > :is(.muted, .export-error) { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }

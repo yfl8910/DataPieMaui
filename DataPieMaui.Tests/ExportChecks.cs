@@ -5,6 +5,11 @@ using DataPieMaui.Services;
 using DataPieMaui.Services.Shared;
 using DataPieMaui.ViewModels;
 using DBUtil;
+using DataPieMaui.Components.Pages;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Data.SqlClient;
 
 internal static class ExportChecks
@@ -154,7 +159,11 @@ internal static class ExportChecks
             Check(!await Choose(monthly, "Discard changes", false) && export.PlanId == second && Item(context, "Orders").Export.Rows == 5, "Declining lost the unsaved changes");
             Check(await Choose(monthly, "Discard changes", true) && export.Output.Separator == "\t" && Item(context, "Orders").Export.Rows == 100, "Unsaved edits changed the plan");
             Check(await export.SelectPlanAsync(second) && !export.IsPlanModified, "Switching unchanged plans failed"); Item(context, "Orders").Export.Rows = 5;
-            Check(await export.SelectPlanAsync(0) && export.PlanId == 0 && Item(context, "Orders") is { Selected: true, Export.Rows: 5 }, "Leaving a plan lost the current choices");
+            Check(!await Choose(0, "Discard changes", false) && export.PlanId == second && Item(context, "Orders") is { Selected: true, Export.Rows: 5 }, "Declining to leave a plan lost the changes");
+            bool Empty() => export.PlanId == 0 && !context.Exports.Any(x => x.Selected || !x.Export.IsDefault) && export.Output is { Csv: false, Folder: "", ItemName: "" };
+            Check(await Choose(0, "Discard changes", true) && Empty(), "Leaving a changed plan kept its objects or settings");
+            Check(await export.SelectPlanAsync(second) && await export.SelectPlanAsync(0) && Empty(), "Leaving an unchanged plan kept its objects or settings");
+            Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 5;
             Check(!await Choose(monthly, "Replace selection", false) && export.PlanId == 0 && Item(context, "Orders").Export.Rows == 5, "Declining replaced the selection");
             Check(await Choose(second, "Replace selection", true), "Plan was not opened"); var removing = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await removing;
             foreach (var item in context.Exports) item.Selected = item.Name == "Words";
@@ -167,6 +176,53 @@ internal static class ExportChecks
             foreach (var item in context.Exports) item.Selected = false;
             await export.SelectPlanAsync(export.Plans[0].Id); var deleting = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await deleting;
             Check(export.Plans.Count == 0 && export.PlanId == 0, "Plan was not deleted");
+        });
+        await test("Closing a custom export clears its objects and settings and asks only when something would be lost", async () =>
+        {
+            var context = await Open(); var export = context.Exporting; desktop.Folder = output;
+            bool Cleared() => context.Exports.All(x => !x.Selected && x.Export.IsDefault) && export.Output is { Csv: false, Separate: false, Folder: "", FileName: "", ItemName: "" } && export.PlanId == 0 && export.Files.Count == 0;
+            async Task<bool> Asked(bool accept)
+            {
+                var closing = export.CloseAsync(); var dialog = await Dialog(context);
+                Check(dialog.Title == "Close custom export" && dialog.ChineseCancel == "继续编辑", "Wrong question"); context.Dialogs.Complete(accept); return await closing;
+            }
+            Item(context, "Orders").Selected = Item(context, "Totals").Selected = true;
+            Check(await export.CloseAsync() && Cleared(), "A plain selection was kept or needed a confirmation");
+            Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 2; export.Output.Csv = true;
+            Check(!await Asked(false) && Item(context, "Orders") is { Selected: true, Export.Rows: 2 } && export.Output.Csv, "Continuing lost the settings");
+            Check(await Asked(true) && Cleared(), "Settings were not cleared");
+            export.Output.FileName = "x"; Check(await Asked(true) && Cleared(), "A changed file name was not noticed");
+            // Exported settings are not lost work.
+            Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 2; export.Output.Csv = true; export.Output.ItemName = "close"; await export.ExportAsync();
+            Check(export.Files.Count == 1 && await export.CloseAsync() && Cleared() && File.Exists(Path.Combine(output, "close.csv")), "Closing after an export failed");
+            // A saved plan stays available.
+            Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 2; Check(await export.SavePlanAsync("Close"), "Plan was not saved"); int id = export.PlanId;
+            Check(await export.CloseAsync() && Cleared() && export.Plans.Any(p => p.Id == id), "Closing an unchanged plan failed");
+            await export.SelectPlanAsync(id); Check(Item(context, "Orders").Export.Rows == 2, "Closing changed the saved plan"); Item(context, "Orders").Export.Rows = 3;
+            Check(!await Asked(false) && export.PlanId == id && await Asked(true) && Cleared(), "Changed plan was closed without asking");
+            context.State.Busy = true; Check(!await export.CloseAsync(), "Closed during an operation"); context.State.Busy = false;
+        });
+        await test("Objects can be added inside the custom export window", async () =>
+        {
+            var controller = new WorkspaceController(desktop, store); var context = controller.Context;
+            await context.Database.ConnectAsync(new("SQLITE", connection, "Shop")); context.State.DatabaseType = "SQLITE"; context.LoadExportObjects(false);
+            await using var services = new ServiceCollection().AddLogging().AddSingleton<Microsoft.JSInterop.IJSRuntime>(new NoJs()).BuildServiceProvider();
+            using var renderer = new ComponentEventRenderer(services, services.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var click = new MouseEventArgs();
+                int id = await renderer.Mount(new CascadingValue<WorkspaceController>(), new() { ["Value"] = controller, ["ChildContent"] = (RenderFragment)(builder => { builder.OpenComponent<ExportPage>(0); builder.CloseComponent(); }) });
+                await renderer.Fire(id, "data-custom-export", "True", "onclick", click);
+                await renderer.Fire(id, "data-add-objects", "True", "onclick", click);
+                await renderer.Fire(id, "data-pick", "Orders", "onchange", new ChangeEventArgs { Value = true });
+                await renderer.Fire(id, "data-pick-kind", "View", "onclick", click);
+                await renderer.Fire(id, "data-pick", "Totals", "onchange", new ChangeEventArgs { Value = true });
+                await renderer.Fire(id, "data-pick-done", "True", "onclick", click);
+                Check(context.Exports.Where(x => x.Selected).Select(x => x.Name).SequenceEqual(["Orders", "Totals"]), "Objects were not added");
+                await renderer.Fire(id, "data-dismiss", "True", "onclick", click);
+                bool open = true; try { await renderer.Fire(id, "data-add-objects", "True", "onclick", click); } catch (Exception ex) when (ex.Message.StartsWith("Missing event")) { open = false; }
+                Check(!open && !context.Exports.Any(x => x.Selected), "The window did not close or kept its selection");
+            });
         });
     }
 
@@ -193,6 +249,12 @@ internal static class ExportChecks
             }
         }
         finally { On("master", $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+    }
+
+    private sealed class NoJs : Microsoft.JSInterop.IJSRuntime
+    {
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => ValueTask.FromResult(default(T)!);
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args) => ValueTask.FromResult(default(T)!);
     }
 
     private sealed class Desktop : IDesktopServices

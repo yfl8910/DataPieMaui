@@ -98,10 +98,11 @@ Under **Batch export**, select objects on the Tables or Views tab; Select all af
 
 **Custom export…** opens a separate window. Its settings apply only to custom exports, not to the two export buttons on the page:
 
-- **Objects**: click an object to choose its fields, add one filter, or limit the rows. Date filters include **This month** and **Last month**, calculated when the export runs. In SQLite, dates must start like `2026-01-31`; other formats are reported instead of being skipped.
+- **Objects**: the window starts with the objects selected on the page; **+ Add tables or views** adds more. Click an object to choose its fields, add one filter, or limit the rows. Date filters include **This month** and **Last month**, calculated when the export runs. In SQLite, dates must start like `2026-01-31`; other formats are reported instead of being skipped.
 - **Format**: encoding, separator, and the Excel writer are under **More options**. Excel writes one workbook or one file per object. CSV writes one file per object, in UTF-8 by default; choose GBK for programs that need it.
 - **File name**: use `{date}` and `{time}`, and `{name}` when each object has its own file. You are asked before files are replaced, and a failed export keeps the old files.
-- **Export plan**: **Save as plan** stores the selected objects and all settings for next time. You are asked before unsaved changes are discarded or your selection is replaced. Plans are kept on this computer and belong to the current database; they no longer appear if its file path or server changes. Deleted objects are reported and skipped.
+- **Export plan**: **Save as plan** stores the selected objects and all settings for next time. Going back to **No plan** clears the selected objects and settings. You are asked before unsaved changes are discarded or your selection is replaced. Plans are kept on this computer and belong to the current database; they no longer appear if its file path or server changes. Deleted objects are reported and skipped.
+- **Close**: closing the window clears the selected tables and views and all settings of this export. Saved plans are kept. You are asked first if the settings were neither exported nor saved.
 
 Under **Stored procedures**, select and run procedures without parameters, or use **Run with parameters** for an individual SQL Server procedure. Enter values and click **Review and run…**; review and confirm. NULL and Omit are available. After a failure or timeout, check the database state before retrying. Some views and procedures support editing, diff review, and confirmed saving from the definition viewer.
 
