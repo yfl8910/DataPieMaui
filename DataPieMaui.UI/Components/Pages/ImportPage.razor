@@ -10,10 +10,7 @@
         <div class="import-target-actions">
             <button @onclick="EditImportTableAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Query&Edit", "查询并编辑")</button>
             <button @onclick="ExportTemplateAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Export template", "导出模板")</button>
-            <details class="object-browser-more">
-                <summary>@L("More", "更多")</summary>
-                <div><button class="danger" @onclick="ClearTableAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Clear data", "清空数据")</button></div>
-            </details>
+            <button class="danger" @onclick="ClearTableAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Clear data", "清空数据")</button>
         </div>
     </div>
     <TableImportView Form="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnReview="ReviewImportAsync" OnComplete="ImportAsync" />

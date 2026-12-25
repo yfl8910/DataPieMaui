@@ -155,7 +155,7 @@ The left side lists tables and views with a search box; double-click a name to g
 
 ### Import data layout and validation
 
-The top card contains **Target table**, **Query&Edit**, **Export template**, and a **More** menu with **Clear data**. The selected SQL Server schema/table identity is used consistently for editing, file/folder import, template export and clearing data. Excel worksheets and SQLite source tables still match the original unqualified table name. Below it, **Import a file** and **Batch import** switch the content inside one shared white card. The target table and file/folder paths remain available when switching tabs or navigating away.
+The top card contains **Target table**, **Query&Edit**, **Export template**, and **Clear data**. The selected SQL Server schema/table identity is used consistently for editing, file/folder import, template export and clearing data. Excel worksheets and SQLite source tables still match the original unqualified table name. Below it, **Import a file** and **Batch import** switch the content inside one shared white card. The target table and file/folder paths remain available when switching tabs or navigating away.
 
 SQL Server bulk import uses a 600-second timeout, including when field-length validation is enabled.
 

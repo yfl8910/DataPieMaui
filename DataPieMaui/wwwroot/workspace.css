@@ -337,7 +337,6 @@ dt { color: var(--muted); } dd { margin: 0; }
 
 .import-options { margin-top: 14px; font-size: 13px; color: var(--text-soft); }
 .import-options summary > span { margin-left: 10px; font-size: 12px; color: var(--muted); }
-.import-target-actions .object-browser-more > summary { display: flex; align-items: center; min-height: 38px; border-color: var(--border-strong); border-radius: 7px; font-size: 14px; }
 
 .connection-list-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .connection-list-heading h2 { margin: 0; }
