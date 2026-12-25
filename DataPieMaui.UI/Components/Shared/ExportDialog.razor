@@ -231,7 +231,7 @@
     private string DefaultName => Service.Output.OnePerObject ? L("{name}", "{名称}") : Database.Connection?.DisplayName + L("_{date}", "_{日期}");
     private string EffectiveName => string.IsNullOrWhiteSpace(FileName) ? DefaultName : FileName;
     private bool HasDate => EffectiveName.Contains("{date}") || EffectiveName.Contains("{日期}");
-    protected override Task OnInitializedAsync() { Service.ClearFiles(); return Service.LoadPlansAsync(); }
+    protected override Task OnInitializedAsync() { Service.Begin(); return Service.LoadPlansAsync(); }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)

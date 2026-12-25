@@ -243,14 +243,14 @@ public sealed class QueryResultArchive : IDisposable
 
     public void Dispose() { lock (gate) { if (disposed) return; disposed = true; stream.Dispose(); } }
 
-    public void Export(string path, bool csv)
+    public void Export(string path, bool csv, bool formatted = false)
     {
         using var readable = OpenReadStream();
         using var input = new BinaryReader(readable, Encoding.UTF8, true);
         using var rows = new ArchiveReader(input, columns, types, RowCount, csv);
         if (!csv)
         {
-            ExcelExporter.Save(path, rows, "Query", new ExcelExportOptions { Formatted = false });
+            ExcelExporter.Save(path, rows, "Query", new ExcelExportOptions { Formatted = formatted });
             return;
         }
         string temporary = Path.GetFullPath(path) + "." + Guid.NewGuid().ToString("N") + ".tmp";

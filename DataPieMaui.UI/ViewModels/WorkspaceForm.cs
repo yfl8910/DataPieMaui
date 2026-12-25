@@ -14,7 +14,21 @@ public sealed class WorkspaceForm
     public string ProcedureTab { get; set; } = "WithoutParameters";
     public string ProcedureSearch { get; set; } = "";
     public string ExportTab { get; set; } = "Table";
-    public string ExcelExportMode { get; set; } = "standard";
+    /// <summary>The Excel writer: "standard", "formatted" or "mini". The application remembers it.</summary>
+    public string ExcelExportMode
+    {
+        get;
+        set
+        {
+            value = value is "formatted" or "mini" ? value : "standard";
+            if (field == value) return;
+            field = value;
+            ExcelExportModeChanged?.Invoke(value);
+        }
+    } = "standard";
+    public event Action<string>? ExcelExportModeChanged;
+    /// <summary>Exports without a choice of their own are formatted too.</summary>
+    public bool FormattedExcel => ExcelExportMode == "formatted";
     public string ExportSearch { get; set; } = "";
     // Empty until the connection page decides between the saved list and a new connection.
     public string ConnectionTab { get; set; } = "";

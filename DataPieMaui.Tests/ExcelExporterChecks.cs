@@ -90,6 +90,24 @@ internal static class ExcelExporterChecks
             Check(widths[6] == 23 && widths[2] == 24 && widths.All(w => w is >= 12 and <= 45), "Column widths do not fit the text: " + string.Join(",", widths));
             return Task.CompletedTask;
         });
+        await test("Every Excel writer keeps dates that Excel cannot store as text", () =>
+        {
+            using var table = new DataTable(); table.Columns.Add("Day", typeof(DateTime));
+            table.Rows.Add(new DateTime(1753, 1, 1)); table.Rows.Add(new DateTime(1899, 12, 30, 8, 5, 0)); table.Rows.Add(new DateTime(1900, 1, 1)); table.Rows.Add(new DateTime(2026, 1, 5));
+            foreach (string mode in new[] { "standard", "formatted", "mini" })
+            {
+                string path = Path.Combine(root, "early-" + mode + ".xlsx");
+                using (var reader = table.CreateDataReader())
+                    if (mode == "standard") ExcelExporter.Save(path, reader, "Data", new ExcelExportOptions { Formatted = false });
+                    else ExcelIO.Save(path, reader, "Data", formatted: mode == "formatted");
+                using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
+                var values = loaded.Rows.Cast<DataRow>().Select(row => row[0]).ToArray();
+                Check(values[0] is "1753-01-01" && values[1] is "1899-12-30 08:05:00", mode + " damaged a date before 1900: " + string.Join(" | ", values));
+                Check(mode == "mini" ? values[2] is DateTime : values[2] is "1900-01-01", mode + " changed 1900-01-01: " + values[2]);
+                Check(values[3] is DateTime { Year: 2026, Month: 1, Day: 5 }, mode + " lost a normal date");
+            }
+            return Task.CompletedTask;
+        });
         await test("Standard Excel supports sequential sheets, safe unique names and empty sheets", () =>
         {
             string path = Path.Combine(root, "standard-sheets.xlsx");

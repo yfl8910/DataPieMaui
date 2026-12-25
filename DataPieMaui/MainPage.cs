@@ -11,6 +11,7 @@ public sealed class MainPage : ContentPage
     private const string LanguagePreference = "ui-language";
     private string language;
     private const string ThemePreference = "ui-theme";
+    private const string ExcelExportPreference = "excel-export";
     public WorkspaceController Workspace { get; }
     public bool HasPendingTableEdits => Workspace.Tabs.HasPendingEdits;
 
@@ -27,6 +28,8 @@ public sealed class MainPage : ContentPage
         Directory.CreateDirectory(directory);
         ErrorLog.Start(Path.Combine(directory, "logs"));
         Workspace = new WorkspaceController(desktop, Path.Combine(directory, "connections.db"), tabs);
+        Workspace.Context.Form.ExcelExportMode = Preferences.Default.Get(ExcelExportPreference, "standard");
+        Workspace.Context.Form.ExcelExportModeChanged += value => Preferences.Default.Set(ExcelExportPreference, value);
         try { _ = Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch
         {

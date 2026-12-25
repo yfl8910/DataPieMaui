@@ -108,7 +108,7 @@ namespace DataPieCore
                 {
                     var reader = new DeferredDataReader(dbAccess.CreateNewAccess, query);
                     readers.Add(reader);
-                    sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), reader);
+                    sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), new EarlyDateReader(reader));
                 }
 
                 OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, sheets, printHeader: true, configuration: CreateExportConfiguration()));
@@ -125,6 +125,13 @@ namespace DataPieCore
             return (int)watch.Elapsed.TotalSeconds;
         }
 
+        /// <summary>Saves one table, either ready to read or as a plain workbook.</summary>
+        public static void Save(string filePath, IDataReader reader, string sheetName, bool formatted)
+        {
+            if (formatted) ExcelExporter.Save(filePath, reader, sheetName);
+            else SaveMiniExcel(filePath, reader, sheetName);
+        }
+
         public static int SaveMiniExcel(string filePath, IDataReader reader, string sheetName)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
@@ -132,7 +139,7 @@ namespace DataPieCore
 
             var watch = Stopwatch.StartNew();
 
-            OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, reader, printHeader: true, sheetName: sheetName, configuration: CreateExportConfiguration()));
+            OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, new EarlyDateReader(reader), printHeader: true, sheetName: sheetName, configuration: CreateExportConfiguration()));
 
             watch.Stop();
             return (int)watch.Elapsed.TotalSeconds;
@@ -165,6 +172,23 @@ namespace DataPieCore
                 AutodetectSeparators = new[] { ',', ';', '\t', '|', '#' },
                 AnalyzeInitialCsvRows = sampleCsv ? 1000 : 0,
             });
+        }
+
+        /// <summary>Excel cannot show dates before 1900, so they are written as text.</summary>
+        private sealed class EarlyDateReader(IDataReader reader) : ForwardingDataReader
+        {
+            protected override IDataReader Reader => reader;
+            private static object Convert(object value) => value is DateTime { Year: < 1900 } date ? ExcelExporter.DateText(date) : value;
+            public override object GetValue(int i) => Convert(reader.GetValue(i));
+            public override object this[int i] => Convert(reader[i]);
+            public override object this[string name] => Convert(reader[name]);
+            public override int GetValues(object[] values)
+            {
+                int count = reader.GetValues(values);
+                for (int i = 0; i < count; i++) values[i] = Convert(values[i]);
+                return count;
+            }
+            public override void Dispose() => reader.Dispose();
         }
 
         private sealed class HeaderRowDataReader : ForwardingDataReader

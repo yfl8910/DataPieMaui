@@ -23,6 +23,7 @@ public sealed class ExcelExporter : IDisposable
     private const string Ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     // Indexes into cellXfs below. General and PlainDate belong to plain mode, the rest to formatted mode.
     private const string General = "0", Header = "1", PlainDate = "2", HeaderRight = "3", Text = "4", Whole = "5", Fraction = "6", DateOnly = "7", DateAndTime = "8", TextRight = "9";
+    // Excel has no dates before 1900 and counts a February 29, 1900, so dates before March 1900 would be shown wrong.
     private static readonly DateTime FirstExcelDate = new(1900, 3, 1);
     private enum ColumnKind { Text, Whole, Fraction, Date, DateTime }
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -161,8 +162,8 @@ public sealed class ExcelExporter : IDisposable
                     _ => CellText(value)
                 };
                 if (options.Formatted && value is decimal && text.Contains('.')) text = text.TrimEnd('0').TrimEnd('.');
-                bool oldDate = options.Formatted && value is DateTime early && early < FirstExcelDate;
-                if (oldDate) text = DisplayText(value, kinds[c]);
+                bool oldDate = value is DateTime early && early < FirstExcelDate;
+                if (oldDate) text = DateText((DateTime)value);
                 if (value is DateTime && !oldDate || value is bool || Numeric(value) && !NeedsText(value, text))
                 {
                     StartCell(c, rowReference, options.Formatted ? StyleOf(value, kinds[c]) : value is DateTime ? PlainDate : General);
@@ -249,6 +250,7 @@ public sealed class ExcelExporter : IDisposable
         bool => Text,
         _ => kind == ColumnKind.Fraction || HasFraction(value) ? Fraction : Whole
     };
+    internal static string DateText(DateTime date) => date.ToString(date.TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss", Invariant);
     private static string DisplayText(object value, ColumnKind kind) => value switch
     {
         null or DBNull => "",

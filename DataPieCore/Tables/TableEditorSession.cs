@@ -166,7 +166,7 @@ public sealed class TableEditorSession : IDisposable
     }
 
     // Export every row matching the applied search, independently of the current page.
-    public void ExportExcel(string path)
+    public void ExportExcel(string path, bool formatted = false)
     {
         var predicate = BuildPredicate(Conditions, AdvancedFilters);
         path = System.IO.Path.GetFullPath(path);
@@ -183,7 +183,7 @@ public sealed class TableEditorSession : IDisposable
                 string order = keys.Count > 0 ? " ORDER BY " + string.Join(",", keys.Select(Quote)) : "";
                 command.CommandText = $"SELECT * FROM {destination}{filter}{order}";
                 using var reader = SqlServerValueReader.Wrap(command.ExecuteReader());
-                ExcelIO.SaveMiniExcel(temporary, reader, "Data");
+                ExcelIO.Save(temporary, reader, "Data", formatted);
             }
             System.IO.File.Move(temporary, path, true);
         }

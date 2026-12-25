@@ -49,6 +49,7 @@
                 <option value="mini">MiniExcel</option>
             </select>
         </label>
+        @if (Form.FormattedExcel) { <p class="muted">@L("Also used when exporting from database objects, query results and the table editor.", "数据库对象、查询结果和表编辑器导出 Excel 时也使用这种格式。")</p> }
     </details>
     <div class="actions export-footer">
         <div role="status">

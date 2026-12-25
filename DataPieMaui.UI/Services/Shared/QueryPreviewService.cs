@@ -56,7 +56,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         var path = await Desktop.SaveAsync("Query preview", csv ? ".csv" : ".xlsx");
         if (path == null) return;
         watch.Start();
-        await Task.Run(() => snapshot.Export(path, csv));
+        bool formatted = Context.Form.FormattedExcel;
+        await Task.Run(() => snapshot.Export(path, csv, formatted));
         State.SetStatus($"Exported to {path}", $"已导出到 {path}");
     });
 

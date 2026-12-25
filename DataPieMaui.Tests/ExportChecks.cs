@@ -91,6 +91,30 @@ internal static class ExportChecks
             return context.Dialogs.Current ?? throw new Exception("Dialog did not open");
         }
         SelectableObject Item(WorkspaceContext context, string name) => context.Exports.Single(x => x.Name == name);
+        await test("The chosen Excel writer is reported for saving and used by every other Excel export", async () =>
+        {
+            var context = await Open(); var saved = new List<string>(); context.Form.ExcelExportModeChanged += saved.Add;
+            bool Formatted(string path)
+            {
+                using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+                using var reader = new StreamReader(zip.Entries.First(e => e.FullName.EndsWith("sheet1.xml")).Open());
+                return reader.ReadToEnd().Contains("showGridLines=\"0\"");
+            }
+            var orders = context.Database.Schema!.Tables.Single(t => t.Name == "Orders");
+            foreach (string mode in new[] { "formatted", "mini", "unknown" })
+            {
+                context.Form.ExcelExportMode = mode; bool formatted = mode == "formatted";
+                string table = Path.Combine(root, mode + "-table.xlsx"), query = Path.Combine(root, mode + "-query.xlsx"), edited = Path.Combine(root, mode + "-editor.xlsx");
+                desktop.Save = table; await context.TableActions.ExportExcelAsync(orders);
+                await context.Preview.LoadAsync(context.Results, "SELECT * FROM Orders", "Orders", new System.Diagnostics.Stopwatch());
+                desktop.Save = query; await context.Preview.ExportAsync(context.Results, context.Results.Current!, csv: false);
+                TableEditorSession.Open(connection, "SQLITE", "", "Orders").ExportExcel(edited, context.Form.FormattedExcel);
+                Check(new[] { table, query, edited }.All(path => Formatted(path) == formatted), mode + " was not applied to all exports");
+                context.Exporting.Begin(); Check(context.Exporting.Output.Engine == context.Form.ExcelExportMode && !context.Exporting.HasUnsavedSettings, "Custom export did not start with the chosen writer");
+            }
+            Check(saved.SequenceEqual(["formatted", "mini", "standard"]), "The writer was not reported for saving: " + string.Join(",", saved));
+            desktop.Save = null;
+        });
         string output = Path.Combine(root, "out"); Directory.CreateDirectory(output);
 
         await test("Export writes chosen fields to dated files, asks before replacing and keeps files on failure", async () =>
@@ -262,7 +286,8 @@ internal static class ExportChecks
         public string? Folder { get; set; }
         public (string, bool) Opened { get; private set; }
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
-        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public string? Save { get; set; }
+        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult(Save);
         public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
         public Task<string?> FolderAsync() => Task.FromResult(Folder);
         public Task OpenFileAsync(string path, bool inFolder) { Opened = (path, inFolder); return Task.CompletedTask; }

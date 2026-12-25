@@ -89,12 +89,13 @@ public sealed class TableActionService(WorkspaceContext context)
         table = Resolve(table);
         var path = await context.Desktop.SaveAsync(table.Name, ".xlsx");
         if (path == null) return;
+        bool formatted = context.Form.FormattedExcel;
         watch.Start();
         await Task.Run(() =>
         {
             using var access = context.Database.OpenAccess();
             using var reader = access.GetDataReader(TableSelection.SelectAll(table, Type));
-            ExcelIO.SaveMiniExcel(path, reader, table.Name);
+            ExcelIO.Save(path, reader, table.Name, formatted);
         });
         watch.Stop();
         context.State.SetStatus($"Export data completed in {watch.Elapsed.TotalSeconds:F1} s · File: {Path.GetFullPath(path)}",

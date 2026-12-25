@@ -20,13 +20,21 @@ public sealed class ExportService(WorkspaceContext context)
     /// <summary>Another database starts without choices or plans.</summary>
     internal void Reset()
     {
-        Output = new(); Files = []; Plans = []; PlanId = 0; Missing = [];
+        Output = NewOutput(); Files = []; Plans = []; PlanId = 0; Missing = [];
     }
+    // Starts with the Excel writer chosen on the export page.
+    private ExportOutput NewOutput() => new() { Engine = context.Form.ExcelExportMode };
     internal void ClearFiles() => Files = [];
+    /// <summary>Starts a custom export.</summary>
+    internal void Begin()
+    {
+        ClearFiles();
+        if (PlanId == 0 && Content([], Output) == Content([], new() { Engine = Output.Engine })) Output = NewOutput();
+    }
 
     /// <summary>Settings that are neither exported nor saved. A plain selection is quickly made again and does not count.</summary>
     internal bool HasUnsavedSettings => Files.Count == 0 && (PlanId != 0 ? IsPlanModified
-        : Selected.Any(x => !x.Export.IsDefault) || Content([], Output) != Content([], new()));
+        : Selected.Any(x => !x.Export.IsDefault) || Content([], Output) != Content([], NewOutput()));
 
     /// <summary>Ends a custom export: clears the selected objects and every setting. Saved plans stay. Returns false when the user keeps editing.</summary>
     public async Task<bool> CloseAsync()
@@ -42,7 +50,7 @@ public sealed class ExportService(WorkspaceContext context)
     private void Clear()
     {
         foreach (var item in context.Exports) { item.Selected = false; item.Export = new(); }
-        Output = new(); Files = []; PlanId = 0; Missing = [];
+        Output = NewOutput(); Files = []; PlanId = 0; Missing = [];
     }
 
     private ExportQuery Query(SelectableObject item) => new(Connection.DatabaseType, item.Schema, item.Name);

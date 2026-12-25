@@ -151,7 +151,7 @@ The left side lists tables and views with a search box; double-click a name to g
 
 ### Batch export
 
-**Export Excel** and **CSV folder** export all data of the selected tables and views. Under **Advanced export options**, **Formatted** shows decimals as `1,234.50`, fits column widths, freezes the header, and adds filters; the stored values are unchanged. **Custom export…** opens a separate window for one export: choose fields, a filter, or a row limit for each object, the file format, CSV encoding and separator, and a file name with `{date}`, `{time}`, or `{name}`. **Save as plan** stores the objects and settings for the current database. Closing the window clears settings that were not saved as a plan.
+**Export Excel** and **CSV folder** export all data of the selected tables and views. Under **Advanced export options**, **Formatted** shows decimals as `1,234.50`, fits column widths, freezes the header, and adds filters; the stored values are unchanged. The choice is remembered, and **Formatted** also applies to Excel exports from database objects, query results, and the table editor. **Custom export…** opens a separate window for one export: choose fields, a filter, or a row limit for each object, the file format, CSV encoding and separator, and a file name with `{date}`, `{time}`, or `{name}`. **Save as plan** stores the objects and settings for the current database. Closing the window clears settings that were not saved as a plan.
 
 ### Import data layout and validation
 

@@ -149,6 +149,7 @@ else if (DialogOpen)
     };
     [Parameter] public TableEditorSession Session { get; set; } = default!;
     [Parameter] public string ConnectionLabel { get; set; } = "";
+    [Parameter] public bool FormattedExcel { get; set; }
     private readonly HashSet<DataRow> selected = [];
     private readonly Dictionary<string, string> draft = new();
     private DataRow? editing;
@@ -262,7 +263,7 @@ else if (DialogOpen)
             var path = await Desktop.SaveAsync(Session.TableName, ".xlsx");
             if (path == null) return;
             message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
-            await Task.Run(() => Session.ExportExcel(path));
+            await Task.Run(() => Session.ExportExcel(path, FormattedExcel));
             message = L("Export completed · File: ", "导出完成，文件：") + System.IO.Path.GetFullPath(path);
         }
         catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = L("Export failed: ", "导出失败：") + L(ex); }
