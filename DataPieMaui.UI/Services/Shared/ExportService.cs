@@ -165,7 +165,7 @@ public sealed class ExportService(WorkspaceContext context)
                 {
                     progress.Report(output.Separate ? i : sheet);
                     using var reader = access.GetDataReader(sheets[sheet].Query);
-                    workbook.WriteSheet(sheets[sheet].Name, reader, new ExcelExportOptions { Formatted = false });
+                    workbook.WriteSheet(sheets[sheet].Name, reader, new ExcelExportOptions { Formatted = output.Engine == "formatted" });
                 }
                 workbook.Complete();
             }

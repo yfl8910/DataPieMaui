@@ -817,6 +817,17 @@ internal static class WorkspaceChecks
                     Check(xml.Descendants(ns + "row").Count() == 3 && !xml.Descendants(ns + "autoFilter").Any(), "Batch data or plain mode incorrect");
                 }
 
+                string formattedOutput = Path.Combine(root, "batch-formatted.xlsx");
+                desktop.Save = () => Task.FromResult<string?>(formattedOutput);
+                await exportPage.ExportBatchAsync("formatted");
+                using (var formattedZip = System.IO.Compression.ZipFile.OpenRead(formattedOutput))
+                foreach (string name in new[] { "sheet1", "sheet2" })
+                {
+                    using var stream = formattedZip.GetEntry("xl/worksheets/" + name + ".xml")!.Open();
+                    var xml = System.Xml.Linq.XDocument.Load(stream);
+                    Check(xml.Descendants(ns + "row").Count() == 3 && xml.Descendants(ns + "autoFilter").Any(), "Formatted batch export lost rows or formatting");
+                }
+
                 string miniOutput = Path.Combine(root, "batch-mini.xlsx");
                 desktop.Save = () => Task.FromResult<string?>(miniOutput);
                 await exportPage.ExportBatchAsync("mini");

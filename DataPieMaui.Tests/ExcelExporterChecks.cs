@@ -33,10 +33,10 @@ internal static class ExcelExporterChecks
                 Check(!xml.Descendants(Ns + "f").Any() && Cell("A2").Descendants(Ns + "t").Single().Value == "=1+1", "Text became a formula");
                 Check(Cell("E2").Descendants(Ns + "t").Single().Value == "1234567890123456789", "Long ID precision was lost");
                 Check(Cell("B2").Element(Ns + "v")!.Value == "0.125" && (string?)Cell("D2").Attribute("t") == "b", "Typed values changed");
-                Check((string?)Cell("C2").Attribute("s") == "2", "Date lost its readable date format");
+                Check((string?)Cell("C2").Attribute("s") == (formatted ? "8" : "2"), "Date lost its readable date format");
                 Check(xml.Descendants(Ns + "row").Count() == 3, "Worksheet row count changed");
                 Check(xml.Descendants(Ns + "pane").Any() == formatted && xml.Descendants(Ns + "cols").Any() == formatted && xml.Descendants(Ns + "autoFilter").Any() == formatted, "Formatting mode did not control layout");
-                Check((string?)Cell("B2").Attribute("s") == "0" && (string?)Cell("A1").Attribute("s") == (formatted ? "1" : "0"), "Plain export retained decorative formats");
+                Check((string?)Cell("B2").Attribute("s") == (formatted ? "6" : "0") && (string?)Cell("A1").Attribute("s") == (formatted ? "1" : "0"), "Plain export retained decorative formats");
                 using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
                 Check(loaded.Rows.Count == 2 && Convert.ToString(loaded.Rows[0]["Id"]) == "1234567890123456789", "Workbook could not be read back");
             }
@@ -52,11 +52,42 @@ internal static class ExcelExporterChecks
             table.Rows.Add(-1000000000000000L, 1000000000000000UL, -1234567890123.450m);
             using var reader = table.CreateDataReader();
             string path = Path.Combine(root, "precision.xlsx");
-            ExcelExporter.Save(path, reader);
+            ExcelExporter.Save(path, reader, options: new ExcelExportOptions { Formatted = false });
             using var zip = ZipFile.OpenRead(path);
             var rows = Read(zip, "xl/worksheets/sheet1.xml").Descendants(Ns + "row").ToArray();
             Check(rows[1].Descendants(Ns + "v").Select(v => v.Value).SequenceEqual(["-999999999999999", "999999999999999", "-1234567890123.45"]), "15-digit values must remain numeric");
             Check(rows[2].Descendants(Ns + "t").Select(t => t.Value).SequenceEqual(["-1000000000000000", "1000000000000000", "-1234567890123.450"]), "16-digit values must retain exact text");
+            return Task.CompletedTask;
+        });
+        await test("Formatted Excel shows two decimals and short dates without changing values", () =>
+        {
+            using var table = new DataTable();
+            foreach (var (name, type) in new[] { ("Id", typeof(int)), ("Amount", typeof(object)), ("Money", typeof(decimal)), ("Day", typeof(DateTime)), ("Moment", typeof(DateTime)), ("Whole", typeof(decimal)), ("客户名称", typeof(string)) })
+                table.Columns.Add(name, type);
+            var day = new DateTime(2026, 1, 5);
+            table.Rows.Add(10248, 5L, 1234567890123.4500m, day, day, 12m, new string('中', 10));
+            table.Rows.Add(10249, 1280.125, 19201.8750m, new DateTime(1753, 1, 1), day.AddHours(9), 13m, "x");
+            table.Rows.Add(10250, DBNull.Value, 12345678901234.567m, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+            for (int i = 0; i < 200; i++) table.Rows.Add(i, 7L, 1m, day, day, 1m, "y");
+            table.Rows.Add(1, 8L, 0.0035m, day.AddMinutes(1), day, 1.5m, "last");
+            string path = Path.Combine(root, "formatted.xlsx");
+            using var reader = table.CreateDataReader();
+            ExcelExporter.Save(path, reader, "Orders");
+            using var zip = ZipFile.OpenRead(path);
+            var xml = Read(zip, "xl/worksheets/sheet1.xml");
+            var formats = Read(zip, "xl/styles.xml").Descendants(Ns + "cellXfs").Single().Elements(Ns + "xf").Select(x => (int)x.Attribute("numFmtId")!).ToArray();
+            var cells = xml.Descendants(Ns + "c").ToDictionary(c => (string)c.Attribute("r")!);
+            int Format(string cell) => formats[(int)cells[cell].Attribute("s")!];
+            string Value(string cell) => cells[cell].Element(Ns + "v")!.Value;
+            Check(formats.Length == 10 && Format("A2") == 1 && Format("F2") == 1, "Whole numbers must not get separators or decimals");
+            Check(new[] { "B2", "B3", "B205", "C2", "C3", "C205", "F205" }.All(cell => Format(cell) == 4), "A decimal column did not use 1,234.50 throughout");
+            Check(Value("B3") == "1280.125" && Value("C2") == "1234567890123.45" && Value("C205") == "0.0035", "Formatting changed a stored value");
+            Check(cells["C4"].Descendants(Ns + "t").Single().Value == "12345678901234.567", "A 17-digit number lost precision");
+            Check(Format("D2") == 166 && Format("D205") == 165 && Format("E2") == 165, "Dates did not show the right amount of detail");
+            Check(cells["D3"].Descendants(Ns + "t").Single().Value == "1753-01-01", "A date Excel cannot store was damaged");
+            Check(cells.Count == 205 * 7 && cells["G4"].IsEmpty, "Empty cells broke the row lines");
+            var widths = xml.Descendants(Ns + "col").Select(c => (int)c.Attribute("width")!).ToArray();
+            Check(widths[6] == 23 && widths[2] == 24 && widths.All(w => w is >= 12 and <= 45), "Column widths do not fit the text: " + string.Join(",", widths));
             return Task.CompletedTask;
         });
         await test("Standard Excel supports sequential sheets, safe unique names and empty sheets", () =>

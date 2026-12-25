@@ -161,7 +161,7 @@
                     else
                     {
                         <select aria-label="@L("Excel writer", "Excel 导出引擎")" value="@output.Engine" @onchange="e => Change(() => output.Engine = (string)e.Value!)">
-                            <option value="standard">@L("Standard writer", "标准引擎")</option><option value="mini">MiniExcel</option>
+                            <option value="standard">@L("Standard writer", "标准引擎")</option><option value="formatted">@L("Formatted", "格式化导出")</option><option value="mini">MiniExcel</option>
                         </select>
                     }
                 </div>

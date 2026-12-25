@@ -41,11 +41,12 @@
         </details>
     }
     <details class="export-details">
-        <summary>@L("Advanced export options", "高级导出选项")</summary>
+        <summary>@L("Advanced export options", "高级导出选项") <span class="muted">· @(Form.ExcelExportMode switch { "mini" => "MiniExcel", "formatted" => L("Formatted", "格式化导出"), _ => L("Standard", "标准") })</span></summary>
         <label>@L("Excel writer", "Excel 导出引擎")
             <select @bind="Form.ExcelExportMode">
-                <option value="mini">MiniExcel</option>
                 <option value="standard">@L("Standard (plain workbook)", "标准（无额外样式）")</option>
+                <option value="formatted">@L("Formatted (1,234.50)", "格式化导出（千分位、两位小数）")</option>
+                <option value="mini">MiniExcel</option>
             </select>
         </label>
     </details>
@@ -97,7 +98,7 @@
 
     public Task ExportBatchAsync(string mode) => RunAsync("Batch export", async watch =>
     {
-        if (mode is not ("standard" or "mini" or "csv")) throw new ArgumentException("Unsupported export format.", nameof(mode));
+        if (mode is not ("standard" or "formatted" or "mini" or "csv")) throw new ArgumentException("Unsupported export format.", nameof(mode));
         var selected = Exports.Where(x => x.Selected).ToArray();
         if (selected.Length == 0) throw new InvalidOperationException(L("Select the tables or views to export.", "请选择要导出的表或视图。"));
         string type = Type;
@@ -119,13 +120,13 @@
         await Task.Run(() =>
         {
             using var access = Database.OpenAccess();
-            if (mode == "standard")
+            if (mode is "standard" or "formatted")
             {
                 using var workbook = new ExcelExporter(path);
                 foreach (var source in sources)
                 {
                     using var reader = access.GetDataReader(source.Query);
-                    workbook.WriteSheet(source.Name, reader, new ExcelExportOptions { Formatted = false });
+                    workbook.WriteSheet(source.Name, reader, new ExcelExportOptions { Formatted = mode == "formatted" });
                 }
                 workbook.Complete();
             }

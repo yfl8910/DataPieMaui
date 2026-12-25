@@ -103,7 +103,7 @@ SQL 查询页左侧显示可搜索的表与视图名称列表。双击名称生�
 
 ### Batch export：批量导出
 
-通过 **Tables / Views** TAB 选择对象，支持 Excel（Standard）或 Excel（MiniExcel）多工作表导出，以及每个对象一个文件的 CSV 导出。两个 TAB 的选择会保留；Select all 只作用于当前分类。CSV 同名文件覆盖前需要确认。**自定义导出…** 在弹出窗口中设置字段、筛选、行数、CSV 编码和带日期的文件名，并可保存为导出方案。
+通过 **Tables / Views** TAB 选择对象，支持 Excel（标准、格式化导出或 MiniExcel）多工作表导出，以及每个对象一个文件的 CSV 导出。两个 TAB 的选择会保留；Select all 只作用于当前分类。CSV 同名文件覆盖前需要确认。**自定义导出…** 在弹出窗口中设置字段、筛选、行数、CSV 编码和带日期的文件名，并可保存为导出方案。
 
 每个表或视图的 **Query data** 与导出勾选独立，复用查询结果标签页，不改变 SQL editor。视图旁的 **View definition** 按需读取 SQL 定义。
 

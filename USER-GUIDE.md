@@ -142,7 +142,7 @@ For a SQLite destination, shared columns are matched case-insensitively and extr
 
 ## 6. Batch export and stored procedures
 
-Under **Batch export**, select objects on the Tables or Views tab; Select all affects the current tab only. Click **Export Excel** or **CSV folder** and choose a destination to export all data. Per-object query and definition buttons do not change export selections.
+Under **Batch export**, select objects on the Tables or Views tab; Select all affects the current tab only. Click **Export Excel** or **CSV folder** and choose a destination to export all data. For a workbook that is ready to read, choose **Formatted** under **Advanced export options**: decimals show thousands separators and two decimal places, dates without a time show only the date, and the header stays visible with filters. Only the display changes; cells keep the full values. Numbers longer than 15 digits are saved as text, because Excel cannot store them exactly. Per-object query and definition buttons do not change export selections.
 
 **Custom export…** opens a separate window. Its settings apply only to custom exports, not to the two export buttons on the page:
 

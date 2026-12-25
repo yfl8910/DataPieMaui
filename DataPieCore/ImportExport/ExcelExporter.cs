@@ -13,7 +13,7 @@ namespace DataPieCore;
 
 public sealed class ExcelExportOptions
 {
-    // Plain mode keeps only the date number format needed to display typed dates.
+    // Formatted mode changes only how values are shown. Plain mode keeps only the date format needed to display typed dates.
     public bool Formatted { get; init; } = true;
 }
 
@@ -21,6 +21,10 @@ public sealed class ExcelExportOptions
 public sealed class ExcelExporter : IDisposable
 {
     private const string Ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    // Indexes into cellXfs below. General and PlainDate belong to plain mode, the rest to formatted mode.
+    private const string General = "0", Header = "1", PlainDate = "2", HeaderRight = "3", Text = "4", Whole = "5", Fraction = "6", DateOnly = "7", DateAndTime = "8", TextRight = "9";
+    private static readonly DateTime FirstExcelDate = new(1900, 3, 1);
+    private enum ColumnKind { Text, Whole, Fraction, Date, DateTime }
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     private readonly string path, temporary;
     private readonly ZipArchive zip;
@@ -36,12 +40,23 @@ public sealed class ExcelExporter : IDisposable
         {
             styles = XDocument.Parse("""
                 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-                <numFmts count="1"><numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm:ss"/></numFmts>
-                <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>
-                <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF334E68"/><bgColor indexed="64"/></patternFill></fill></fills>
-                <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+                <numFmts count="2"><numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm:ss"/><numFmt numFmtId="166" formatCode="yyyy-mm-dd"/></numFmts>
+                <fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FF1F4F43"/><name val="Microsoft YaHei"/></font><font><sz val="10"/><color rgb="FF262D38"/><name val="Microsoft YaHei"/></font></fonts>
+                <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6F0EB"/><bgColor indexed="64"/></patternFill></fill></fills>
+                <borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FF8FB8A9"/></bottom><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE3E7EC"/></bottom><diagonal/></border></borders>
                 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-                <cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
+                <cellXfs count="10">
+                <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+                <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+                <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+                <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="2"/></xf>
+                <xf numFmtId="0" fontId="2" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+                <xf numFmtId="1" fontId="2" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+                <xf numFmtId="4" fontId="2" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+                <xf numFmtId="166" fontId="2" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+                <xf numFmtId="165" fontId="2" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+                <xf numFmtId="0" fontId="2" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
+                </cellXfs>
                 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
                 </styleSheet>
                 """);
@@ -72,6 +87,8 @@ public sealed class ExcelExporter : IDisposable
         sheets.Add(SafeSheetName(name, sheets));
         var names = Enumerable.Range(0, count).Select(reader.GetName).ToArray();
         var columnNames = Enumerable.Range(0, count).Select(Column).ToArray();
+        // Asked before the sample, because a reader may not describe its columns after the last row.
+        var types = options.Formatted ? Enumerable.Range(0, count).Select(reader.GetDataTypeName).ToArray() : null;
         var sample = new List<object[]>();
         while (options.Formatted && sample.Count < 200 && reader.Read()) { var values = new object[count]; reader.GetValues(values); sample.Add(values); }
         using var sheet = zip.CreateEntry($"xl/worksheets/sheet{sheets.Count}.xml").Open();
@@ -96,34 +113,45 @@ public sealed class ExcelExporter : IDisposable
             if (value.Length > 32767) throw new InvalidOperationException("A cell exceeds Excel's 32,767 character limit.");
             xml.WriteString(ExcelText(value)); xml.WriteEndElement(); xml.WriteEndElement(); xml.WriteEndElement();
         }
+        var kinds = new ColumnKind[count];
         Start("worksheet");
         if (options.Formatted)
         {
-            Start("sheetViews"); Start("sheetView"); Attr("workbookViewId", 0);
+            for (int c = 0; c < count; c++) kinds[c] = KindOf(types[c] ?? "", sample.Select(row => row[c]));
+            Start("sheetViews"); Start("sheetView"); Attr("showGridLines", 0); Attr("workbookViewId", 0);
             Empty("pane", ("ySplit", 1), ("topLeftCell", "A2"), ("activePane", "bottomLeft"), ("state", "frozen"));
             xml.WriteEndElement(); xml.WriteEndElement();
             Start("cols");
             for (int c = 0; c < count; c++)
             {
-                int width = names[c].Length;
-                foreach (var row in sample) width = Math.Max(width, (Convert.ToString(row[c], Invariant) ?? "").Length);
-                Empty("col", ("min", c + 1), ("max", c + 1), ("width", Math.Clamp(width + 2, 12, 45)), ("customWidth", 1));
+                // The header also holds the filter button.
+                int width = DisplayWidth(names[c]) + 3;
+                foreach (var row in sample) width = Math.Max(width, DisplayWidth(DisplayText(row[c], kinds[c])));
+                // Rows after the sample may hold larger numbers, which Excel would show as ####.
+                Empty("col", ("min", c + 1), ("max", c + 1), ("width", Math.Clamp(width + 3, kinds[c] == ColumnKind.Fraction ? 16 : 12, 45)), ("customWidth", 1));
             }
             xml.WriteEndElement();
         }
         Start("sheetData"); Start("row"); Attr("r", 1);
-        if (options.Formatted) { Attr("ht", 30); Attr("customHeight", 1); }
-        for (int c = 0; c < count; c++) TextCell(c, "1", names[c], options.Formatted ? "1" : "0");
+        if (options.Formatted) { Attr("ht", 28); Attr("customHeight", 1); }
+        for (int c = 0; c < count; c++)
+            TextCell(c, "1", names[c], !options.Formatted ? General : kinds[c] is ColumnKind.Whole or ColumnKind.Fraction ? HeaderRight : Header);
         xml.WriteEndElement(); int rowNumber = 1;
         void Row(object[] values)
         {
             if (++rowNumber > 1048576) throw new InvalidOperationException("Worksheet exceeds Excel's row limit (including the header).");
             string rowReference = rowNumber.ToString(Invariant);
             Start("row"); Attr("r", rowReference);
+            if (options.Formatted) { Attr("ht", 20); Attr("customHeight", 1); }
             for (int c = 0; c < count; c++)
             {
                 object value = values[c];
-                if (value is null or DBNull) continue;
+                if (value is null or DBNull)
+                {
+                    // An empty cell keeps the row line unbroken.
+                    if (options.Formatted) { StartCell(c, rowReference, Text); xml.WriteEndElement(); }
+                    continue;
+                }
                 if (value is double d && !double.IsFinite(d) || value is float f && !float.IsFinite(f))
                     throw new InvalidOperationException("Excel cannot store a nonfinite numeric value.");
                 string text = value switch
@@ -132,14 +160,17 @@ public sealed class ExcelExporter : IDisposable
                     bool flag => flag ? "1" : "0",
                     _ => CellText(value)
                 };
-                if (value is DateTime or bool || Numeric(value) && !NeedsText(value, text))
+                if (options.Formatted && value is decimal && text.Contains('.')) text = text.TrimEnd('0').TrimEnd('.');
+                bool oldDate = options.Formatted && value is DateTime early && early < FirstExcelDate;
+                if (oldDate) text = DisplayText(value, kinds[c]);
+                if (value is DateTime && !oldDate || value is bool || Numeric(value) && !NeedsText(value, text))
                 {
-                    StartCell(c, rowReference, value is DateTime ? "2" : "0");
+                    StartCell(c, rowReference, options.Formatted ? StyleOf(value, kinds[c]) : value is DateTime ? PlainDate : General);
                     if (value is bool) Attr("t", "b");
                     Start("v"); xml.WriteString(text);
                     xml.WriteEndElement(); xml.WriteEndElement();
                 }
-                else TextCell(c, rowReference, text, "0");
+                else TextCell(c, rowReference, text, !options.Formatted ? General : Numeric(value) ? TextRight : Text);
             }
             xml.WriteEndElement();
         }
@@ -199,6 +230,34 @@ public sealed class ExcelExporter : IDisposable
         try { zip.Dispose(); }
         finally { disposed = true; if (File.Exists(temporary)) File.Delete(temporary); }
     }
+    private static bool HasFraction(object value) => value is double or float || value is decimal number && number.Scale > 0;
+    // Databases may return whole numbers for some rows of a decimal column, so the column decides how its numbers look.
+    private static ColumnKind KindOf(string type, IEnumerable<object> sample)
+    {
+        var values = sample.Where(value => value is not (null or DBNull)).ToList();
+        bool numbers = values.All(Numeric);
+        if (numbers && (values.Any(HasFraction) || System.Text.RegularExpressions.Regex.IsMatch(type,
+            @"real|floa|doub|money|(decimal|numeric)\s*\(\s*\d+\s*,\s*0*[1-9]", System.Text.RegularExpressions.RegexOptions.IgnoreCase))) return ColumnKind.Fraction;
+        if (values.Count == 0) return ColumnKind.Text;
+        if (numbers) return ColumnKind.Whole;
+        if (!values.All(value => value is DateTime)) return ColumnKind.Text;
+        return values.Cast<DateTime>().All(date => date.TimeOfDay == TimeSpan.Zero) ? ColumnKind.Date : ColumnKind.DateTime;
+    }
+    private static string StyleOf(object value, ColumnKind kind) => value switch
+    {
+        DateTime date => kind == ColumnKind.DateTime || date.TimeOfDay != TimeSpan.Zero ? DateAndTime : DateOnly,
+        bool => Text,
+        _ => kind == ColumnKind.Fraction || HasFraction(value) ? Fraction : Whole
+    };
+    private static string DisplayText(object value, ColumnKind kind) => value switch
+    {
+        null or DBNull => "",
+        DateTime date => date.ToString(StyleOf(value, kind) == DateAndTime ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd", Invariant),
+        IFormattable number when Numeric(value) && StyleOf(value, kind) == Fraction => number.ToString("N2", Invariant),
+        _ => CellText(value)
+    };
+    // Chinese, Japanese, Korean and full-width characters take twice the space.
+    private static int DisplayWidth(string text) => text.Sum(c => c >= '\u1100' ? 2 : 1);
     // Keep numbers exceeding Excel's 15-digit precision as text, ignoring sign and decimal point.
     private static bool NeedsText(object value, string text)
     {
