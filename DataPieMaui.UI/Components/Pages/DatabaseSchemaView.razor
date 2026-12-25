@@ -74,12 +74,12 @@
             <div class="object-browser-actions">
                 <button @onclick="Browser.ImportSelectedTableAsync" disabled="@(Browser.AwaitingPreview || Database.IsReadOnly)">@L("Import file", "导入文件")</button>
                 <button @onclick="Browser.ExportSelectedTableAsync" disabled="@Browser.AwaitingPreview">@L("Export Excel", "导出 Excel")</button>
-                <button @onclick="Browser.EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
-                <button @onclick="Browser.ToggleStructureAsync" aria-expanded="@Aria(Browser.ShowStructure)" aria-controls="table-structure" disabled="@State.Busy">@(Browser.ShowStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
+                <button class="danger" @onclick="Browser.ClearSelectedTableAsync" disabled="@Database.IsReadOnly">@L("Clear Data", "清空数据")</button>
                 <details class="object-browser-more">
                     <summary>@L("More", "更多")</summary>
                     <div>
-                        <button class="danger" @onclick="Browser.ClearSelectedTableAsync" disabled="@Database.IsReadOnly">@L("Clear Data", "清空数据")</button>
+                        <button @onclick="Browser.EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
+                        <button @onclick="Browser.ToggleStructureAsync" aria-expanded="@Aria(Browser.ShowStructure)" aria-controls="table-structure" disabled="@State.Busy">@(Browser.ShowStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
                         <button class="danger" @onclick="Browser.DropSelectedTableAsync" disabled="@Database.IsReadOnly">@L("DROP TABLE", "删除表")</button>
                     </div>
                 </details>
