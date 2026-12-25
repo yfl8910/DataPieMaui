@@ -133,7 +133,7 @@ internal static class BatchedChangeChecks
                 Check(Count("SELECT COUNT(*) FROM T") == 10000 && context.SqlHistory.Items.Count == 0, "Closing the window changed data");
 
                 var run = await Open("DELETE FROM T WHERE Id > 5000"); session!.Rows = 0; await session.StartAsync(); Check(session is { Valid: false, Outcome: null }, "Invalid settings were run");
-                session.Rows = 1000; session.Pause = 1; var work = session.StartAsync(); await Task.Delay(400);
+                session.Rows = 1000; session.Pause = 1; var work = session.StartAsync(); for (int i = 0; i < 1500 && session.Progress is not { Batches: > 0 }; i++) await Task.Delay(20);
                 Check(session.Running && !workspace.CanClose && !context.Dialogs.TryCancelUnavailable(context.Dialogs.Current!), "A running window could be closed");
                 session.Stop(); await End(work); await End(run);
                 Check(session.Outcome is { Stopped: true } && Count("SELECT COUNT(*) FROM T") == 10000 - session.Progress!.Affected && context.State.ChineseStatus!.StartsWith("分批执行已停止"), "Stopping is wrong: " + context.State.ChineseStatus);

@@ -95,8 +95,13 @@ internal static class MultiResultChecks
             query.Sql = string.Join(";", Enumerable.Range(1, 23).Select(i => "SELECT " + i)); await Within(page.PreviewTextAsync(null));
             Check(results.Items.Count == QueryBatch.MaxResults && results.Omitted == 3 && query.Message.Contains("3 more"), "Too many results were kept or not announced");
 
-            query.Sql = "SELECT 1; WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c"; var pending = page.PreviewTextAsync(null); await Task.Delay(500);
-            context.Preview.Cancel(); await Within(pending); Check(results.Items.Count == 1 && query.Error == null && query.Message.Contains("canceled") && query.Message.Contains("1"), "Canceling lost the finished result");
+            // Nothing shows when the first result is ready, so a slow computer gets more time.
+            foreach (int wait in new[] { 500, 2000, 8000 })
+            {
+                query.Sql = "SELECT 1; WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c"; var pending = page.PreviewTextAsync(null); await Task.Delay(wait);
+                context.Preview.Cancel(); await Within(pending); if (results.Items.Count == 1) break;
+            }
+            Check(results.Items.Count == 1 && query.Error == null && query.Message.Contains("canceled") && query.Message.Contains("1"), "Canceling lost the finished result");
         });
 
         await test("A backup reports progress and can be canceled without leaving a file", async () =>

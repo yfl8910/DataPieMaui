@@ -192,17 +192,24 @@ internal static class SqlProtectionChecks
             Scalar("CREATE TABLE C(A INTEGER)");
             foreach (string value in new[] { connection, ConnectionCredentials.WithSqlitePassword("Data Source=" + encrypted, "pw") })
             {
+                // Watching the files shows how far a script is. Querying the database would compete for its locks.
+                string file = (string)new System.Data.Common.DbConnectionStringBuilder { ConnectionString = value }["Data Source"], journal = file + "-journal";
+                byte[] FirstPage() { using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); var page = new byte[4096]; stream.ReadAtLeast(page, page.Length, throwOnEndOfStream: false); return page; }
+                byte[] last = []; int changes = 0;
+                // Every commit changes the first page before the journal is removed.
+                bool Changed(int times) { var page = FirstPage(); if (!page.SequenceEqual(last)) { last = page; changes++; } return changes >= times; }
                 long Rows() { using var access = DbAccessFactory.Create(value, "SQLITE"); return Convert.ToInt64(access.Rows("SELECT COUNT(*) FROM C").Rows[0][0]); }
-                async Task<bool> Canceled(string sql, int delay = 1500)
+                // Cancels once the script has got far enough, however slow the computer is.
+                async Task<bool> Canceled(string sql, Func<bool> reached)
                 {
-                    using var source = new CancellationTokenSource();
+                    using var source = new CancellationTokenSource(); last = FirstPage(); changes = 0;
                     var run = Task.Run(() => { using var access = DbAccessFactory.Create(value, "SQLITE"); return access.ExecuteSql(sql, source.Token); });
-                    await Task.Delay(delay); source.Cancel();
+                    await Until(() => run.IsCompleted || reached()); source.Cancel();
                     try { await run.WaitAsync(TimeSpan.FromSeconds(10)); return false; } catch (OperationCanceledException) { return true; }
                 }
-                Check(await Canceled("INSERT INTO C VALUES(1);" + slow) && Rows() == 1, "The finished statement was lost or the canceled one was kept");
-                Check(await Canceled("BEGIN; INSERT INTO C VALUES(2);" + slow + "COMMIT;") && Rows() == 1, "An open transaction was kept");
-                Check(await Canceled(string.Concat(Enumerable.Repeat("INSERT INTO C VALUES(3);", 100_000))) && Rows() is > 1 and < 100_001, "A script of short statements did not stop");
+                Check(await Canceled("INSERT INTO C VALUES(1);" + slow, () => Changed(1) && !File.Exists(journal)) && Rows() == 1, "The finished statement was lost or the canceled one was kept");
+                Check(await Canceled("BEGIN; INSERT INTO C VALUES(2);" + slow + "COMMIT;", () => File.Exists(journal)) && Rows() == 1, "An open transaction was kept");
+                Check(await Canceled(string.Concat(Enumerable.Repeat("INSERT INTO C VALUES(3);", 100_000)), () => Changed(3)) && Rows() is > 1 and < 100_001, "A script of short statements did not stop");
                 using (var access = DbAccessFactory.Create(value, "SQLITE")) using (var source = new CancellationTokenSource())
                 {
                     access.ExecuteSql("DELETE FROM C WHERE A=3", source.Token); Check(Rows() == 1, "A statement that was not canceled failed");
@@ -234,7 +241,13 @@ internal static class SqlProtectionChecks
         if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Read-only SQL Server connections read but cannot change anything", () => SqlServer(server));
     }
 
-    private static Task SqlServer(string server)
+    private static async Task Until(Func<bool> reached)
+    {
+        for (int i = 0; i < 1500 && !reached(); i++) await Task.Delay(20);
+        Check(reached(), "The SQL did not get far enough to be canceled");
+    }
+
+    private static async Task SqlServer(string server)
     {
         string name = "DataPieReadOnly_" + Guid.NewGuid().ToString("N")[..8];
         var builder = new SqlConnectionStringBuilder(server) { Pooling = false };
@@ -261,8 +274,11 @@ internal static class SqlProtectionChecks
             string pooled = new SqlConnectionStringBuilder(builder.ToString()) { Pooling = true, InitialCatalog = name }.ToString();
             foreach (string sql in new[] { "UPDATE T SET A=50 WHERE Id=1; WAITFOR DELAY '00:01:00'", "BEGIN TRAN; UPDATE T SET A=60; WAITFOR DELAY '00:01:00'; COMMIT" })
             {
-                using var source = new CancellationTokenSource(1500); var watch = System.Diagnostics.Stopwatch.StartNew(); bool canceled = false;
-                try { using var writer = DbAccessFactory.Create(pooled, "SQLSERVER"); writer.ExecuteSql(sql, source.Token); } catch (OperationCanceledException) { canceled = true; }
+                using var source = new CancellationTokenSource(); bool canceled = false;
+                var run = Task.Run(() => { using var writer = DbAccessFactory.Create(pooled, "SQLSERVER"); writer.ExecuteSql(sql, source.Token); });
+                await Until(() => run.IsCompleted || Convert.ToInt32(On(name, "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE wait_type='WAITFOR' AND database_id=DB_ID()")) > 0);
+                var watch = System.Diagnostics.Stopwatch.StartNew(); source.Cancel();
+                try { await run; } catch (OperationCanceledException) { canceled = true; }
                 Check(canceled && watch.Elapsed.TotalSeconds < 15 && Convert.ToInt32(On(name, "SET LOCK_TIMEOUT 2000; SELECT SUM(A) FROM T")) == 52, "Canceled SQL Server script left changes or locks");
             }
             var structure = new TableStructure(locked, "SQLSERVER", "dbo", "T");
@@ -278,6 +294,5 @@ internal static class SqlProtectionChecks
             Check(Convert.ToInt32(On(name, "SELECT COUNT(*) FROM T")) == 2, "Data was changed");
         }
         finally { On("master", $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
-        return Task.CompletedTask;
     }
 }
