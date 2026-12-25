@@ -13,5 +13,8 @@ public abstract class WorkspacePageActions(WorkspaceContext context)
     private protected WorkspaceDialogs Dialogs => Context.Dialogs;
     private protected string Type => Database.Connection?.DatabaseType ?? throw new UserException("Connect to a database first.", "请先连接数据库。");
 
+    private protected static string Required(string? value, string message, string chineseMessage)
+        => string.IsNullOrWhiteSpace(value) ? throw new UserException(message, chineseMessage) : value;
+
     private protected Task RunAsync(string title, Func<Stopwatch, Task> action) => Context.Operations.RunAsync(title, action);
 }

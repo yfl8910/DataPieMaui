@@ -369,11 +369,11 @@ internal static class WorkspaceChecks
             var blankWorkspace = new WorkspaceController(picker, Path.Combine(root, "blank-connections.db"));
             var page = new ConnectionsPage { Workspace = blankWorkspace };
             await page.InitializeAsync();
-            await page.CreateSqliteAsync();
+            await blankWorkspace.Context.ConnectionActions.CreateSqliteAsync((english, _) => english);
             Check(!File.Exists(blankPath) && !blankWorkspace.Context.State.IsConnected, "Canceled picker created or connected a database");
             picker.NewSave = () => Task.FromResult<string?>(blankPath);
             picker.Save = () => throw new Exception("Creation must not use the file-creating save picker" );
-            await page.CreateSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await blankWorkspace.Context.ConnectionActions.CreateSqliteAsync((english, _) => english).WaitAsync(TimeSpan.FromSeconds(10));
             Check(File.Exists(blankPath) && new FileInfo(blankPath).Length > 0, "SQLite file was not initialized");
             Check(blankWorkspace.Context.State.IsConnected && blankWorkspace.Context.Section == "Query" && blankWorkspace.Context.Form.SqlitePath == blankPath, "New database was not connected");
             Check(blankWorkspace.Context.Database.Schema!.Tables.Count == 0 && blankWorkspace.Context.Exports.Count == 0 && blankWorkspace.Context.Connections.Count == 0, "Database not empty or connection unexpectedly saved");
@@ -385,7 +385,7 @@ internal static class WorkspaceChecks
             }
             var bytes = File.ReadAllBytes(blankPath);
             var previous = blankWorkspace.Context.State.Connection;
-            var pending = page.CreateSqliteAsync();
+            var pending = blankWorkspace.Context.ConnectionActions.CreateSqliteAsync((english, _) => english);
             for (int i = 0; i < 100 && blankWorkspace.Context.Dialogs.Current == null; i++) await Task.Delay(10);
             Check(blankWorkspace.Context.Dialogs.Current?.Title == "File already exists", "Existing destination did not produce a friendly notice");
             blankWorkspace.Context.Dialogs.Complete(true); await pending;
@@ -395,7 +395,7 @@ internal static class WorkspaceChecks
         {
             await connectionsPage.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(10));
             workspace.Context.Form.SqlitePath = path;
-            await connectionsPage.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await workspace.Context.ConnectionActions.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.State.IsConnected && workspace.Context.Section == "Query", "Connection did not open query page");
             Check(workspace.Context.Connections.Count == 1 && workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "Items"), "Connection/schema missing");
             workspace.Context.Form.Sql = "SELECT * FROM Items ORDER BY Id";
@@ -888,7 +888,7 @@ internal static class WorkspaceChecks
         {
             string before = workspace.Context.State.Connection;
             workspace.Context.Form.SqlitePath = Path.Combine(root, "missing-workspace.db");
-            var running = connectionsPage.ConnectSqliteAsync();
+            var running = workspace.Context.ConnectionActions.ConnectSqliteAsync();
             Check(workspace.Context.Dialogs.Current?.Title.Contains("failed") == true, "No error dialog");
             Check(workspace.CanClose, "Error dialog prevents closing app");
             workspace.Context.Dialogs.Complete(true); await running;
@@ -981,15 +981,15 @@ internal static class WorkspaceChecks
             try
             {
                 workspace.Context.Connections = [first, second];
-                connectionsPage.SelectConnection(first.Id);
+                workspace.Context.ConnectionActions.Select(first.Id);
                 var draft = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(workspace.Context.Form.ConnectionString);
                 Check(draft.TrustServerCertificate && draft.Encrypt == Microsoft.Data.SqlClient.SqlConnectionEncryptOption.Mandatory, "Strict encryption prevented explicit certificate trust");
                 Check(first.ConnectionStrings.Contains("Encrypt=Strict"), "Unsaved setting changed stored record");
-                connectionsPage.SelectConnection(second.Id);
+                workspace.Context.ConnectionActions.Select(second.Id);
                 var next = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(workspace.Context.Form.ConnectionString);
                 Check(next.TrustServerCertificate && next.DataSource == "two", "Saved connection defaults or identity incorrect");
             }
-            finally { workspace.Context.Connections = previous; connectionsPage.SelectConnection(previousId); }
+            finally { workspace.Context.Connections = previous; workspace.Context.ConnectionActions.Select(previousId); }
             return Task.CompletedTask;
         });
         await test("Schema browser shows cached objects, reads table details and loads definitions only on request", async () =>
@@ -1006,7 +1006,7 @@ internal static class WorkspaceChecks
                 }));
                 Check(component.ToHtmlString().Contains("Search objects") && component.ToHtmlString().Contains("ItemNames"), "Objects or search missing");
                 int loadedDefinitions = workspace.Context.Database.Schema!.ViewDefinitions.Count;
-                await browser!.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items")); browser.Render();
+                await browser!.Browser.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items")); browser.Render();
                 var html = component.ToHtmlString();
                 Check(html.Contains("Show structure") && !html.Contains("Nullable") && !html.Contains("table-structure\" class="), "Table structure was displayed before request");
                 Check(html.Contains("object-browser-sidebar") && html.Contains("object-browser-preview") && html.Contains("Hide objects"),
@@ -1020,24 +1020,24 @@ internal static class WorkspaceChecks
                 Check(restored.ToHtmlString().Contains("sidebar-hidden") && restored.ToHtmlString().Contains("value=\"Items\"")
                     && restored.ToHtmlString().Contains("object-browser-preview"), "Recreating the browser did not restore its search, selection and sidebar");
                 workspace.Context.ObjectBrowser.Search = ""; workspace.Context.ObjectBrowser.SidebarHidden = false;
-                await browser.ToggleStructureAsync(); browser.Render();
+                await browser.Browser.ToggleStructureAsync(); browser.Render();
                 html = component.ToHtmlString();
                 Check(html.Contains("Nullable") && html.Contains("Default") && html.Contains("Indexes") && html.Contains("Add column"), "Column metadata or structure actions missing");
-                await browser.ToggleStructureAsync(); browser.Render();
+                await browser.Browser.ToggleStructureAsync(); browser.Render();
                 Check(workspace.Context.State.Status == "Read table structure completed.", "Hiding the structure was reported as canceled");
                 Check(!component.ToHtmlString().Contains("Primary key"), "Hide structure retained grid");
-                await browser.ToggleStructureAsync(); browser.Render();
-                await browser.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items")); browser.Render();
+                await browser.Browser.ToggleStructureAsync(); browser.Render();
+                await browser.Browser.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items")); browser.Render();
                 Check(!component.ToHtmlString().Contains("Primary key"), "Object selection did not reset structure visibility");
                 Check(workspace.Context.Database.Schema.ViewDefinitions.Count == loadedDefinitions, "Selecting table eagerly loaded SQL definitions");
                 var view = workspace.Context.Database.Schema.DefinitionObjects.First(o => o.Kind == "View");
-                await browser.SelectAsync(view); browser.Render();
+                await browser.Browser.SelectAsync(view); browser.Render();
                 Check(component.ToHtmlString().Contains("View definition"), "Definition action missing");
-                var pending = browser.ShowDefinitionAsync();
+                var pending = browser.Browser.ShowDefinitionAsync();
                 for (int i = 0; i < 200 && workspace.Context.Dialogs.Current == null; i++) await Task.Delay(10);
                 Check(!string.IsNullOrEmpty(workspace.Context.Dialogs.Current?.Sql), "Definition not read on demand");
                 workspace.Context.Dialogs.Complete(true); await pending;
-                await browser.RefreshAsync(); browser.Render();
+                await browser.Browser.RefreshAsync(); browser.Render();
                 Check(component.ToHtmlString().Contains("Select a table, view or procedure"), "Refresh retained stale selection");
             });
         });
@@ -1196,7 +1196,7 @@ internal static class WorkspaceChecks
             var originalImport = workspace.Context.Form.ImportTable;
             var originalQuery = workspace.Context.Form.QueryTable;
             workspace.Context.Form.ImportTable = workspace.Context.Form.QueryTable = target;
-            var schemaPage = new DatabaseSchemaView { Workspace = workspace };
+            var schemaPage = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             await schemaPage.SelectAsync(new DBUtil.DefinitionObject("Table", "main", target));
             var pending = schemaPage.DropSelectedTableAsync();
             Check(workspace.Context.Dialogs.Current?.Title == "Drop table" && workspace.Context.Database.Schema!.Tables.Any(t => t.Name == target), "Table deleted before confirmation");
@@ -1216,7 +1216,7 @@ internal static class WorkspaceChecks
         });
         await test("Schema view Query data shares the preview window and row limit", async () =>
         {
-            var page = new DatabaseSchemaView { Workspace = workspace };
+            var page = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             var view = workspace.Context.Database.Schema!.DefinitionObjects.Single(o => o.Kind == "View" && o.Name == "ManyRows");
             await page.SelectAsync(view);
             int before = desktop.ResultWindows;
@@ -1228,7 +1228,7 @@ internal static class WorkspaceChecks
         await test("Schema table details open the editor without a standalone Table Edit menu", async () =>
         {
             workspace.Navigate("DatabaseSchema");
-            var page = new DatabaseSchemaView { Workspace = workspace };
+            var page = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             await page.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items"));
             await page.EditSelectedTableAsync();
             Check(desktop.TableEditor?.TableName == "Items" && desktop.TableEditor.Data.Rows.Count > 0, "Schema editor did not receive selected table");
@@ -1277,7 +1277,7 @@ internal static class WorkspaceChecks
             }
             await workspace.Context.RefreshSchemaAsync();
             var slowView = workspace.Context.Database.Schema!.DefinitionObjects.Single(item => item.Name == "SlowObjectPreview");
-            using var page = new DatabaseSchemaView { Workspace = workspace };
+            using var page = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             var slow = page.SelectAsync(slowView);
             await Task.Delay(150);
             Check(!slow.IsCompleted, "The slow preview completed before it could be canceled");
@@ -1301,7 +1301,7 @@ internal static class WorkspaceChecks
                 db.Open(); using var create = new SQLiteCommand("CREATE TABLE SchemaActions(Id INTEGER, Name TEXT)", db); create.ExecuteNonQuery();
             }
             await workspace.Context.RefreshSchemaAsync();
-            var page = new DatabaseSchemaView { Workspace = workspace };
+            var page = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             var item = new DBUtil.DefinitionObject("Table", "main", "SchemaActions");
             string input = Path.Combine(root, "schema-import.csv");
             File.WriteAllText(input, "Id,Name\n1,imported\n2,second\n");
@@ -1451,7 +1451,7 @@ internal static class WorkspaceChecks
             var convertedConnection = new SQLiteConnectionStringBuilder { DataSource = converted }.ToString();
             ConversionChecks.CreateConverted(converted);
             workspace.Context.Form.SqlitePath = converted;
-            await connectionsPage.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await workspace.Context.ConnectionActions.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.Procedures.Count == 1 && workspace.Context.Results.Current == null
                 && workspace.Context.ObjectResults.Current == null, "Schema/results did not refresh on database switch");
             workspace.Context.Procedures[0].Selected = true;
@@ -1471,7 +1471,7 @@ internal static class WorkspaceChecks
             {
                 db.Open(); using var clear = new SQLiteCommand("DELETE FROM Items", db); clear.ExecuteNonQuery();
             }
-            var schemaPage = new DatabaseSchemaView { Workspace = workspace };
+            var schemaPage = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             await schemaPage.SelectAsync(procedureItem.DefinitionObject!);
             var other = new SelectableObject("Other checked procedure", "Procedure") { Selected = true };
             workspace.Context.Procedures.Add(other);

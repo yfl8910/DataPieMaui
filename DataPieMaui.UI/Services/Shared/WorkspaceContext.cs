@@ -22,6 +22,7 @@ public sealed class WorkspaceContext
     public QueryResultSession Results => SqlWorkbench.Queries.Active.Results;
     public QueryResultSession ObjectResults { get; } = new();
     public WorkspaceOperationRunner Operations { get; }
+    public ConnectionActionService ConnectionActions { get; }
     public QueryPreviewService Preview { get; }
     public DefinitionService Definitions { get; }
     public TableActionService TableActions { get; }
@@ -33,6 +34,9 @@ public sealed class WorkspaceContext
     public ExportService Exporting { get; }
     public SqlHistoryService SqlHistory { get; }
     public SavedSqlService SavedSql { get; }
+    public SqlRunService SqlRuns { get; }
+    public SqlObjectService SqlObjects { get; }
+    public SqlFileService SqlFiles { get; }
     public SqlCompletionService SqlCompletion { get; }
     public SqlDraftService SqlDrafts { get; }
     public string Section { get; internal set; } = "Connections";
@@ -49,6 +53,7 @@ public sealed class WorkspaceContext
         Form = new() { Queries = SqlWorkbench.Queries };
         Operations = new WorkspaceOperationRunner(State, Dialogs);
         Operations.ReadCompleted += Notify;
+        ConnectionActions = new ConnectionActionService(this);
         Preview = new QueryPreviewService(this);
         Definitions = new DefinitionService(this);
         TableActions = new TableActionService(this);
@@ -60,6 +65,9 @@ public sealed class WorkspaceContext
         Exporting = new ExportService(this);
         SavedSql = new SavedSqlService(this);
         SqlHistory = new SqlHistoryService(this);
+        SqlRuns = new SqlRunService(this);
+        SqlObjects = new SqlObjectService(this);
+        SqlFiles = new SqlFileService(this);
         SqlCompletion = new SqlCompletionService(this);
         SqlDrafts = new SqlDraftService(this);
         State.Changed += Notify;

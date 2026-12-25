@@ -23,7 +23,7 @@ internal static class SqlDraftChecks
         {
             async Task Connect(WorkspaceController workspace, string file)
             {
-                workspace.Context.Form.SqlitePath = file; await Within(new ConnectionsPage { Workspace = workspace }.ConnectSqliteAsync());
+                workspace.Context.Form.SqlitePath = file; await Within(workspace.Context.ConnectionActions.ConnectSqliteAsync());
                 Check(workspace.Context.State.IsConnected && workspace.Context.Dialogs.Current == null, "Connection failed");
             }
             var app = new WorkspaceController(new TableStructureChecks.NoDesktop(), store); var form = app.Context.Form;
@@ -58,7 +58,7 @@ internal static class SqlDraftChecks
         {
             string path = Path.Combine(root, "tabs.db"), third = Path.Combine(root, "third.db"); SQLiteConnection.CreateFile(third);
             string key = ""; void Store(string sql) { using var db = new SQLiteConnection("Data Source=" + path + ";Pooling=False"); db.Open(); using var command = new SQLiteCommand(sql, db); command.Parameters.AddWithValue("@key", key); command.ExecuteNonQuery(); }
-            async Task Connect(WorkspaceController workspace, string file) { workspace.Context.Form.SqlitePath = file; await Within(new ConnectionsPage { Workspace = workspace }.ConnectSqliteAsync()); Check(workspace.Context.Dialogs.Current == null, "Connection failed"); }
+            async Task Connect(WorkspaceController workspace, string file) { workspace.Context.Form.SqlitePath = file; await Within(workspace.Context.ConnectionActions.ConnectSqliteAsync()); Check(workspace.Context.Dialogs.Current == null, "Connection failed"); }
             var app = new WorkspaceController(new TableStructureChecks.NoDesktop(), path); var context = app.Context; var queries = context.SqlWorkbench.Queries; var page = new QueryPage { Workspace = app };
             await Connect(app, first); key = context.Database.Connection!.Key;
             var one = queries.Active; context.Form.Sql = "SELECT 1 A"; await Within(page.PreviewTextAsync(null));

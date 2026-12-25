@@ -1,0 +1,65 @@
+@using DataPieCore
+@using DBUtil
+@using DataPieMaui.Services.Shared
+@inherits LocalizedComponent
+@* The columns and indexes of the selected table. *@
+<div id="table-structure" class="table-structure">
+    <div class="object-browser-actions">
+        <button class="@(!Session.ShowIndexes ? "active" : "")" aria-pressed="@Aria(!Session.ShowIndexes)" @onclick="() => Session.ShowIndexes = false">@L("Columns", "字段") <span>@Session.Columns.Count</span></button>
+        <button class="@(Session.ShowIndexes ? "active" : "")" aria-pressed="@Aria(Session.ShowIndexes)" @onclick="() => Session.ShowIndexes = true">@L("Indexes", "索引") <span>@Session.Indexes.Count</span></button>
+        @if (Session.ShowIndexes) { <button class="structure-add" @onclick="OnAddIndex" disabled="@Disabled">+ @L("New index", "新建索引")</button> }
+        else { <button class="structure-add" @onclick="() => OnEditColumn.InvokeAsync(null)" disabled="@Disabled">+ @L("Add column", "新增字段")</button> }
+    </div>
+    <div class="schema-columns">
+        @if (Session.ShowIndexes)
+        {
+            <TableDataGrid TRow="TableIndex" Rows="Session.Indexes" ColumnCount="4" CellText="IndexCell" CellIsNull="@((TableIndex row, int column) => false)" EmptyText="@L("No indexes.", "没有索引。")">
+                <ColumnHeader Context="column">@L(IndexHeaders[column].English, IndexHeaders[column].Chinese)</ColumnHeader>
+                <TrailingCell Context="index">
+                    @if (index.Constraint.Length == 0) { <span class="structure-row-actions"><button class="danger" data-drop-index="@index.Name" @onclick="() => OnDropIndex.InvokeAsync(index)" disabled="@Disabled">@L("Delete", "删除")</button></span> }
+                </TrailingCell>
+            </TableDataGrid>
+        }
+        else
+        {
+            <TableDataGrid TRow="Column" Rows="Session.Columns" ColumnCount="5"
+                           CellText="StructureCell" CellIsNull="@((Column row, int column) => false)" EmptyText="@L("No columns found.", "未找到字段。")">
+                <ColumnHeader Context="column">@L(StructureHeaders[column].English, StructureHeaders[column].Chinese)</ColumnHeader>
+                <TrailingCell Context="column">
+                    <span class="structure-row-actions"><button data-edit-column="@column.Name" @onclick="() => OnEditColumn.InvokeAsync(column)" disabled="@Disabled">@L("Edit", "修改")</button>
+                    @if (!column.IsPrimaryKey) { <button class="danger" data-drop-column="@column.Name" @onclick="() => OnDropColumn.InvokeAsync(column)" disabled="@Disabled">@L("Delete", "删除")</button> }</span>
+                </TrailingCell>
+            </TableDataGrid>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ObjectBrowserSession Session { get; set; } = default!;
+    [Parameter] public EventCallback<Column?> OnEditColumn { get; set; }
+    [Parameter] public EventCallback<Column> OnDropColumn { get; set; }
+    [Parameter] public EventCallback OnAddIndex { get; set; }
+    [Parameter] public EventCallback<TableIndex> OnDropIndex { get; set; }
+    [Parameter] public string DatabaseType { get; set; } = DatabaseTypes.SQLite;
+    [Parameter] public bool Disabled { get; set; }
+
+    private static readonly (string English, string Chinese)[] StructureHeaders =
+        [("Column", "字段"), ("Type", "类型"), ("Nullable", "允许空值"), ("Default", "默认值"), ("Notes", "说明")];
+    private string StructureCell(Column column, int index) => index switch
+    {
+        0 => column.Name, 1 => column.DisplayType(DatabaseType), 2 => YesNo(column.IsNullable),
+        3 => column.DefaultLoaded ? column.Default ?? "" : L("Not loaded", "未加载"),
+        _ => Notes(column.IsPrimaryKey ? L("Primary key", "主键") : "", column.IsIdentity ? L("Auto-generated ID", "自动生成 ID") : "",
+            column.IsComputed == true ? L("Computed", "计算列") : "")
+    };
+
+    private static readonly (string English, string Chinese)[] IndexHeaders = [("Index", "索引"), ("Columns", "字段"), ("Unique", "唯一"), ("Notes", "说明")];
+    private string IndexCell(TableIndex index, int column) => column switch
+    {
+        0 => index.Name, 1 => string.Join(", ", index.Columns.Select(c => c.Name + (c.Descending ? " ↓" : ""))), 2 => YesNo(index.Unique),
+        _ => Notes(index.Constraint switch { "" => "", "PRIMARY KEY" => L("Primary key", "主键"), _ => L("Unique constraint", "唯一约束") },
+            index.Details.Replace("WHERE", L("filtered", "带筛选条件")))
+    };
+
+    private static string Notes(params string[] notes) => string.Join(" · ", notes.Where(text => text.Length > 0));
+}

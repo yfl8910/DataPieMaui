@@ -107,11 +107,11 @@ internal static class SqlProtectionChecks
             var store = new ConnectionStore(storePath); string Names() => string.Join(",", store.Load().Select(c => c.Dbname));
             Check(Names() == "One,Two" && store.Load().All(c => c.LastUsed == null), "Earlier connections were lost or reordered");
             var context = new WorkspaceController(desktop, storePath); var page = new ConnectionsPage { Workspace = context }; var form = context.Context.Form;
-            form.ConnectionTab = "Saved"; await page.InitializeAsync(); page.SelectConnection(2); await page.ConnectSavedAsync();
+            form.ConnectionTab = "Saved"; await page.InitializeAsync(); context.Context.ConnectionActions.Select(2); await context.Context.ConnectionActions.ConnectSavedAsync();
             Check(Names() == "Two,One" && store.Load()[0].LastUsed is { } used && Math.Abs((DateTime.Now - used).TotalMinutes) < 5 && context.Context.Connections[0].Dbname == "Two", "Used connection did not move to the top");
-            form.SqlitePath = path; form.NewReadOnly = true; await page.ConnectSqliteAsync();
+            form.SqlitePath = path; form.NewReadOnly = true; await context.Context.ConnectionActions.ConnectSqliteAsync();
             Check(context.Context.Database.IsReadOnly && !form.NewReadOnly && Names() == "data,Two,One" && ConnectionAccess.IsReadOnly(store.Load()[0].ConnectionStrings, "SQLITE"), "New connection was not saved read-only");
-            form.SqlitePath = other; await page.ConnectSqliteAsync();
+            form.SqlitePath = other; await context.Context.ConnectionActions.ConnectSqliteAsync();
             Check(!context.Context.Database.IsReadOnly && Names() == "Two,data,One", "Connecting again did not reuse the saved entry");
             // Renaming is not using.
             var renamed = store.Load()[2]; renamed.Dbname = "Renamed"; store.Save(renamed); Check(Names() == "Two,data,Renamed", "Editing changed the order");

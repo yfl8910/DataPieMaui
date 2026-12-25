@@ -23,7 +23,7 @@ internal static class DatabaseFileChecks
         {
             var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, Guid.NewGuid() + ".store"));
             workspace.Context.Form.SqlitePath = new SQLiteConnectionStringBuilder(connection).DataSource;
-            await Within(new ConnectionsPage { Workspace = workspace }.ConnectSqliteAsync()); Check(workspace.Context.State.IsConnected, "Connection failed");
+            await Within(workspace.Context.ConnectionActions.ConnectSqliteAsync()); Check(workspace.Context.State.IsConnected, "Connection failed");
             return workspace;
         }
 

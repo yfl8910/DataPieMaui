@@ -34,7 +34,9 @@
         await Desktop.OpenFileAsync(folder, false);
         State.SetStatus("Log folder opened.", "已打开日志文件夹。");
     });
-    internal static string Version { get; } = typeof(AboutPage).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+    // The version belongs to the program that shows this library.
+    private static readonly Assembly Application = Assembly.GetEntryAssembly() ?? typeof(AboutPage).Assembly;
+    internal static string Version { get; } = Application.GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(attribute => attribute.Key == "ApplicationDisplayVersion")?.Value
-        ?? typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "";
+        ?? Application.GetName().Version?.ToString(3) ?? "";
 }

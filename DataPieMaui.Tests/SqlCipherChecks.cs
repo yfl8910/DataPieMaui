@@ -64,14 +64,14 @@ internal static class SqlCipherChecks
             {
                 var page = new ConnectionsPage { Workspace = controller }; int id = await renderer.Mount(page, []);
                 Check(renderer.HasElement(id, "type", "checkbox") && !renderer.HasElement(id, "type", "password"), "The password was shown by default");
-                form.SqlitePath = path; await page.ConnectSqliteAsync();
+                form.SqlitePath = path; await controller.Context.ConnectionActions.ConnectSqliteAsync();
                 Check(form.SqliteEncrypted && !controller.Context.State.IsConnected && controller.Context.Dialogs.Current == null, "The password was not requested");
                 int again = await renderer.Mount(new ConnectionsPage { Workspace = controller }, []);
                 Check(renderer.HasElement(again, "type", "password"), "The password field did not open");
                 form.SqlitePassword = "x"; form.SqliteEncrypted = false; Check(form.SqlitePassword == "", "A hidden password was kept");
-                form.SqliteEncrypted = true; form.SqlitePassword = password; await page.ConnectSqliteAsync();
+                form.SqliteEncrypted = true; form.SqlitePassword = password; await controller.Context.ConnectionActions.ConnectSqliteAsync();
                 Check(controller.Context.State.IsConnected && !form.SqliteEncrypted && form.SqlitePassword == "", "The encrypted file did not open or its password was kept");
-                form.SqlitePath = plain; await page.ConnectSqliteAsync(); Check(controller.Context.State.Connection.StartsWith("plain-login"), "A plain file did not open directly");
+                form.SqlitePath = plain; await controller.Context.ConnectionActions.ConnectSqliteAsync(); Check(controller.Context.State.Connection.StartsWith("plain-login"), "A plain file did not open directly");
             });
         });
         await test("SQLCipher supports queries, bulk import, editing, search and exports after reopening", () =>

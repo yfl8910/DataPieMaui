@@ -8,14 +8,7 @@
     <RootNamespace>DataPieMaui</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\DataPieCore\DataPieCore.csproj" />
-    <!-- Everything except the files that need Windows. -->
-    <Compile Include="..\DataPieMaui\Services\*.cs" Exclude="..\DataPieMaui\Services\Windows*.cs;..\DataPieMaui\Services\NewFileDialog.cs" Link="Services\%(Filename)%(Extension)" />
-    <Compile Include="..\DataPieMaui\Services\Shared\*.cs" Link="Services\Shared\%(Filename)%(Extension)" />
-    <Compile Include="..\DataPieMaui\Components\Pages\*.cs" Link="Components\Pages\%(Filename)%(Extension)" />
-    <Compile Include="..\DataPieMaui\Components\Shared\*.cs" Link="Components\Shared\%(Filename)%(Extension)" />
-    <Compile Include="..\DataPieMaui\ViewModels\*.cs" Link="ViewModels\%(Filename)%(Extension)" />
+    <ProjectReference Include="..\DataPieMaui.UI\DataPieMaui.UI.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <Content Include="..\DataPieMaui\Components\**\*.razor" Link="Components\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

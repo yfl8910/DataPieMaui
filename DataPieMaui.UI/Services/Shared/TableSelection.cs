@@ -6,9 +6,11 @@ namespace DataPieMaui.Services.Shared;
 
 internal static class TableSelection
 {
-    public static string Key(TableStruct table, string type) => type == DatabaseTypes.SqlServer
-        ? SqlQueryBuilder.QuoteIdentifier(table.TableSchemaName, type) + "." + SqlQueryBuilder.QuoteIdentifier(table.Name, type)
-        : table.Name;
+    public static string Key(TableStruct table, string type) => type == DatabaseTypes.SqlServer ? SqlName(table.TableSchemaName, table.Name, type) : table.Name;
+    /// <summary>The quoted name for use in SQL. SQLite has no schema.</summary>
+    public static string SqlName(string? schema, string name, string type) => type == DatabaseTypes.SqlServer
+        ? SqlQueryBuilder.QuoteIdentifier(schema, type) + "." + SqlQueryBuilder.QuoteIdentifier(name, type)
+        : SqlQueryBuilder.QuoteIdentifier(name, type);
     public static string Label(TableStruct table, string type) => type == DatabaseTypes.SqlServer ? table.TableSchemaName + "." + table.Name : table.Name;
     public static string Label(DefinitionObject item, string type) => type == DatabaseTypes.SQLite ? item.Name : item.DisplayName;
     public static TableStruct Resolve(IEnumerable<TableStruct> tables, string value, string type)

@@ -31,7 +31,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="11.0.10" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="11.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
-    <ProjectReference Include="..\DataPieCore\DataPieCore.csproj" />
+    <ProjectReference Include="..\DataPieMaui.UI\DataPieMaui.UI.csproj" />
   </ItemGroup>
   <!-- The static-web-assets publisher also copies assets outside the managed bundle. -->
   <Target Name="IncludeUntrimmedSingleFileWebAssets" BeforeTargets="_ComputeFilesToBundle" DependsOnTargets="CopyStaticWebAssetsToPublishDirectory;_SplitPublishStaticWebAssetsByCopyOptions" Condition="'$(_DataPiePublishProfileName)' == 'SingleFileProfile'">

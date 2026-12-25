@@ -23,9 +23,8 @@ internal static class MessageChecks
         await test("Query messages, blocked closing, and correctable errors are explained in Chinese", async () =>
         {
             var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), store); var context = workspace.Context;
-            var connections = new ConnectionsPage { Workspace = workspace, Language = "zh-CN" };
             context.Form.SqlitePath = Path.Combine(root, "missing.db");
-            var failed = connections.ConnectSqliteAsync(); var dialog = await Dialog(context);
+            var failed = context.ConnectionActions.ConnectSqliteAsync(); var dialog = await Dialog(context);
             Check(dialog.Message == "Select an existing SQLite database." && Chinese(dialog.ChineseMessage), "Missing file was not explained in both languages");
             workspace.NotifyCloseBlocked(); Check(context.State.Status.Contains("Please wait") && Chinese(context.State.ChineseStatus), "Blocked closing was not explained in both languages");
             context.Dialogs.Complete(true); await Within(failed);
@@ -35,7 +34,7 @@ internal static class MessageChecks
             read = context.Operations.RunReadAsync("Read", _ => throw new IOException("From the system")); dialog = await Dialog(context);
             Check(dialog.ChineseMessage == "From the system", "A system message was lost"); context.Dialogs.Complete(true); await Within(read);
 
-            context.Form.SqlitePath = file; await Within(connections.ConnectSqliteAsync());
+            context.Form.SqlitePath = file; await Within(context.ConnectionActions.ConnectSqliteAsync());
             Check(context.State.IsConnected, "Connection failed");
             foreach (var (language, few, many) in new[] { ("zh-CN", "3 行", "已显示前 100 行，完整结果尚未读取。"), ("en", "3 rows", "Showing the first 100 rows. Full result has not been loaded.") })
             {

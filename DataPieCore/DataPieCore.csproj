@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="DataPieMaui.Tests" />
+    <InternalsVisibleTo Include="DataPieMaui.UI" />
     <InternalsVisibleTo Include="DataPieMaui" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
     <PackageReference Include="MiniExcel" Version="1.46.0" />

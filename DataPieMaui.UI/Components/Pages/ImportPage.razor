@@ -25,7 +25,7 @@
 
     public Task EditImportTableAsync() => Context.Operations.RunReadAsync("Open table editor", async watch =>
     {
-        await OpenTableEditorAsync(SelectedImportTable(), watch);
+        await Workspace.OpenTableEditorAsync(SelectedImportTable(), watch);
     });
 
     public Task BrowseImportAsync(bool folder) => RunAsync(folder ? "Select folder" : "Select import file", async watch =>

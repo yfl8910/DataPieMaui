@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The interface and its logic, without Windows or MAUI. The DataPieMaui project shows it in a window. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>DataPieMaui</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DataPieMaui" />
+    <InternalsVisibleTo Include="DataPieMaui.Tests" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
+    <ProjectReference Include="..\DataPieCore\DataPieCore.csproj" />
+  </ItemGroup>
+
+</Project>

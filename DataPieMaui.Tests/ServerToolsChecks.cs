@@ -81,7 +81,7 @@ internal static class ServerToolsChecks
                 Check(await context.ServerTools.ShowSpaceAsync() == null, "Closing chose a table");
                 accept = true; await Within(context.ServerTools.BackupAsync()); Check(result?.Path == path && File.Exists(path) && context.State.ChineseStatus!.StartsWith("数据库已备份到服务器"), "Backup was not reported: " + shown + context.State.Status);
                 await Within(context.ServerTools.BackupAsync()); Check(shown.Contains("已有这个文件"), "Existing file was not reported: " + shown);
-                var page = new DatabaseSchemaView { Workspace = workspace }; await Within(page.ShowSpaceAsync()); Check(context.ObjectBrowser.Selected is { Schema: "s.x", Name: "Heap" }, "The chosen table was not opened");
+                var page = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace); await Within(page.ShowSpaceAsync()); Check(context.ObjectBrowser.Selected is { Schema: "s.x", Name: "Heap" }, "The chosen table was not opened");
                 path = Path.Combine(root, "canceled.bak"); result = null; shown = "";
                 void CancelNow() { if (context.State.ChineseStatus?.StartsWith("正在备份数据库") == true && context.Operations.CanCancel) context.Operations.Cancel(); }
                 context.Changed += CancelNow; await Within(context.ServerTools.BackupAsync()); context.Changed -= CancelNow;

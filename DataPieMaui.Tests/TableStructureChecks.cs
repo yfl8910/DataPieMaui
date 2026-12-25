@@ -174,7 +174,7 @@ internal static class TableStructureChecks
                 for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
                 return context.Dialogs.Current ?? throw new Exception("Dialog did not open");
             }
-            using var page = new DatabaseSchemaView { Workspace = workspace };
+            using var page = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             var item = new DefinitionObject("Table", "main", "Ui");
             await Microsoft.AspNetCore.Components.Dispatcher.CreateDefault().InvokeAsync(async () =>
             {

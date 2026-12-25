@@ -28,15 +28,7 @@ public abstract class WorkspacePageBase : LocalizedComponent
 
     private protected void Notify() => Context.Notify();
     private protected Task RunAsync(string title, Func<Stopwatch, Task> action) => Context.Operations.RunAsync(title, action);
-    private protected async Task OpenTableEditorAsync(DBUtil.TableStruct table, Stopwatch watch)
-    {
-        var connection = Database.Connection!;
-        watch.Start();
-        if (Workspace.Tabs.TryActivateEditor(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name)) return;
-        string label = State.Connection;
-        var session = await Task.Run(() => DataPieCore.TableEditorSession.Open(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name, countOnDemand: true));
-        await Desktop.ShowTableEditorAsync(session, label);
-    }
+
     private protected static string Required(string value, string message) =>
         string.IsNullOrWhiteSpace(value) ? throw new InvalidOperationException(message) : value;
 }

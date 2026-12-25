@@ -246,7 +246,7 @@ dotnet run --project DataPieMaui.Tests/DataPieMaui.Tests.csproj -c Release -- --
 
 - `MainPage.cs` 承载主 BlazorWebView；`Components/Workspace.razor` 通过标签页承载查询结果和表编辑。
 - `Components/Workspace.razor` 管理导航和状态栏，`Components/TableEditor.razor` 管理表编辑及查询预览。
-- 各业务页面的标记和页面专属逻辑放在同一个 `.razor` 文件的 `@code` 中。
+- 页面的 `.razor` 文件只放标记和显示状态，较长的流程放在服务中：SQL 查询页用 `SqlRunService`、`SqlObjectService`、`SqlFileService`，连接页用 `ConnectionActionService`，对象页用 `ObjectBrowserSession`。
 - `WorkspaceController` 协调工作区和窗口生命周期，`WorkspacePageBase` 为页面提供共享状态和操作能力。
 - `WorkspaceContext` 与 `WorkspaceForm` 保存跨页面状态；共享架构刷新方法同步建表和删表后的列表。
 - `WorkspaceOperationRunner` 统一计时、异常处理和防重复执行；查询预览、定义编辑、过程执行、转换及 Excel 建表推断使用共享服务或核心库。
@@ -255,12 +255,12 @@ dotnet run --project DataPieMaui.Tests/DataPieMaui.Tests.csproj -c Release -- --
 
 | 目录 | 内容 |
 | --- | --- |
-| `DataPieMaui/Components/Pages/` | 页面及业务逻辑 |
-| `DataPieMaui/Components/Shared/` | 共用控件与弹窗 |
-| `DataPieMaui/Controls/` | 原生窗口宿主 |
-| `DataPieMaui/Services/` | 桌面服务与共享流程 |
+| `DataPieMaui/` | Windows 主程序：窗口、文件选择等系统功能 |
 | `DataPieMaui/wwwroot/` | HTML、CSS、JavaScript 等源资源 |
-| `DataPieCore/` | 数据库、Excel、SQL 生成及转换引擎 |
+| `DataPieMaui.UI/` | 界面类库，不依赖 Windows，测试项目直接引用 |
+| `DataPieMaui.UI/Components/` | 页面、共用控件与弹窗 |
+| `DataPieMaui.UI/Services/` | 页面流程、共享状态和本机存储 |
+| `DataPieCore/` | 数据库引擎，按目录划分：`Query` 查询、`Sql` 语句处理、`Tables` 表编辑、`ImportExport` 导入导出、`Migration` 迁移、`Maintenance` 备份和日志等维护、`Common` 公共、`DBUtil` 连接和结构 |
 | `DataPieMaui.Tests/` | 控制台回归检查 |
 
 `publish/`、`.vs/`、`bin/`、`obj/` 和临时目录不提交到 Git；wwwroot 中的源码资源仍受版本管理。

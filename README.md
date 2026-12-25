@@ -366,29 +366,29 @@ These checks exercise dragging, resizing, viewport bounds, maximize/restore, bus
 
 ## UI architecture
 
-- `Components/Workspace.razor` hosts the editor tabs; `Components/TableEditor.razor` provides paging, page selection, and add/edit/delete dialogs. `DataPieCore/TableEditorSession.cs` owns the bound connection/table, metadata, validation, parameterized writes, and conflict checks.
+- `Components/Workspace.razor` hosts the editor tabs; `Components/TableEditor.razor` provides paging, page selection, and add/edit/delete dialogs. `DataPieCore/Tables/TableEditorSession.cs` owns the bound connection/table, metadata, validation, parameterized writes, and conflict checks.
 - `Components/Pages/DatabaseSchemaView.razor` is the independent schema-browser page. It uses cached object lists, selected-table SQLite detail reads, single-object definition loading, and column and index changes.
 - `Components/TableEditor.razor` renders both read-only previews and editable table sessions. `Components/Shared/TableDataGrid.razor` shares grid rendering across both modes. The old Query results page and host are removed. `IDesktopServices.ShowTablePreviewAsync` reuses the preview tab; `CopyTextAsync` supplies clipboard access.
 - `MainPage.cs` hosts the main `BlazorWebView` and provides a native fallback when WebView2 is missing.
 - `Components/Workspace.razor` provides navigation and the status bar; `Components/Pages/` contains the business pages, and `Components/Shared/` contains shared controls and dialogs.
-- All business pages, including login and connection management, keep their markup and page-specific workflows together in a single `.razor` file using an `@code` block.
+- Pages keep their markup and view state in one `.razor` file. Longer workflows live in services: `SqlRunService`, `SqlObjectService` and `SqlFileService` for the SQL page, `ConnectionActionService` for connections, and `ObjectBrowserSession` for database objects.
 - `WorkspaceController` composes shared services and coordinates navigation and native-window lifecycle. Pages use `WorkspacePageBase` to access shared state and the operation runner. The connection page initializes saved connections once per workspace; revisiting the page preserves loaded configuration and operation status.
 - `Services/Shared/WorkspaceContext` owns session state and the shared capabilities for one workspace. Shared services survive navigation; `WorkspaceForm` retains input values when page components are recreated. `DatabaseConversionService` owns conversion execution, progress, and cancellation so the status bar and native close handler do not depend on a page instance.
-- `Services/Shared/WorkspaceOperationRunner` provides the single operation gate, error handling, and timing contract used by main-workspace pages. Table-editor tabs maintain their own busy and draft state. `QueryPreviewService` shares table/view and SQL result loading, `WorkspaceContext.RefreshSchemaAsync` refreshes table lists after creation/deletion, and `FileNames` shares export filename normalization. `TableSelection` carries schema-qualified import targets separately from source worksheet/table names, and `WorkspacePageBase.OpenTableEditorAsync` is shared by SQL query, Import data and Database objects. `ExcelTableSql` reads worksheets and generates provider-specific table definitions.
+- `Services/Shared/WorkspaceOperationRunner` provides the single operation gate, error handling, and timing contract used by main-workspace pages. Table-editor tabs maintain their own busy and draft state. `QueryPreviewService` shares table/view and SQL result loading, `WorkspaceContext.RefreshSchemaAsync` refreshes table lists after creation/deletion, and `FileNames` shares export filename normalization. `TableSelection` carries schema-qualified import targets separately from source worksheet/table names, and `WorkspaceController.OpenTableEditorAsync` is shared by Import data and Database objects. `ExcelTableSql` reads worksheets and generates provider-specific table definitions.
 - `IDesktopServices` separates the workspace from Windows-specific operations. `WindowsDesktopServices` dispatches native work to the UI thread, binds file pickers to their owner, and opens query and editor tabs through the workspace.
-- `DataPieCore/SqlServerScriptExporter.cs` reads fresh SQL Server catalog metadata and generates scoped object-creation scripts independently of the lightweight connection-time `DbSchema` cache.
+- `DataPieCore/Migration/SqlServerScriptExporter.cs` reads fresh SQL Server catalog metadata and generates scoped object-creation scripts independently of the lightweight connection-time `DbSchema` cache.
 - `DataPieCore` remains the database/import/export engine. Razor components run locally; no web server is required.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
-| `DataPieMaui/` | Native MAUI host, services, state, and window management |
-| `DataPieMaui/Components/` | Blazor workspace, business pages, dialogs, and query results |
-| `DataPieMaui/Components/Pages/*.razor` | Page markup and page-specific workflows in one file |
-| `DataPieMaui/Services/Shared/` | Shared context, operation execution, result previews, and utilities |
-| `DataPieMaui/wwwroot/` | Local HTML, CSS, and Blazor host assets |
-| `DataPieCore/` | Database access, import/export, and SQL Server-to-SQLite conversion |
+| `DataPieMaui/` | Windows program: MAUI host, window, and native dialogs |
+| `DataPieMaui/wwwroot/` | Local HTML, CSS, JavaScript, and Blazor host assets |
+| `DataPieMaui.UI/` | Interface library without Windows dependencies, shared with the tests |
+| `DataPieMaui.UI/Components/` | Blazor workspace, business pages, dialogs, and query results |
+| `DataPieMaui.UI/Services/` | Page workflows, shared context, operation execution, and local storage |
+| `DataPieCore/` | Database engine, by folder: `Query`, `Sql`, `Tables`, `ImportExport`, `Migration`, `Maintenance` (backups, log, sizes), `Common`, and `DBUtil` (connections and schema) |
 | `DataPieMaui.Tests/` | Console regression checks |
 
 Generated directories such as `publish/`, `.vs/`, `bin/`, and `obj/` are excluded from Git. Source assets under `DataPieMaui/wwwroot/` remain tracked.

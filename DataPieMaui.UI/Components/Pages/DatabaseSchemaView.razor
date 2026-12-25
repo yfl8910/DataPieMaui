@@ -1,0 +1,136 @@
+@using DBUtil
+@using DataPieCore
+@using DataPieMaui.Services
+@using DataPieMaui.Services.Shared
+@inherits WorkspacePageBase
+@implements IDisposable
+@{
+    var (selected, preview) = (Browser.Selected, Browser.Preview);
+}
+<div class="object-browser @(Context.ObjectBrowser.SidebarHidden ? "sidebar-hidden" : "")">
+    <aside class="object-browser-sidebar">
+        <div class="object-browser-sidebar-heading">
+            @if (!Context.ObjectBrowser.SidebarHidden) { <strong>@L("Data source", "数据源")</strong> }
+            <button type="button" class="object-browser-toggle" aria-controls="object-browser-list-panel" aria-expanded="@Aria(!Context.ObjectBrowser.SidebarHidden)"
+                    title="@(Context.ObjectBrowser.SidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
+                    aria-label="@(Context.ObjectBrowser.SidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
+                    @onclick="() => Context.ObjectBrowser.SidebarHidden = !Context.ObjectBrowser.SidebarHidden"><Icon Name="Panel" /></button>
+        </div>
+        <div id="object-browser-list-panel" hidden="@Context.ObjectBrowser.SidebarHidden">
+            <div class="object-browser-source-row">
+                <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
+                @if (Type == DatabaseTypes.SQLite) { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button>
+                    <details class="object-browser-more">
+                        <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
+                        <div>
+                            <button data-restore-backup @onclick="Context.Structure.RestoreDatabaseAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Restore from backup…", "从备份恢复…")</button>
+                            <button data-compact @onclick="Context.Structure.CompactDatabaseAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Compact database file…", "整理数据库文件…")</button>
+                        </div>
+                    </details>
+                }
+                else
+                {
+                    <button data-server-backup @onclick="Context.ServerTools.BackupAsync" disabled="@State.Busy" title="@L("Create a backup file on the database server", "在数据库服务器上创建备份文件")">@L("Back up", "备份")</button>
+                    <details class="object-browser-more">
+                        <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
+                        <div><button data-table-space @onclick="Browser.ShowSpaceAsync" disabled="@State.Busy">@L("Table sizes…", "查看表空间…")</button>
+                            <button data-shrink-log @onclick="Context.LogShrink.RunAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Shrink log…", "收缩日志…")</button></div>
+                    </details>
+                }
+            </div>
+            <input type="search" @bind="Context.ObjectBrowser.Search" @bind:event="oninput" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search objects by name or schema", "按名称或架构搜索对象")" />
+            <nav class="object-browser-list" aria-label="@L("Database objects", "数据库对象")">
+                @foreach (var category in new[] { (Kind: "Table", Label: L("Tables", "表")), (Kind: "View", Label: L("Views", "视图")), (Kind: "Procedure", Label: L("Stored procedures", "存储过程")) })
+                {
+                    var items = index.Find(Database.Schema, Type, category.Kind, Context.ObjectBrowser.Search);
+                    <details open>
+                        <summary>@category.Label <span>@items.Length</span></summary>
+                        <ObjectListViewport Items="items" Context="item">
+                            <Row>
+                            <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)"
+                                    @onclick="e => e.Detail > 1 ? Task.CompletedTask : Browser.SelectAsync(item)"
+                                    @ondblclick="() => Browser.PreviewOnDoubleClickAsync(item)" title="@TableSelection.Label(item, Type)">@TableSelection.Label(item, Type)</button>
+                            </Row>
+                        </ObjectListViewport>
+                        @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
+                    </details>
+                }
+            </nav>
+        </div>
+    </aside>
+    <section class="object-browser-detail">
+        <div class="object-browser-heading">
+            <div>
+                @if (selected != null) { <h2 title="@TableSelection.Label(selected, Type)">@TableSelection.Label(selected, Type)</h2><span class="muted">@ObjectKindLabel(selected.Kind)</span> }
+            </div>
+            <div class="object-browser-actions">
+                @if (selected is { Kind: "Table" or "View" }) { <button @onclick="Browser.OpenSql" title="@L("Open in SQL Workspace", "在 SQL 工作台打开")">@L("Open in SQL Workspace", "在 SQL 工作台打开")</button> }
+                <button @onclick="Browser.RefreshAsync" title="@L("Refresh objects", "刷新对象列表")" aria-label="@L("Refresh objects", "刷新对象列表")">↻</button>
+            </div>
+        </div>
+        @if (selected is null) { <p class="muted">@L("Select a table, view or procedure to inspect it.", "选择表、视图或存储过程以查看详情。")</p> }
+        else if (selected.Kind == "Table")
+        {
+            <div class="object-browser-actions">
+                <button @onclick="Browser.ImportSelectedTableAsync" disabled="@(Browser.AwaitingPreview || Database.IsReadOnly)">@L("Import file", "导入文件")</button>
+                <button @onclick="Browser.ExportSelectedTableAsync" disabled="@Browser.AwaitingPreview">@L("Export Excel", "导出 Excel")</button>
+                <button @onclick="Browser.EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
+                <button @onclick="Browser.ToggleStructureAsync" aria-expanded="@Aria(Browser.ShowStructure)" aria-controls="table-structure" disabled="@State.Busy">@(Browser.ShowStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
+                <details class="object-browser-more">
+                    <summary>@L("More", "更多")</summary>
+                    <div>
+                        <button class="danger" @onclick="Browser.ClearSelectedTableAsync" disabled="@Database.IsReadOnly">@L("Clear Data", "清空数据")</button>
+                        <button class="danger" @onclick="Browser.DropSelectedTableAsync" disabled="@Database.IsReadOnly">@L("DROP TABLE", "删除表")</button>
+                    </div>
+                </details>
+            </div>
+            @if (Browser.ShowStructure)
+            {
+                <TableStructurePanel Session="Browser" DatabaseType="@Type" Disabled="@(State.Busy || Database.IsReadOnly)"
+                                     OnEditColumn="Browser.EditColumnAsync" OnDropColumn="Browser.DropColumnAsync" OnAddIndex="Browser.AddIndexAsync" OnDropIndex="Browser.DropIndexAsync" />
+            }
+        }
+        else
+        {
+            <div class="object-browser-actions">
+                @if (selected.Kind == "View") { <button @onclick="Browser.QuerySelectedViewAsync">@L("Query data", "查询数据")</button> }
+                @if (selected.Kind == "Procedure") { <button @onclick="Browser.RunSelectedProcedureAsync">@L("Run", "运行")</button> }
+                <button @onclick="Browser.ShowDefinitionAsync">@L("View definition", "查看定义")</button>
+            </div>
+            @if (selected.Kind == "Procedure" && Type == DatabaseTypes.SqlServer) { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
+        }
+        @if (Browser.AwaitingPreview)
+        {
+            <p class="object-browser-note" role="status">@L("Waiting for the preview to finish…", "正在等待数据预览完成…")</p>
+        }
+        else if (selected is { Kind: "Table" or "View" } && Browser.PreviewRunning && preview == null)
+        {
+            <p class="object-browser-note" role="status">@L("Loading preview…", "正在加载数据预览…")</p>
+        }
+        @if (Browser.PreviewError is { } previewError) { <p class="callout danger" role="alert">@L(previewError)</p> }
+        @if (preview != null && selected is { Kind: "Table" or "View" })
+        {
+            <div class="object-browser-preview">
+                <div class="object-browser-note">@(preview.Truncated ? L("First 100 rows", "前 100 行") : L($"{preview.RowCount:N0} rows", $"{preview.RowCount:N0} 行"))</div>
+                <TableDataGrid TRow="int" Rows="@Enumerable.Range(0, preview.RowCount)" ColumnCount="preview.ColumnCount"
+                               CellText="preview.FormatGridCell" CellIsNull="preview.IsNull">
+                    <LeadingHeader>#</LeadingHeader>
+                    <ColumnHeader Context="column">@preview.GetColumnName(column)</ColumnHeader>
+                    <LeadingCell Context="index">@(index + 1)</LeadingCell>
+                </TableDataGrid>
+            </div>
+        }
+    </section>
+</div>
+@code {
+    private readonly ObjectIndex index = new();
+    public ObjectBrowserSession Browser => field ??= new(Workspace);
+    protected override Task OnParametersSetAsync() => Browser.BindAsync();
+    public void Dispose() => Browser.Dispose();
+    private string ObjectKindLabel(string kind) => kind switch
+    {
+        "Table" => L("Table", "表"),
+        "View" => L("View", "视图"),
+        _ => L("Procedure", "存储过程")
+    };
+}

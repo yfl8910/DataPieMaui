@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using DataPieCore;
 using DataPieMaui.Services.Shared;
 
 namespace DataPieMaui.Services;
@@ -36,6 +38,16 @@ public sealed class WorkspaceController
         Context.Notify();
     }
 
+    /// <summary>Shows the editor of the table, in its own tab. Called inside the shared operation gate.</summary>
+    internal async Task OpenTableEditorAsync(DBUtil.TableStruct table, Stopwatch watch)
+    {
+        var connection = Context.Database.Connection!;
+        watch.Start();
+        if (Tabs.TryActivateEditor(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name)) return;
+        string label = Context.State.Connection;
+        var session = await Task.Run(() => TableEditorSession.Open(connection.ConnectionString, connection.DatabaseType, table.TableSchemaName, table.Name, countOnDemand: true));
+        await Context.Desktop.ShowTableEditorAsync(session, label);
+    }
 
     public void NotifyCloseBlocked()
     {
