@@ -18,7 +18,12 @@ public static class SqlHighlighter
         "OUTER", "CROSS", "APPLY", "GROUP", "BY", "ORDER", "HAVING", "ASC", "DESC", "DISTINCT", "TOP", "LIMIT", "OFFSET", "FETCH",
         "NEXT", "ROWS", "ROW", "ONLY", "UNION", "ALL", "EXCEPT", "INTERSECT", "CASE", "WHEN", "THEN", "ELSE", "END", "LIKE",
         "BETWEEN", "EXISTS", "WITH", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "VIEW", "TABLE", "DROP",
-        "ALTER", "OVER", "PARTITION", "TRUE", "FALSE", "PERCENT", "ESCAPE", "COLLATE", "RECURSIVE", "NULLS", "FIRST", "LAST"
+        "ALTER", "OVER", "PARTITION", "TRUE", "FALSE", "PERCENT", "ESCAPE", "COLLATE", "RECURSIVE", "NULLS", "FIRST", "LAST",
+        "PROCEDURE", "PROC", "FUNCTION", "TRIGGER", "INDEX", "DATABASE", "SCHEMA", "COLUMN", "ADD", "TRUNCATE", "MERGE", "USING", "MATCHED", "REPLACE",
+        "PRIMARY", "FOREIGN", "KEY", "REFERENCES", "UNIQUE", "CONSTRAINT", "DEFAULT", "CHECK", "CASCADE", "IDENTITY", "AUTOINCREMENT",
+        "EXEC", "EXECUTE", "DECLARE", "BEGIN", "IF", "WHILE", "BREAK", "CONTINUE", "RETURN", "RETURNS", "PRINT", "TRY", "CATCH", "THROW",
+        "RAISERROR", "WAITFOR", "CURSOR", "OUTPUT", "NOCOUNT", "TRANSACTION", "TRAN", "COMMIT", "ROLLBACK", "SAVEPOINT", "USE", "GRANT", "REVOKE", "DENY",
+        "FOR", "AFTER", "BEFORE", "INSTEAD", "OF", "ANY", "PIVOT", "UNPIVOT", "GLOB", "PRAGMA", "EXPLAIN", "VACUUM", "REINDEX", "CONFLICT", "RETURNING"
     };
 
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
@@ -53,7 +58,10 @@ public static class SqlHighlighter
             {
                 while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_' || sql[i] == '$')) i++;
                 var word = sql[start..i];
-                kind = Keywords.Contains(word) ? "keyword" : Functions.Contains(word) && NextNonSpace(sql, i) == '(' ? "function" : null;
+                // A name after a dot is a column or an object, for example o.Key.
+                kind = start > 0 && sql[start - 1] == '.' ? null
+                    : Functions.Contains(word) && NextNonSpace(sql, i) == '(' ? "function"
+                    : Keywords.Contains(word) || SqlServerScript.IsSeparator(sql, start, out _, out _) ? "keyword" : null;
             }
             else i++;
 

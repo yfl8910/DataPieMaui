@@ -170,12 +170,12 @@ namespace DBUtil
             if (type.Contains("CHAR") || type.Contains("CLOB") || type.Contains("TEXT") || type.Contains("BLOB") || type.Length == 0) return false;
             return true; // REAL, FLOAT, DOUBLE and NUMERIC affinity (including DATE/DATETIME).
         }
-        public int RunProcedure(string storedProcName)
+        public int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default)
         {
-            return RunProcedure(storedProcName, Array.Empty<IDataParameter>(), out _);
+            return RunProcedure(storedProcName, Array.Empty<IDataParameter>(), out _, cancellation);
         }
 
-        internal int RunProcedure(string storedProcName, IDataParameter[] parameters, out int rowsAffected)
+        internal int RunProcedure(string storedProcName, IDataParameter[] parameters, out int rowsAffected, System.Threading.CancellationToken cancellation = default)
         {
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             var script = SQLiteProcedureScripts.Load(ConnectionString, storedProcName);
@@ -188,7 +188,7 @@ namespace DBUtil
                 command.Transaction = transaction;
                 command.CommandTimeout = 600;
                 SQLiteConnections.AddParameters(command, bound);
-                rowsAffected = command.ExecuteNonQuery();
+                rowsAffected = DbCommandCancellation.ExecuteNonQuery(command, cancellation);
                 transaction.Commit();
                 return rowsAffected;
             }

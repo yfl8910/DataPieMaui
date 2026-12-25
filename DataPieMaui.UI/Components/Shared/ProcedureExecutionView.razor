@@ -12,7 +12,7 @@ else if (Form.Reviewing)
 {
     <p>@L("This procedure may modify data. Confirm the database and parameter values before running.", "此存储过程可能修改数据。运行前请核对数据库和参数值。")</p>
     <pre class="procedure-summary">@L(Form.Summary, Form.ChineseSummary)</pre>
-    <div class="actions"><button class="primary" disabled="@Form.Running" @onclick="Form.ConfirmAsync">@(Form.Running ? L("Running…", "正在运行…") : L("Confirm run", "确认运行"))</button><button disabled="@Form.Running" @onclick="Form.Back">@L("Back", "返回")</button></div>
+    <div class="actions"><button class="primary" disabled="@Form.Running" @onclick="Form.ConfirmAsync">@(Form.CanCancel ? L("Running…", "正在运行…") : Form.Running ? L("Canceling…", "正在取消…") : L("Confirm run", "确认运行"))</button>@if (Form.CanCancel) { <button class="danger" data-cancel-procedure @onclick="Form.Cancel">@L("Cancel run", "取消运行")</button> }<button disabled="@Form.Running" @onclick="Form.Back">@L("Back", "返回")</button></div>
 }
 else
 {

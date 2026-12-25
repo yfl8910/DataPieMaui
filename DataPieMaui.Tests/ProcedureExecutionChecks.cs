@@ -1,6 +1,8 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
 using DBUtil;
+using DataPieCore;
+using DataPieMaui.Services;
 using DataPieMaui.Services.Shared;
 
 internal static class ProcedureExecutionChecks
@@ -11,7 +13,7 @@ internal static class ProcedureExecutionChecks
         try { action(); } catch (Exception e) when (e is ArgumentException or FormatException or OverflowException) { return; }
         throw new Exception("Invalid parameter accepted");
     }
-    public static async Task Run(Func<string, Func<Task>, Task> test)
+    public static async Task Run(string root, Func<string, Func<Task>, Task> test)
     {
         await test("Procedure parameter binding preserves explicit types, NULL, empty strings and range checks", () =>
         {
@@ -39,7 +41,7 @@ internal static class ProcedureExecutionChecks
             int calls = 0;
             SqlParameter[] submitted = [];
             var specs = new[] { new ProcedureParameter("@Id", SqlDbType.Int, 0, 0, 0, ParameterDirection.Input), new ProcedureParameter("@Optional", SqlDbType.NVarChar, 20, 0, 0, ParameterDirection.Input) };
-            var session = new ProcedureExecutionSession("server / db", new("Procedure", "dbo", "Run"), specs, values => { calls++; submitted = values.ToArray(); return completion.Task; });
+            var session = new ProcedureExecutionSession("server / db", new("Procedure", "dbo", "Run"), specs, (values, _) => { calls++; submitted = values.ToArray(); return completion.Task; });
             await session.ConfirmAsync(); Check(calls == 0, "Execution bypassed review");
             session.Inputs[0].Text = "bad"; session.Review(); Check(!session.Reviewing && session.Error.Contains("@Id"), "Bad input accepted");
             session.Inputs[0].Text = "7"; session.Inputs[1].Mode = "Omit"; session.Review();
@@ -53,11 +55,113 @@ internal static class ProcedureExecutionChecks
         await test("Procedure execution keeps inputs after failure and rejects unsupported types", async () =>
         {
             var spec = new ProcedureParameter("@Id", SqlDbType.Int, 0, 0, 0, ParameterDirection.Input);
-            var session = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [spec], _ => throw new InvalidOperationException("SQL failure"));
+            var session = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [spec], (_, _) => throw new InvalidOperationException("SQL failure"));
             session.Inputs[0].Text = "10"; session.Review(); await session.ConfirmAsync();
             Check(session.Inputs[0].Text == "10" && session.Error.Contains("partially") && !session.Running && !session.Reviewing, "Failure lost draft or left running state");
-            var unsupported = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [spec with { Type = SqlDbType.Structured }], _ => throw new Exception("Must not run"));
+            var unsupported = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [spec with { Type = SqlDbType.Structured }], (_, _) => throw new Exception("Must not run"));
             unsupported.Review(); await unsupported.ConfirmAsync(); Check(!unsupported.Supported && !unsupported.Reviewing, "Unsupported parameter allowed");
         });
+        await test("Running with parameters can be canceled and run again", async () =>
+        {
+            int calls = 0;
+            var session = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [], async (_, cancellation) =>
+            {
+                if (calls++ == 0) await Task.Delay(Timeout.Infinite, cancellation);
+                return new(1, 0, new Dictionary<string, object>());
+            });
+            session.Cancel(); session.Review(); var run = session.ConfirmAsync();
+            Check(session.Running && session.CanCancel, "A running procedure cannot be canceled");
+            session.Cancel(); await run.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(session is { Canceled: true, CanCancel: false, Running: false, Result: null } && session.Error.StartsWith("Run canceled"), "Cancellation was not reported");
+            session.Review(); await session.ConfirmAsync();
+            Check(session is { Canceled: false, Error: "", Result: not null }, "The procedure cannot run after a cancellation");
+        });
+        await test("Canceling SQLite procedures changes nothing and lists what did not run", async () =>
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "procedure-cancel")).FullName, database = Path.Combine(folder, "converted.db");
+            Proc Procedure(string name) => new() { Name = name, SchemaName = "dbo", CreateSql = $"CREATE PROCEDURE dbo.{name} AS BEGIN INSERT INTO dbo.Items (Id) VALUES (1); END" };
+            SqlServerToSQLite.CreateSQLiteDatabase(new DbSchema
+            {
+                Name = "Converted", Procedures = new() { Procedure("First"), Procedure("Second"), Procedure("Third") },
+                Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo", Columns = new() { new Column { Name = "Id", Type = "int", Default = "" } } } }
+            }, database, null, true);
+            string connection = new DBConfig { ProviderName = "SQLITE", DataBase = database }.GetConstring();
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE"))
+            {
+                access.ExecuteSql("CREATE VIEW Endless AS WITH RECURSIVE n(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM n WHERE Id < 2000000000) SELECT Id FROM n");
+                var second = access.ShowDbSchema().DefinitionObjects.Single(o => o.Name == "Second");
+                access.SaveDefinition(second, access.ReadDefinition(second), "INSERT INTO Items(Id) VALUES(2); INSERT INTO Items(Id) SELECT Id FROM Endless;");
+            }
+            long Count() { using var access = DbAccessFactory.Create(connection, "SQLITE"); return Convert.ToInt64(access.Rows("SELECT COUNT(*) FROM Items").Rows[0][0]); }
+            var context = await Open(new("SQLITE", connection, "Data"), folder);
+            DefinitionObject[] Named(params string[] names) => names.Select(n => context.Database.Schema!.DefinitionObjects.Single(o => o.Kind == "Procedure" && o.Name == n)).ToArray();
+            await CancelRun(context, Named("Second"));
+            Check(context.Dialogs.Current == null && Count() == 0 && context.State.Status == "Procedure Second was canceled. Nothing was changed.", "Canceling one procedure: " + context.State.Status);
+            var run = await CancelRun(context, Named("First", "Second", "Third"), () => context.State.Status.Contains("Second (2 of 3)"));
+            var report = context.Dialogs.Current?.Message.Split(Environment.NewLine) ?? [];
+            Check(report.SequenceEqual(["First · Succeeded", "Second · Canceled; nothing was changed", "Third · Not run"]), "Report: " + string.Join(" / ", report));
+            context.Dialogs.Complete(true); await run.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(Count() == 1 && !context.State.Busy && context.State.Status == "Running the procedures was canceled.", "Canceling several procedures: " + Count() + " " + context.State.Status);
+            run = context.ProcedureActions.RunProceduresAsync(Named("First")); await Until(() => context.Dialogs.Current != null, "Not asked"); context.Dialogs.Complete(true); await run;
+            Check(Count() == 2, "A procedure cannot run after a cancellation: " + context.State.Status);
+        });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Canceling a SQL Server procedure rolls back its transaction and frees its locks", async () =>
+        {
+            string name = "DataPieProcedure_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
+            using var master = new SqlConnection(server); master.Open();
+            void Master(string sql) { using var command = new SqlCommand(sql, master); command.ExecuteNonQuery(); }
+            Master($"CREATE DATABASE [{name}]");
+            try
+            {
+                using (var access = DbAccessFactory.Create(cs, "SQLSERVER")) access.ExecuteSql("CREATE TABLE Items(Id int)\nGO\nCREATE PROC Slow AS INSERT Items VALUES(1); BEGIN TRAN; INSERT Items VALUES(2); WAITFOR DELAY '00:01:00'; COMMIT\nGO\nCREATE PROC SlowWith @n int AS BEGIN TRAN; INSERT Items VALUES(@n); WAITFOR DELAY '00:01:00'; COMMIT");
+                string Ids() { using var access = DbAccessFactory.Create(cs, "SQLSERVER"); return string.Join(",", access.Rows("SET LOCK_TIMEOUT 3000; SELECT Id FROM Items ORDER BY Id").Rows.Cast<DataRow>().Select(r => r[0])); }
+                var context = await Open(new("SQLSERVER", cs, "Server"), Directory.CreateDirectory(Path.Combine(root, "procedure-server")).FullName);
+                DefinitionObject Named(string n) => context.Database.Schema!.DefinitionObjects.Single(o => o.Kind == "Procedure" && o.Name == n);
+                await CancelRun(context, [Named("Slow")]);
+                Check(Ids() == "1" && context.State.Status.Contains("was canceled. Check the database"), "Canceled procedure: " + Ids() + " " + context.State.Status);
+
+                var run = context.ProcedureActions.RunWithParametersAsync(Named("SlowWith")); await Until(() => context.Dialogs.Current != null, "No parameter window: " + context.State.Status);
+                var session = (ProcedureExecutionSession)context.Dialogs.Current!.Form!; session.Inputs[0].Text = "7"; session.Review(); var execution = session.ConfirmAsync();
+                await Task.Delay(1000); Check(session.CanCancel, "Not running: " + session.Error); session.Cancel(); await execution.WaitAsync(TimeSpan.FromSeconds(10));
+                Check(session.Canceled && Ids() == "1", "Canceled procedure with parameters: " + session.Error + Ids());
+                context.Dialogs.Complete(true); await run;
+                Check(context.State.Status.Contains("was canceled. Check the database"), "Status: " + context.State.Status);
+            }
+            finally { SqlConnection.ClearAllPools(); Master($"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+        });
+    }
+
+    private static async Task Until(Func<bool> reached, string message)
+    {
+        for (int i = 0; i < 1000 && !reached(); i++) await Task.Delay(10);
+        Check(reached(), message);
+    }
+    private static async Task<WorkspaceContext> Open(DatabaseConnectionInfo saved, string folder)
+    {
+        var context = new DataPieMaui.Services.WorkspaceController(new Desktop(), Path.Combine(folder, "store.db")).Context;
+        await context.Database.ConnectAsync(saved); context.State.DatabaseType = saved.DatabaseType;
+        return context;
+    }
+    // Confirms, cancels once it runs for a moment, and waits for the end or for the window with the results.
+    private static async Task<Task> CancelRun(WorkspaceContext context, DefinitionObject[] targets, Func<bool>? ready = null)
+    {
+        var run = context.ProcedureActions.RunProceduresAsync(targets);
+        await Until(() => context.Dialogs.Current != null, "Not asked: " + context.State.Status); context.Dialogs.Complete(true);
+        await Until(() => run.IsCompleted || context.Operations.CanCancel && ready?.Invoke() != false, "Cannot be canceled: " + context.State.Status);
+        await Task.Delay(700); Check(!run.IsCompleted, "Ended early: " + context.State.Status);
+        var watch = System.Diagnostics.Stopwatch.StartNew(); context.Operations.Cancel();
+        await Until(() => run.IsCompleted || context.Dialogs.Current != null, "Did not stop");
+        Check(watch.Elapsed.TotalSeconds < 5, "Stopping was slow: " + watch.Elapsed);
+        return run;
+    }
+    private sealed class Desktop : IDesktopServices
+    {
+        public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
+        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
+        public Task<string?> FolderAsync() => Task.FromResult<string?>(null);
+        public Task CopyTextAsync(string text) => Task.CompletedTask;
+        public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
+        public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;
     }
 }

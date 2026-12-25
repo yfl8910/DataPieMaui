@@ -77,7 +77,7 @@ public partial class SqlServerDbAccess
         return command.Parameters.Cast<SqlParameter>().Where(p => p.Direction != ParameterDirection.ReturnValue)
             .Select(p => new ProcedureParameter(p.ParameterName, p.SqlDbType, p.Size, p.Precision, p.Scale, p.Direction)).ToArray();
     }
-    public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<SqlParameter> values)
+    public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<SqlParameter> values, System.Threading.CancellationToken cancellation = default)
     {
         DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
         if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new InvalidOperationException("Procedure parameters changed. Close and reopen the parameter window.");
@@ -88,7 +88,7 @@ public partial class SqlServerDbAccess
         while (expected.Any(p => p.Name.Equals(returnName, StringComparison.OrdinalIgnoreCase))) returnName += "_";
         var result = command.Parameters.Add(returnName, SqlDbType.Int); result.Direction = ParameterDirection.ReturnValue;
         connection.Open();
-        int rows = command.ExecuteNonQuery();
+        int rows = DbCommandCancellation.ExecuteNonQuery(command, cancellation);
         var outputs = command.Parameters.Cast<SqlParameter>().Where(p => p.Direction is ParameterDirection.Output or ParameterDirection.InputOutput)
             .ToDictionary(p => p.ParameterName, p => p.Value);
         return new(rows, result.Value is int code ? code : 0, outputs);

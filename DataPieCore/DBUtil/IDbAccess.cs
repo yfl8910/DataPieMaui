@@ -31,7 +31,7 @@ namespace DBUtil
         int TruncateTable(string TableName);
 
         /// <summary>Runs a procedure without parameters and returns the number of affected rows.</summary>
-        int RunProcedure(string storedProcName);
+        int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default);
 
         /// <summary>The databases of the server.</summary>
         List<string> GetDataBaseInfo();

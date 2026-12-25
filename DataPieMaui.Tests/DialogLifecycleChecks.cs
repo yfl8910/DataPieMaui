@@ -32,7 +32,7 @@ internal static class DialogLifecycleChecks
             var state = new WorkspaceState();
             var runner = new WorkspaceOperationRunner(state, dialogs);
             var command = new TaskCompletionSource<ProcedureExecutionResult>();
-            var session = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [], _ => command.Task);
+            var session = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [], (_, _) => command.Task);
             var operation = runner.RunAsync("Procedure", async _ => { await dialogs.ShowAsync(session); });
             session.Review(); var execution = session.ConfirmAsync();
             Check(!dialogs.TryCancelUnavailable(dialogs.Current!) && runner.IsRunning && !operation.IsCompleted, "Gate released during execution");

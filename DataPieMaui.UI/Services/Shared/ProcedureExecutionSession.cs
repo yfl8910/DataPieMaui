@@ -12,7 +12,7 @@ public sealed class ProcedureParameterInput(ProcedureParameter parameter)
 }
 
 public sealed class ProcedureExecutionSession(string database, DefinitionObject target, IReadOnlyList<ProcedureParameter> parameters,
-    Func<IReadOnlyList<SqlParameter>, Task<ProcedureExecutionResult>> execute) : IDialogForm, IDialogTask
+    Func<IReadOnlyList<SqlParameter>, CancellationToken, Task<ProcedureExecutionResult>> execute) : IDialogForm, IDialogTask
 {
     public string Title => "Run with parameters";
     public string ChineseTitle => "带参数运行";
@@ -22,6 +22,10 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
     public bool Supported => Inputs.All(p => p.Parameter.Supported);
     public bool Reviewing { get; private set; }
     public bool Running { get; private set; }
+    private CancellationTokenSource? cancellation;
+    public bool CanCancel => cancellation is { IsCancellationRequested: false };
+    public bool Canceled { get; private set; }
+    public void Cancel() { if (CanCancel) cancellation!.Cancel(); }
     public event Action? BecameIdle;
     public string Error { get; private set; } = "";
     public string ChineseError { get; private set; } = "";
@@ -56,14 +60,22 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
     public async Task ConfirmAsync()
     {
         if (!Reviewing || Running || Result != null) return;
-        Running = true; Error = "";
+        Running = true; Error = ""; Canceled = false;
+        using var source = new CancellationTokenSource();
+        cancellation = source;
         var watch = Stopwatch.StartNew();
-        try { Result = await execute(approved); }
+        try { Result = await execute(approved, source.Token); }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            Canceled = true;
+            Error = "Run canceled. An uncommitted transaction was rolled back; earlier changes may remain. Check the database before retrying.";
+            ChineseError = "已取消运行。未提交的事务已撤销，之前完成的修改可能已保留，重试前请检查数据库。";
+        }
         catch (Exception ex)
         {
             Error = ex.Message + " Execution may have partially modified data. Check the database before retrying.";
             ChineseError = ex.Chinese() + " 执行可能已修改部分数据，重试前请检查数据库。";
         }
-        finally { ElapsedSeconds = watch.Elapsed.TotalSeconds; Running = false; Reviewing = false; approved = []; BecameIdle?.Invoke(); }
+        finally { cancellation = null; ElapsedSeconds = watch.Elapsed.TotalSeconds; Running = false; Reviewing = false; approved = []; BecameIdle?.Invoke(); }
     }
 }

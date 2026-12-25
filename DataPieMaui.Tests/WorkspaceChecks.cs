@@ -245,6 +245,9 @@ internal static class WorkspaceChecks
         {
             string html = DataPieMaui.Components.Shared.SqlHighlighter.Html("SELECT '<script>alert(1)</script>' -- comment");
             Check(!html.Contains("<script>") && html.Contains("&lt;script&gt;") && html.Contains("sql-keyword"), "SQL highlighting did not escape markup");
+            string Coloured(string sql) => string.Join(",", System.Text.RegularExpressions.Regex.Matches(DataPieMaui.Components.Shared.SqlHighlighter.Html(sql), "<span class=\"sql-(keyword|function)\">([^<]+)").Select(m => (m.Groups[1].Value == "keyword" ? "" : "f:") + m.Groups[2].Value));
+            string coloured = Coloured("CREATE PROC P AS EXEC Q\n go 5 -- x\nSELECT o.Key, go FROM o\nGO") + ";" + Coloured("REPLACE INTO T VALUES(REPLACE (a, 1, 2))");
+            Check(coloured == "CREATE,PROC,AS,EXEC,go,SELECT,FROM,GO;REPLACE,INTO,VALUES,f:REPLACE", "Keywords are coloured wrongly: " + coloured);
             var history = new DataPieMaui.Services.Shared.SqlWorkbenchState();
             for (int i = 0; i < 25; i++) history.Remember("Test", "SELECT " + i, i, i);
             Check(history.History.Count == 20 && history.History[0].Sql == "SELECT 24", "Query history grew beyond its limit");
@@ -1190,7 +1193,7 @@ internal static class WorkspaceChecks
             workspace.Context.Dialogs.Complete(false); await editDialog;
             var procedureCompletion = new TaskCompletionSource<DBUtil.ProcedureExecutionResult>();
             var procedureSession = new DataPieMaui.Services.Shared.ProcedureExecutionSession("server / db", new("Procedure", "dbo", "Run"),
-                [new("@Text", System.Data.SqlDbType.NVarChar, 100, 0, 0, System.Data.ParameterDirection.Input)], _ => procedureCompletion.Task);
+                [new("@Text", System.Data.SqlDbType.NVarChar, 100, 0, 0, System.Data.ParameterDirection.Input)], (_, _) => procedureCompletion.Task);
             procedureSession.Inputs[0].Text = "<script>bad</script>";
             procedureSession.Review();
             var procedureDialog = workspace.Context.Dialogs.ShowAsync(procedureSession);

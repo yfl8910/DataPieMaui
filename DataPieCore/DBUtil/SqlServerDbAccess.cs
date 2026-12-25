@@ -218,7 +218,7 @@ namespace DBUtil
         /// <summary>
         /// 执行存储过程，返回影响行数
         /// </summary>
-        public int RunProcedure(string storedProcName)
+        public int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default)
         {
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
             using var connection = new SqlConnection(ConnectionString);
@@ -228,7 +228,7 @@ namespace DBUtil
                 CommandTimeout = 100000
             };
             connection.Open();
-            return command.ExecuteNonQuery();
+            return DbCommandCancellation.ExecuteNonQuery(command, cancellation);
         }
 
         #endregion 存储过程操作
