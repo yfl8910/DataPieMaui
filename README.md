@@ -20,6 +20,8 @@ A Windows desktop workspace for querying, importing, exporting, designing tables
 - Add, change, and delete table columns and indexes after reviewing the SQL.
 - Back up a SQLite database with one click, or before a risky action, and restore it from a backup.
 - Compact a SQLite file to free the space left by deleted data.
+- Back up a SQL Server database on its server, and see how much space each table uses.
+- Find and replace in the SQL editor.
 - Shrink a SQL Server log, and optionally change to the simple recovery model so that it stops growing without end.
 - Run large SQL Server deletes and updates in batches, with progress and a stop button, to keep the log small.
 - Show the execution plan of a SQL text, with possibly slow steps highlighted, without running it.
@@ -238,7 +240,7 @@ Drafts block paging and refresh. Closing an editor with a modified draft asks wh
 ### Query preview behavior
 
 - Previews read and display the first 100 rows. Sorting operates on the displayed rows only.
-- Query preview uses a 1,000-second command timeout. Search and the **Excel** / **CSV** buttons are available after **Load full result** finishes; loading can be canceled.
+- Query preview uses a 1,000-second command timeout. Search and the **Excel** / **CSV** buttons are available at once for results of up to 100 rows, and otherwise after **Load full result** finishes; loading can be canceled.
 - **Load full result** runs the SQL again. Data may have changed since the preview. Export uses the loaded snapshot.
 - The result table is read-only; SQL entered in the editor can still modify the database.
 

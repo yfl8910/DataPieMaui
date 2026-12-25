@@ -41,6 +41,19 @@ To restore, click **⋯ → Restore from backup** beside **Back up** and choose 
 
 A SQLite file does not shrink by itself after deleting a lot of data. Click **⋯ → Compact database file** to see the current size and how much can be freed, then confirm. The data does not change, compacting can be canceled, and it needs some temporary disk space.
 
+### Back up a SQL Server database
+
+With SQL Server connected, click **Back up** beside the data source name, check the file path, and start. The file is saved on the **database server**, not on this computer, and the SQL Server service needs permission to write to the folder.
+
+- Progress is shown, and the backup can be canceled. An incomplete file may then be left on the server; delete it there.
+- The finished backup is checked. If the account may not check backups, this is shown.
+- The backup is copy-only, so scheduled backups are not affected. An existing file is never replaced.
+- The account needs the `db_backupoperator`, `db_owner`, or `sysadmin` role. Restoring a SQL Server database is not available here; use a tool such as SSMS.
+
+### View table sizes
+
+With SQL Server connected, click **⋯ → Table sizes** to see the rows, data size, and index size of each table. Click a column header to sort, and a table name to show that table.
+
 ### Shrink the SQL Server log
 
 Large deletes and updates make the SQL Server log file grow. With SQL Server connected, click **⋯ → Shrink log** beside the data source name to see the log size, the space in use, and the recovery model, then confirm the selected changes:
@@ -72,8 +85,10 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
 
 1. Open **SQL query**, double-click a table or view to generate SELECT, use **More** to generate UPDATE or DELETE, or enter your own SQL in the editor.
 2. Click **Run query** to see the result below the editor. The result is read-only, but the SQL itself can modify the database. To run a non-query statement, use **More → Execute SQL…** and confirm. UPDATE/DELETE without WHERE, TRUNCATE, and DROP always list their effect and ask first; other statements that may change data or structure show their SQL and ask, too. Queries run directly. While SQL is executing, click **Cancel** next to **Running…** or **Cancel execution** in the status bar: unfinished changes are rolled back, and statements committed before that are kept. When part of the SQL is selected, the button becomes **Run selection**, and running or executing uses only that part.
-3. The preview shows the first 100 rows. To search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows. When the SQL returns several results, switch between them with the **Result 1**, **Result 2** buttons; up to 20 are kept. Search, sorting, export and **Load full result** apply to the result shown. If a query fails or is canceled, the results read before it are kept.
+3. The preview shows the first 100 rows. A result of up to 100 rows can be searched and exported to Excel or CSV at once. For a larger one, to search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows. When the SQL returns several results, switch between them with the **Result 1**, **Result 2** buttons; up to 20 are kept. Search, sorting, export and **Load full result** apply to the result shown. If a query fails or is canceled, the results read before it are kept.
    For a slow query, click **More → Show execution plan** to see how the database would read the data, without running the SQL. Highlighted steps, such as reading a whole table or using temporary space, may be slow on large tables. SELECT, INSERT, UPDATE, and DELETE are supported; a SQL Server account needs permission to view plans (SHOWPLAN).
+
+   Press **Ctrl+F** to find and **Ctrl+H** to replace, or click **More → Find and replace**. Enter goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar. **Ctrl+Z** undoes a replacement.
 
    To delete or update many rows in SQL Server, click **More → Run in batches**. It splits one `DELETE` or `UPDATE` into small batches that are committed one by one, which keeps the log small and affects other users less:
    - The number of rows is shown first, and you can set the rows per batch and a pause between batches. Progress is shown while it runs, and you can stop at any time.

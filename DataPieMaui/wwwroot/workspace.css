@@ -381,3 +381,17 @@ dt { color: var(--muted); } dd { margin: 0; }
 .batched-state { font-weight: 600; }
 .batched-bar { margin: 0 0 8px; }
 .batched .log-sql { max-height: 180px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-dialog label.backup-path { margin: 14px 0 8px; }
+.app-dialog.space-dialog { width: min(720px, 92vw); }
+.table-space { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.table-space table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table-space th { position: sticky; top: 0; padding: 0; background: var(--head); }
+.table-space th button { width: 100%; padding: 7px 10px; border: 0; background: none; text-align: right; font-size: 12px; }
+.table-space td { padding: 5px 10px; border-top: 1px solid var(--border); text-align: right; white-space: nowrap; }
+.table-space th:first-child button, .table-space td:first-child { text-align: left; }
+.table-space td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.table-space .table-space-name { padding: 0; border: 0; background: none; color: var(--green); text-align: left; font-size: 13px; }
+.table-space .table-space-name:hover { text-decoration: underline; }
+.table-space-bar { height: 4px; min-width: 70px; margin-top: 3px; border-radius: 2px; background: var(--head); overflow: hidden; }
+.table-space-bar i { display: block; height: 100%; background: var(--focus); }
+.table-space-hint { margin-right: auto; align-self: center; }

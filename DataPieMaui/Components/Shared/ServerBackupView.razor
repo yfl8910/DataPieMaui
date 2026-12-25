@@ -1,0 +1,37 @@
+@inherits LocalizedComponent
+@inject IJSRuntime JS
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+@if (Form.Result is { } result)
+{
+    <p>@L("Saved on the server:", "已保存到服务器：")<br /><strong data-backup-result>@result.Path</strong></p>
+    <p class="muted">@(result.SizeBytes is { } size ? L($"File size {LogShrinkService.Size(Math.Max(1, size / 1048576))}. ", $"文件大小 {LogShrinkService.Size(Math.Max(1, size / 1048576))}。") : "")@(result.Checked ? L("The backup was checked and can be read.", "已检查，备份可以读取。") : L("The backup was made, but not checked: this account may not check backup files, or the check was canceled.", "备份已完成，但没有检查能否读取：此账号没有检查权限，或检查已取消。"))</p>
+    <div class="actions dialog-actions">
+        <button type="button" data-copy-path @onclick="CopyAsync">@(copied ? L("Copied", "已复制") : L("Copy path", "复制路径"))</button>
+        <button type="button" class="primary" data-dismiss data-accept @onclick="() => OnComplete.InvokeAsync(true)">@L("OK", "确定")</button>
+    </div>
+}
+else
+{
+    <div class="batched-row"><span>@L("Database content", "数据库内容")</span><span>@L($"About {LogShrinkService.Size(Form.Plan.UsedMb)}", $"约 {LogShrinkService.Size(Form.Plan.UsedMb)}")</span></div>
+    <div class="batched-row"><span>@L("Last backup", "上次备份")</span><span data-last-backup>@(Form.Plan.LastBackup is { } last ? last.ToString("yyyy-MM-dd HH:mm") : Form.Plan.HistoryKnown ? L("None found on this server", "此服务器上没有找到") : L("Unknown", "无法读取"))</span></div>
+    <label class="backup-path">@L("Save to this file on the server", "保存到服务器上的文件")<input type="text" data-backup-path spellcheck="false" autocomplete="off" @bind="Form.Path" @bind:event="oninput" /></label>
+    @if (!Form.Valid) { <p class="callout danger" role="alert">@L(@"Enter a full path on the server that ends with .bak, such as D:\Backup\shop.bak.", @"请输入服务器上的完整路径，并以 .bak 结尾，例如 D:\Backup\shop.bak。")</p> }
+    <p class="log-note">@L("The file is saved on the database server, not on this computer. The SQL Server service needs permission to write to the folder.", "文件保存在数据库服务器上，不是这台电脑。SQL Server 服务需要有该文件夹的写入权限。")</p>
+    @if (showSql) { <pre class="log-sql">@Form.Plan.Sql(Form.Path)</pre> }
+    <div class="actions dialog-actions">
+        <button type="button" class="restore-browse" data-backup-sql aria-expanded="@Aria(showSql)" @onclick="() => showSql = !showSql">@(showSql ? L("Hide SQL", "隐藏 SQL") : L("Show SQL", "查看 SQL"))</button>
+        <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+        <button type="button" class="primary" data-accept disabled="@(!Form.Valid)" @onclick="() => OnComplete.InvokeAsync(true)">@L("Back up", "开始备份")</button>
+    </div>
+}
+@code {
+    [Parameter, EditorRequired] public ServerBackupForm Form { get; set; } = default!;
+    [Parameter] public EventCallback<bool> OnComplete { get; set; }
+    private bool showSql, copied;
+    private async Task CopyAsync()
+    {
+        try { await JS.InvokeVoidAsync("dataPie.copyText", Form.Result!.Path); copied = true; }
+        catch (JSException) { copied = false; }
+    }
+}

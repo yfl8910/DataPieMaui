@@ -5,6 +5,23 @@
 @{
     int lines = Value.Count(c => c == '\n') + 1;
 }
+<div class="sql-find" role="search" aria-label="@L("Find and replace in the SQL", "在 SQL 中查找和替换")" hidden data-count="@L("{0} of {1}", "第 {0} 个，共 {1} 个")" data-none="@L("Not found", "没有找到")">
+    <div>
+        <input type="text" data-find spellcheck="false" autocomplete="off" aria-label="@L("Find", "查找")" placeholder="@L("Find", "查找")" />
+        <button type="button" data-find-case aria-pressed="false" title="@L("Match case", "区分大小写")" aria-label="@L("Match case", "区分大小写")">Aa</button>
+        <button type="button" data-find-previous title="Shift+Enter" aria-label="@L("Previous match", "上一个")">↑</button>
+        <button type="button" data-find-next title="Enter" aria-label="@L("Next match", "下一个")">↓</button>
+        <span class="muted" role="status" data-find-count></span>
+        <span class="sql-toolbar-spacer"></span>
+        <button type="button" data-find-toggle aria-expanded="false" title="Ctrl+H">@L("Replace", "替换")</button>
+        <button type="button" data-find-close title="Esc" aria-label="@L("Close", "关闭")">✕</button>
+    </div>
+    <div data-replace-row hidden>
+        <input type="text" data-replace spellcheck="false" autocomplete="off" aria-label="@L("Replace with", "替换为")" placeholder="@L("Replace with", "替换为")" />
+        <button type="button" data-replace-one>@L("Replace", "替换")</button>
+        <button type="button" data-replace-all>@L("Replace all", "全部替换")</button>
+    </div>
+</div>
 <div class="sql-code-box">
     <div class="sql-line-numbers" aria-hidden="true">@for (int i = 1; i <= lines; i++) { <span>@i</span> }</div>
     <div class="sql-code-layer">
@@ -49,6 +66,8 @@
     public async Task<string?> SelectedTextAsync() => await JS.InvokeAsync<string?>("dataPie.sqlEditor.selection", input);
     [JSInvokable] public Task FileShortcut(bool save) => Busy ? Task.CompletedTask : InvokeAsync(() => OnFile.InvokeAsync(save));
     [JSInvokable] public Task NewShortcut() => InvokeAsync(OnNew.InvokeAsync);
+    /// <summary>Opens the find bar above the editor.</summary>
+    public async Task FindAsync() => await JS.InvokeVoidAsync("dataPie.sqlEditor.find", input);
     /// <summary>Brings the active query into view and optionally starts typing.</summary>
     public async Task ShowQueryAsync(bool focus)
     {

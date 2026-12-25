@@ -42,10 +42,14 @@ public sealed class QueryResultSnapshot : IDisposable
         return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, archive, executedAt: ExecutedAt);
     }
     public bool HasArchive => archive != null;
+    /// <summary>Whether every row is here, saved or in memory. A statement without columns has nothing to export.</summary>
+    public bool CanExport => HasFullResult && ColumnCount > 0;
     public void Export(string path, bool csv)
     {
-        if (archive == null) throw new Shared.UserException("The full query result is unavailable.", "完整查询结果不可用，请重新查询。");
-        archive.Export(path, csv);
+        if (!CanExport) throw new Shared.UserException("The full query result is unavailable.", "完整查询结果不可用，请重新查询。");
+        if (archive != null) { archive.Export(path, csv); return; }
+        using var small = QueryResultArchive.FromPreview(data);
+        small.Export(path, csv);
     }
     internal bool SharesPreviewWith(QueryResultSnapshot other) => ReferenceEquals(data, other.data);
     public void Dispose()

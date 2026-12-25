@@ -746,6 +746,7 @@ try
     await MultiResultChecks.Run(root, Test);
     await DatabaseFileChecks.Run(root, Test);
     await BatchedChangeChecks.Run(root, Test);
+    await ServerToolsChecks.Run(root, Test);
     await MessageChecks.Run(root, Test);
     await SQLiteImportChecks.Run(root, Test);
     await SqlFormattingChecks.Run(Test);

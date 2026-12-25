@@ -39,6 +39,20 @@ internal static class MultiResultChecks
             return Task.CompletedTask;
         });
 
+        await test("A result that was read completely is exported without running again", async () =>
+        {
+            var (page, context) = await Open(file); var query = context.SqlWorkbench.Queries.Active;
+            query.Sql = "SELECT 1 AS Id, 'a,\"b\"' AS T, x'00FF' AS B, 1.25 AS N, NULL AS E UNION ALL SELECT 2, '中文', NULL, -3, 'e'"; await Within(page.PreviewTextAsync(null));
+            var small = query.Results.Current!; Check(small is { CanExport: true, HasArchive: false, RowCount: 2 }, "A complete result cannot be exported");
+            string direct = Path.Combine(root, "direct.csv"), loaded = Path.Combine(root, "loaded.csv"), excel = Path.Combine(root, "direct.xlsx");
+            small.Export(direct, true); small.Export(excel, false); small.Export(direct, true);
+            await query.Results.LoadFullWithin(small, context); Check(query.Results.Current is { HasArchive: true }, "Full result was not loaded"); query.Results.Current!.Export(loaded, true);
+            Check(File.ReadAllBytes(direct).SequenceEqual(File.ReadAllBytes(loaded)) && File.ReadAllLines(direct).Length == 3 && File.ReadAllText(direct).Contains("00FF") && new FileInfo(excel).Length > 0, "Direct export differs: " + File.ReadAllText(direct));
+            query.Sql = "SELECT Id FROM A LIMIT 100"; await Within(page.PreviewTextAsync(null)); Check(query.Results.Current is { CanExport: true, RowCount: 100 }, "Exactly 100 rows are complete");
+            query.Sql = "SELECT Id FROM A"; await Within(page.PreviewTextAsync(null)); Check(query.Results.Current is { CanExport: false, Truncated: true }, "An incomplete result can be exported");
+            try { query.Results.Current!.Export(direct, true); throw new Exception("An incomplete result was exported"); } catch (UserException) { }
+        });
+
         await test("Every result of a SQL text is shown, searched and loaded by itself", async () =>
         {
             var (page, context) = await Open(file); var query = context.SqlWorkbench.Queries.Active;

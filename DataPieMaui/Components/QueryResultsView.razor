@@ -32,7 +32,7 @@
             </div>
         }
         <div class="preview-summary">
-            @if (Preview.Current is { HasArchive: true } current && ExportSnapshot != null)
+            @if (Preview.Current is { CanExport: true } current && ExportSnapshot != null)
             {
                 <button disabled="@previewBusy" @onclick="() => ExportSnapshot(current, false)" title="@L("Export the complete snapshot", "导出完整查询快照")">Excel</button>
                 <button disabled="@previewBusy" @onclick="() => ExportSnapshot(current, true)" title="@L("Export the complete snapshot", "导出完整查询快照")">CSV</button>
@@ -48,7 +48,7 @@
                 <span role="status">@L("Saving…", "保存中…")</span>
                 <button type="button" @onclick="previewSnapshot.CancelCapture">@L("Cancel", "取消")</button>
             }
-            else if (Preview.Current is { LoadFullResult: { } loadFullResult } snapshot)
+            else if (Preview.Current is { HasFullResult: false, LoadFullResult: { } loadFullResult } snapshot)
             {
                 <button type="button" @onclick="() => loadFullResult(snapshot)">@L("Load full result", "加载完整结果")</button>
             }
@@ -114,6 +114,7 @@
                     : L($"{shown:N0} matches", $"{shown:N0} 条匹配");
             if (Preview.Current is { HasArchive: true } result)
                 return L($"Showing {shown:N0} of {result.TotalRows:N0} rows", $"显示 {shown:N0} 行，共 {result.TotalRows:N0} 行");
+            if (Preview.Current is { HasFullResult: true }) return L($"{shown:N0} rows", $"共 {shown:N0} 行");
             return L($"Preview · {shown:N0} rows", $"预览 · {shown:N0} 行");
         }
     }

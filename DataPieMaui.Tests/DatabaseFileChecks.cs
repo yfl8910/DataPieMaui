@@ -90,10 +90,11 @@ internal static class DatabaseFileChecks
         {
             string db = Create("page.db"); var workspace = await Open(db); var context = workspace.Context; string old = SQLiteBackup.Create(db, new DateTime(2026, 1, 1));
             Scalar(db, "CREATE TABLE Later(x)");
-            void Answer() { if (context.Dialogs.Current is { Restore: { } form }) { Check(form.Path == old && form.Backup.Enabled, "Defaults are wrong"); context.Dialogs.Complete(true); } }
+            string result = "";
+            void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Restore is { } form) Check(form.Path == old && form.Backup.Enabled, "Defaults are wrong"); else result = dialog.ChineseMessage!; context.Dialogs.Complete(true); }
             context.Dialogs.Changed += Answer; await Within(context.Structure.RestoreDatabaseAsync()); context.Dialogs.Changed -= Answer;
             Check(context.State.ChineseStatus!.StartsWith("已从备份恢复") && context.Database.Schema!.Tables.Single().Name == "A", "Restore was not finished: " + context.State.Status);
-            var saved = SQLiteBackup.List(db); Check(saved.Count == 2 && Convert.ToInt32(Scalar(new SQLiteConnectionStringBuilder { DataSource = saved[0].Path }.ToString(), "SELECT COUNT(*) FROM sqlite_master WHERE name='Later'")) == 1, "Current content was not saved");
+            var saved = SQLiteBackup.List(db); Check(result.Contains(old) && result.Contains(saved[0].Path), "Result was not shown: " + result); Check(saved.Count == 2 && Convert.ToInt32(Scalar(new SQLiteConnectionStringBuilder { DataSource = saved[0].Path }.ToString(), "SELECT COUNT(*) FROM sqlite_master WHERE name='Later'")) == 1, "Current content was not saved");
             context.Structure.HasOpenEditors = () => true; string shown = ""; void Close() { if (context.Dialogs.Current is { } dialog) { shown = dialog.ChineseMessage!; context.Dialogs.Complete(true); } }
             context.Dialogs.Changed += Close; await Within(context.Structure.RestoreDatabaseAsync()); Check(shown.Contains("表编辑"), "Open editor was ignored"); shown = "";
             await Within(context.Structure.CompactDatabaseAsync()); Check(shown.Contains("表编辑"), "Open editor was ignored when compacting"); context.Dialogs.Changed -= Close;
@@ -102,10 +103,10 @@ internal static class DatabaseFileChecks
         await test("Compacting frees unused space and keeps the data", async () =>
         {
             string db = Create("compact.db"), file = new SQLiteConnectionStringBuilder(db).DataSource; var workspace = await Open(db); var context = workspace.Context; string shown = "";
-            void Close() { if (context.Dialogs.Current is { } dialog) { shown = dialog.ChineseMessage!; context.Dialogs.Complete(true); } }
+            void Close() { if (context.Dialogs.Current is { } dialog) { shown += dialog.ChineseMessage; context.Dialogs.Complete(true); } }
             context.Dialogs.Changed += Close; await Within(context.Structure.CompactDatabaseAsync()); Check(shown.Contains("不需要整理"), "A full file was compacted: " + shown);
             Scalar(db, "DELETE FROM A WHERE Id>1000"); long before = new FileInfo(file).Length; await Within(context.Structure.CompactDatabaseAsync());
-            Check(shown.Contains("预计可释放") && new FileInfo(file).Length < before / 5 && Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM A")) == 1000, "File was not compacted: " + context.State.Status);
+            Check(shown.Contains("预计可释放") && shown.Contains("文件大小：") && new FileInfo(file).Length < before / 5 && Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM A")) == 1000, "File was not compacted: " + context.State.Status);
             Check(context.State.ChineseStatus!.StartsWith("数据库文件已整理"), "Result was not shown"); context.Dialogs.Changed -= Close;
             using var source = new CancellationTokenSource(); source.Cancel();
             try { SQLiteCompaction.Run(db, source.Token); throw new Exception("Compacting was not canceled"); } catch (OperationCanceledException) { }

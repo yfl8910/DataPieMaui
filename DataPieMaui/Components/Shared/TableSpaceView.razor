@@ -1,0 +1,62 @@
+@inherits LocalizedComponent
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+<p>@L("Data files", "数据文件") <strong>@LogShrinkService.Size(Space.FileMb)</strong> <span class="muted">· @L($"{LogShrinkService.Size(Space.UnusedMb)} unused · {Space.Tables.Count:N0} tables", $"未使用 {LogShrinkService.Size(Space.UnusedMb)} · 共 {Space.Tables.Count:N0} 张表")</span></p>
+@if (Space.Tables.Count == 0) { <p class="muted">@L("There are no tables.", "没有表。")</p> }
+else
+{
+    <div class="table-space">
+        <table>
+            <thead><tr>
+                @for (int i = 0; i < Headers.Length; i++)
+                {
+                    int column = i;
+                    <th scope="col" aria-sort="@(sort == column ? (descending ? "descending" : "ascending") : "none")"><button type="button" data-space-sort="@column" @onclick="() => Sort(column)">@L(Headers[column].English, Headers[column].Chinese) @(sort == column ? (descending ? "▼" : "▲") : "")</button></th>
+                }
+            </tr></thead>
+            <tbody>
+                @foreach (var table in Sorted().Take(Limit))
+                {
+                    <tr @key="table">
+                        <td><button type="button" class="table-space-name" title="@L("Show this table", "查看此表")" @onclick="() => Choose(table)">@table.Schema.@table.Name</button></td>
+                        <td>@table.Rows.ToString("N0")</td><td>@Size(table.DataKb)</td><td>@Size(table.IndexKb)</td>
+                        <td>@Size(table.TotalKb)<div class="table-space-bar" aria-hidden="true"><i style="width:@(table.TotalKb * 100 / largest)%"></i></div></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (Space.Tables.Count > Limit) { <p class="muted">@L($"Showing the first {Limit} tables in this order.", $"按当前排序显示前 {Limit} 张表。")</p> }
+}
+<div class="actions dialog-actions">
+    <span class="muted table-space-hint">@L("Click a table to show it", "点击表名可查看该表")</span>
+    <button type="button" class="primary" data-dismiss data-accept @onclick="() => OnComplete.InvokeAsync(false)">@L("OK", "确定")</button>
+</div>
+@code {
+    private const int Limit = 500;
+    private static readonly (string English, string Chinese)[] Headers = [("Table", "表"), ("Rows", "行数"), ("Data", "数据"), ("Indexes", "索引"), ("Total", "合计")];
+    [Parameter, EditorRequired] public TableSpaceForm Form { get; set; } = default!;
+    [Parameter] public EventCallback<bool> OnComplete { get; set; }
+    private DatabaseSpace Space => Form.Space;
+    private int sort = 4;
+    private bool descending = true;
+    private long largest = 1;
+    protected override void OnParametersSet() => largest = Math.Max(1, Space.Tables.Select(t => t.TotalKb).DefaultIfEmpty().Max());
+    private void Sort(int column)
+    {
+        descending = sort == column ? !descending : column > 0;
+        sort = column;
+    }
+    private IEnumerable<TableSpace> Sorted()
+    {
+        if (sort == 0)
+        {
+            var names = Space.Tables.OrderBy(t => t.Schema + "." + t.Name, StringComparer.CurrentCultureIgnoreCase);
+            return descending ? names.Reverse() : names;
+        }
+        Func<TableSpace, long> key = t => sort switch { 1 => t.Rows, 2 => t.DataKb, 3 => t.IndexKb, _ => t.TotalKb };
+        return (descending ? Space.Tables.OrderByDescending(key) : Space.Tables.OrderBy(key)).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase);
+    }
+    private static string Size(long kb) => kb < 1024 ? $"{kb:N0} KB" : LogShrinkService.Size(kb / 1024);
+    private Task Choose(TableSpace table) { Form.Chosen = table; return OnComplete.InvokeAsync(true); }
+}

@@ -72,7 +72,7 @@ public static class SqlServerLog
             }
             catch (SqlException) { return otherwise; }
         }
-        var (known, last) = Optional("SELECT MAX(backup_finish_date) FROM msdb.dbo.backupset WHERE database_name=DB_NAME() AND type IN ('D','I') AND is_copy_only=0",
+        var (known, last) = Optional("SELECT MAX(backup_finish_date) FROM msdb.dbo.backupset WHERE database_name=DB_NAME() AND type IN ('D','I')",
             reader => (true, reader.IsDBNull(0) ? (DateTime?)null : reader.GetDateTime(0)), (false, null));
         bool shipping = Optional("SELECT 1 FROM msdb.dbo.log_shipping_primary_databases WHERE primary_database=DB_NAME()", _ => true, false);
         var open = Optional("""

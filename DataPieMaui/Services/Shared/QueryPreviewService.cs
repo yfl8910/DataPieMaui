@@ -52,7 +52,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
 
     internal Task ExportAsync(QueryResultSession results, QueryResultSnapshot snapshot, bool csv) => RunAsync("Export preview", async watch =>
     {
-        if (!results.Contains(snapshot) || !snapshot.HasArchive) return;
+        if (!results.Contains(snapshot) || !snapshot.CanExport) return;
         var path = await Desktop.SaveAsync("Query preview", csv ? ".csv" : ".xlsx");
         if (path == null) return;
         watch.Start();

@@ -19,13 +19,32 @@ public sealed class QueryResultArchive : IDisposable
     public long RowCount { get; private set; }
     internal string StoragePath => stream.Name;
     private QueryResultArchive(FileStream stream, string[] columns, Type[] types) { this.stream = stream; this.columns = columns; this.types = types; }
+    private static FileStream CreateStream() => new(Path.Combine(Path.GetTempPath(), "datapie-query-" + Guid.NewGuid().ToString("N") + ".tmp"),
+        FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, 65536, FileOptions.DeleteOnClose | FileOptions.SequentialScan);
+
+    /// <summary>Stores a result that was read completely, so that it can be exported like a captured one.</summary>
+    public static QueryResultArchive FromPreview(QueryPreviewResult data)
+    {
+        if (data.Truncated) throw new ArgumentException("The preview does not contain every row.", nameof(data));
+        var stream = CreateStream();
+        try
+        {
+            var columns = new string[data.ColumnCount]; var types = new Type[data.ColumnCount];
+            for (int i = 0; i < columns.Length; i++) { columns[i] = data.GetColumnName(i); types[i] = data.GetColumnType(i); }
+            using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
+            for (int row = 0; row < data.RowCount; row++)
+                for (int i = 0; i < columns.Length; i++) Write(writer, data.GetValue(row, i));
+            writer.Flush(); stream.Flush();
+            return new QueryResultArchive(stream, columns, types) { RowCount = data.RowCount };
+        }
+        catch { stream.Dispose(); throw; }
+    }
     internal static QueryResultArchive Capture(IDataReader reader, int previewLimit,
         Action<QueryPreviewResult> previewReady, CancellationToken cancellation, out QueryPreviewResult preview)
     {
         if (previewReady != null && previewLimit < 1) throw new ArgumentOutOfRangeException(nameof(previewLimit));
         preview = null;
-        string path = Path.Combine(Path.GetTempPath(), "datapie-query-" + Guid.NewGuid().ToString("N") + ".tmp");
-        var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, 65536, FileOptions.DeleteOnClose | FileOptions.SequentialScan);
+        var stream = CreateStream();
         try
         {
             var (columns, types) = QueryPreviewResult.ReadSchema(reader);

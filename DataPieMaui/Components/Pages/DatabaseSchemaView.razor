@@ -28,9 +28,11 @@
                 }
                 else
                 {
+                    <button data-server-backup @onclick="Context.ServerTools.BackupAsync" disabled="@State.Busy" title="@L("Create a backup file on the database server", "在数据库服务器上创建备份文件")">@L("Back up", "备份")</button>
                     <details class="object-browser-more">
                         <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
-                        <div><button data-shrink-log @onclick="Context.LogShrink.RunAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Shrink log…", "收缩日志…")</button></div>
+                        <div><button data-table-space @onclick="ShowSpaceAsync" disabled="@State.Busy">@L("Table sizes…", "查看表空间…")</button>
+                            <button data-shrink-log @onclick="Context.LogShrink.RunAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Shrink log…", "收缩日志…")</button></div>
                     </details>
                 }
             </div>
@@ -233,6 +235,13 @@
         if (!filteredObjects.TryGetValue(category, out var matches))
             filteredObjects[category] = matches = indexedObjects[category].Where(o => TableSelection.Label(o, Type).Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToArray();
         return matches;
+    }
+    public async Task ShowSpaceAsync()
+    {
+        if (await Context.ServerTools.ShowSpaceAsync() is not { } table || disposed) return;
+        // The list may be older than the sizes.
+        if (Database.Schema!.Tables.Any(t => t.Name == table.Name && t.TableSchemaName == table.Schema)) await SelectAsync(table);
+        else await Dialogs.AlertAsync("Table sizes", "This table is not in the list yet. Refresh the objects first.", "表空间", "对象列表中还没有这张表，请先刷新。");
     }
     private string YesNo(bool value) => value ? L("Yes", "是") : L("No", "否");
     public Task QuerySelectedViewAsync() => selected is { Kind: "View" } item ? Context.Preview.PreviewObjectAsync(item) : Task.CompletedTask;

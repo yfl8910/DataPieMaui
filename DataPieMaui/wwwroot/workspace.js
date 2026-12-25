@@ -250,6 +250,126 @@ dataPie.sqlEditor = (() => {
             hide();
         } else if (["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Tab"].includes(event.key)) hide();
     }
+    // Find and replace. The coloured text under the text area shows the matches.
+    const finders = new WeakMap();
+    function createFinder(input) {
+        const box = input.closest(".sql-code-box"), bar = box.previousElementSibling, code = input.previousElementSibling;
+        const part = name => bar.querySelector(`[data-${name}]`);
+        const query = part("find"), replacement = part("replace"), row = part("replace-row"), toggle = part("find-toggle"), matchCase = part("find-case");
+        let hits = [], index = 0;
+        function show(name, ranges) {
+            if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges)); else CSS.highlights.delete(name);
+        }
+        function paint(scroll) {
+            show("sql-find", []); show("sql-find-current", []);
+            // The coloured text is drawn a moment after typing.
+            if (bar.hidden || !hits.length || code.textContent !== input.value) return;
+            const ranges = [], walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+            let node = walker.nextNode(), start = 0;
+            const point = offset => {
+                while (node && offset > start + node.length) { start += node.length; node = walker.nextNode(); }
+                return [node, offset - start];
+            };
+            // Only the matches near the current one are marked, so that a very common word stays fast.
+            const first = Math.max(0, index - 1000);
+            for (const hit of hits.slice(first, index + 1000)) {
+                const range = document.createRange();
+                range.setStart(...point(hit.start)); range.setEnd(...point(hit.end));
+                ranges.push(range);
+            }
+            show("sql-find", ranges);
+            show("sql-find-current", [ranges[index - first]]);
+            if (!scroll) return;
+            const area = box.getBoundingClientRect(), at = ranges[index - first].getBoundingClientRect(), numbers = box.firstElementChild.offsetWidth;
+            if (at.top < area.top + 4 || at.bottom > area.bottom - 22) box.scrollTop += at.top - area.top - box.clientHeight / 2;
+            if (at.left < area.left + numbers || at.right > area.right - 22) box.scrollLeft += at.left - area.left - box.clientWidth / 2;
+        }
+        // Continues at the first match at or after the position.
+        function search(from, scroll = true) {
+            hits = [];
+            if (query.value) {
+                const pattern = new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), matchCase.getAttribute("aria-pressed") === "true" ? "g" : "gi");
+                for (const match of input.value.matchAll(pattern)) hits.push({ start: match.index, end: match.index + match[0].length });
+            }
+            index = Math.max(0, hits.findIndex(hit => hit.start >= from));
+            report(); paint(scroll);
+        }
+        function report() {
+            part("find-count").textContent = !query.value ? "" : !hits.length ? bar.dataset.none : bar.dataset.count.replace("{0}", index + 1).replace("{1}", hits.length);
+            for (const name of ["find-previous", "find-next", "replace-one", "replace-all"]) part(name).disabled = !hits.length;
+        }
+        function move(step) {
+            if (!hits.length) return;
+            index = (index + step + hits.length) % hits.length;
+            report(); paint(true);
+        }
+        function change(start, end, text) {
+            const focused = document.activeElement;
+            hide();
+            input.focus({ preventScroll: true });
+            input.setSelectionRange(start, end);
+            inserting = true;
+            // Keeps the change in the undo history.
+            try { text ? document.execCommand("insertText", false, text) : document.execCommand("delete"); } finally { inserting = false; }
+            focused?.focus({ preventScroll: true });
+        }
+        function replaceOne() {
+            if (!hits.length || input.disabled) return;
+            const { start, end } = hits[index], text = replacement.value;
+            change(start, end, text);
+            search(start + text.length);
+        }
+        function replaceAll() {
+            if (!hits.length || input.disabled) return;
+            const from = hits[0].start, end = hits.at(-1).end;
+            let text = "", position = from;
+            for (const hit of hits) { text += input.value.slice(position, hit.start) + replacement.value; position = hit.end; }
+            change(from, end, text);
+            search(0);
+        }
+        function showReplace(visible) { row.hidden = !visible; toggle.setAttribute("aria-expanded", visible); }
+        function close() {
+            const hit = hits[index];
+            bar.hidden = true;
+            paint(false);
+            input.focus({ preventScroll: true });
+            if (hit) input.setSelectionRange(hit.start, hit.start);
+        }
+        query.addEventListener("input", () => search(hits[index]?.start ?? input.selectionStart));
+        matchCase.addEventListener("click", () => {
+            matchCase.setAttribute("aria-pressed", matchCase.getAttribute("aria-pressed") !== "true");
+            search(hits[index]?.start ?? 0);
+        });
+        part("find-previous").addEventListener("click", () => move(-1));
+        part("find-next").addEventListener("click", () => move(1));
+        toggle.addEventListener("click", () => { showReplace(row.hidden); if (!row.hidden) replacement.focus(); });
+        part("find-close").addEventListener("click", close);
+        part("replace-one").addEventListener("click", replaceOne);
+        part("replace-all").addEventListener("click", replaceAll);
+        bar.addEventListener("keydown", event => {
+            if (event.isComposing) return;
+            if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+            else if (event.key === "Enter" && event.target === query) { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
+            else if (event.key === "Enter" && event.target === replacement) { event.preventDefault(); replaceOne(); }
+        });
+        // Typing, another query tab and undo all redraw the coloured text.
+        new MutationObserver(() => { if (!bar.hidden) search(hits[index]?.start ?? 0, false); }).observe(code, { childList: true, characterData: true, subtree: true });
+        return {
+            open(replace) {
+                const chosen = selection(input);
+                hide();
+                bar.hidden = false;
+                if (chosen && !chosen.includes("\n")) query.value = chosen;
+                if (replace) showReplace(true);
+                search(input.selectionStart);
+                query.focus(); query.select();
+            }
+        };
+    }
+    function find(input, replace) {
+        if (!finders.has(input)) finders.set(input, createFinder(input));
+        finders.get(input).open(replace);
+    }
     document.addEventListener("selectionchange", () => {
         const input = document.activeElement;
         if (!editors.has(input)) return;
@@ -259,9 +379,11 @@ dataPie.sqlEditor = (() => {
     addEventListener("resize", hide);
     // Works anywhere on the query page, except behind a dialog.
     document.addEventListener("keydown", event => {
-        if (!event.ctrlKey || event.shiftKey || event.altKey || event.code !== "KeyT" || !current?.isConnected || !current.offsetParent || current.closest("[inert]")) return;
+        if (!event.ctrlKey || event.shiftKey || event.altKey || !["KeyT", "KeyF", "KeyH"].includes(event.code) || !current?.isConnected || !current.offsetParent
+            || current.closest("[inert]") || document.querySelector("dialog:modal")) return;
         event.preventDefault();
         hide();
+        if (event.code !== "KeyT") return find(current, event.code === "KeyH");
         editors.get(current).component.invokeMethodAsync("NewShortcut").catch(() => { });
     });
     return {
@@ -290,6 +412,7 @@ dataPie.sqlEditor = (() => {
             if (focus) input?.focus();
             input?.closest(".sql-workbench-main")?.querySelector('.sql-query-tab.active')?.scrollIntoView({ block: "nearest", inline: "nearest" });
         },
+        find(input) { if (input) find(input, false); },
         refresh(input) { hide(); if (input) reportSelection(input); },
         selection: input => input ? selection(input) : null
     };

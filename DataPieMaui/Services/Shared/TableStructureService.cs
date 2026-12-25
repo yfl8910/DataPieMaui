@@ -68,7 +68,11 @@ public sealed class TableStructureService(WorkspaceContext context)
         {
             await context.Dialogs.AlertAsync("Database restored", "The database was restored, but refreshing the objects failed. Reconnect to reload them. " + ex.Message,
                 "数据库已恢复", "数据库已恢复，但刷新对象失败，请重新连接。" + ex.Message);
+            return;
         }
+        // The status bar alone is easy to miss after the dialog has closed.
+        await context.Dialogs.AlertAsync("Database restored", "Restored from:\n" + path + (saved == null ? "" : "\n\nBackup of the previous content:\n" + saved),
+            "数据库已恢复", "恢复自：\n" + path + (saved == null ? "" : "\n\n恢复前的备份：\n" + saved));
     });
 
     public Task CompactDatabaseAsync() => context.Operations.RunAsync("Compact database file", async watch =>
@@ -100,6 +104,7 @@ public sealed class TableStructureService(WorkspaceContext context)
         }
         string after = BackupOption.SizeText(await Task.Run(() => SQLiteCompaction.Measure(connection).Size));
         context.State.SetStatus($"Database file compacted: {now} → {after}", $"数据库文件已整理：{now} → {after}");
+        await context.Dialogs.AlertAsync("Database file compacted", $"File size: {now} → {after}\n\nThe data has not changed.", "数据库文件已整理", $"文件大小：{now} → {after}\n\n数据没有改变。");
     });
 
     internal TableStructure Open(TableStruct table)
