@@ -174,7 +174,7 @@ internal static class DatabaseFileChecks
                         hold.CommandText = "ROLLBACK"; hold.ExecuteNonQuery();
                     }
                     shown = ""; await Within(context.LogShrink.RunAsync()); var after = SqlServerLog.Read(db);
-                    Check(shown == "" && after.SizeMb <= form.TargetMb * 11 / 10 && after is { IsSimple: true, GrowthMb: 256, GrowthNeedsChange: false } && !form.SetSimple && context.State.ChineseStatus!.StartsWith("日志文件："), "Log was not shrunk: " + after + shown + context.State.Status);
+                    Check(shown.StartsWith("日志文件：") && !shown.Contains("没有收缩到") && after.SizeMb <= form.TargetMb * 11 / 10 && after is { IsSimple: true, GrowthMb: 256, GrowthNeedsChange: false } && !form.SetSimple && context.State.ChineseStatus!.StartsWith("日志文件："), "Log was not shrunk: " + after + shown + context.State.Status);
                     Check(Convert.ToInt32(Server($"SELECT COUNT(*) FROM {quoted}.dbo.A")) == 0, "Data changed");
                     Check(!LogShrinkService.Missed(after with { SizeMb = 1130, ReuseWait = "NOTHING" }, 1024) && LogShrinkService.Missed(after with { SizeMb = 1130, ReuseWait = "LOG_BACKUP" }, 1024)
                         && LogShrinkService.Missed(after with { SizeMb = 1600, ReuseWait = "NOTHING" }, 1024), "A result near the target was judged wrongly");

@@ -54,17 +54,20 @@ public sealed class LogShrinkService(WorkspaceContext context)
             throw new UserException("The recovery model was changed to simple, but the log could not be shrunk. " + ex.Message, "恢复模式已改为“简单”，但收缩日志失败。" + ex.Chinese());
         }
         var after = await Task.Run(() => SqlServerLog.Read(connection.ConnectionString));
-        if (form.Shrink && Missed(after, form.TargetMb))
+        List<string> done = [], chineseDone = [];
+        if (form.Shrink) { done.Add($"Log file: {Size(before.SizeMb)} → {Size(after.SizeMb)}."); chineseDone.Add($"日志文件：{Size(before.SizeMb)} → {Size(after.SizeMb)}。"); }
+        if (form.SetSimple) { done.Add("Changed to the simple recovery model."); chineseDone.Add("已改为“简单”恢复模式。"); }
+        if (form.SetGrowth) { done.Add($"Grows by {SqlServerLog.GrowthMb} MB each time."); chineseDone.Add($"每次固定增长 {SqlServerLog.GrowthMb} MB。"); }
+        context.State.SetStatus(string.Join(" ", done), string.Concat(chineseDone));
+        bool missed = form.Shrink && Missed(after, form.TargetMb);
+        if (missed)
         {
             var (why, chineseWhy) = Reason(after);
-            await context.Dialogs.AlertAsync("Shrink log", $"The log could not be shrunk to {Size(form.TargetMb)}: {Size(before.SizeMb)} → {Size(after.SizeMb)}.\n\n{why}",
-                "收缩日志", $"日志没有收缩到 {Size(form.TargetMb)}：{Size(before.SizeMb)} → {Size(after.SizeMb)}。\n\n{chineseWhy}");
+            done.Add($"\nThe target of {Size(form.TargetMb)} was not reached. {why}");
+            chineseDone.Add($"\n没有收缩到目标大小 {Size(form.TargetMb)}。{chineseWhy}");
         }
-        string done = "", chineseDone = "";
-        if (form.Shrink) { done += $" {Size(before.SizeMb)} → {Size(after.SizeMb)}."; chineseDone += $"日志文件：{Size(before.SizeMb)} → {Size(after.SizeMb)}。"; }
-        if (form.SetSimple) { done += " Recovery model: simple."; chineseDone += "已改为“简单”恢复模式。"; }
-        if (form.SetGrowth) { done += $" Growth: {SqlServerLog.GrowthMb} MB."; chineseDone += $"每次固定增长 {SqlServerLog.GrowthMb} MB。"; }
-        context.State.SetStatus("Log updated." + done, chineseDone);
+        // The status bar alone is easy to miss after the dialog has closed.
+        await context.Dialogs.AlertAsync(missed ? "Log not fully shrunk" : "Log processed", string.Join("\n", done), missed ? "日志没有收缩到位" : "日志处理完成", string.Join("\n", chineseDone));
     });
 
     /// <summary>The server removes whole blocks, so a file somewhat larger than the target is normal unless something holds the log.</summary>
