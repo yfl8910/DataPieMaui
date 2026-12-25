@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-For step-by-step instructions, see the [English user guide](USER-GUIDE.md) or [中文操作指南](USER-GUIDE.zh-CN.md).
+For step-by-step instructions, see the [English user guide](USER-GUIDE.md) or [中文操作指南](USER-GUIDE.zh-CN.md). What changed in each version is in the [release notes](CHANGELOG.md).
 
 A Windows desktop workspace for querying, importing, exporting, designing tables, and converting SQL Server and SQLite data. Built with .NET 11 and .NET MAUI Blazor Hybrid, with a Blazor interface throughout the workspace, a unified Table editor page for read-only query previews and editable table tabs.
 

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-逐步操作说明请参阅[中文用户指南](USER-GUIDE.zh-CN.md)或 [English user guide](USER-GUIDE.md)。
+逐步操作说明请参阅[中文用户指南](USER-GUIDE.zh-CN.md)或 [English user guide](USER-GUIDE.md)。各版本的变化见[更新说明](CHANGELOG.zh-CN.md)。
 
 面向 Windows的数据库桌面工具，支持 SQL Server 和 SQLite 的查询、导入、导出、表设计、存储过程及数据库转换、表数据行的增删改、查询。程序使用 .NET 11、.NET MAUI Blazor Hybrid，工作区界面采用 Blazor。
 
