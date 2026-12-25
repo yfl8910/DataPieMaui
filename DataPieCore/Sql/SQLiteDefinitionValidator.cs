@@ -21,27 +21,19 @@ public static class SQLiteDefinitionValidator
         {
             char c = sql[i];
             if (char.IsWhiteSpace(c)) { i++; continue; }
-            if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
-            { while (i < sql.Length && sql[i] != '\n') i++; continue; }
-            if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
+            if (SqlText.StartsLineComment(sql, i)) { i = SqlText.LineEnd(sql, i); continue; }
+            if (SqlText.StartsBlockComment(sql, i))
             {
-                int end = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
-                if (end < 0) throw new ArgumentException("Unterminated SQL comment.");
-                i = end + 2; continue;
+                i = SqlText.BlockCommentEnd(sql, i, nested: false);
+                if (i < 0) throw new ArgumentException("Unterminated SQL comment.");
+                continue;
             }
             if (c == ';') { if (tokens.Count > 0) { result.Add(tokens); text.Add(sql.Substring(statementStart, i - statementStart)); } tokens = new(); statementStart = ++i; continue; }
             int start = i++;
             if (c is '\'' or '"' or '`' or '[')
             {
-                char close = c == '[' ? ']' : c;
-                bool closed = false;
-                while (i < sql.Length)
-                {
-                    if (sql[i++] != close) continue;
-                    if (c != '[' && i < sql.Length && sql[i] == close) { i++; continue; }
-                    closed = true; break;
-                }
-                if (!closed) throw new ArgumentException("Unterminated SQL literal or identifier.");
+                i = SqlText.QuoteEnd(sql, start, bracketEscape: false);
+                if (i < 0) throw new ArgumentException("Unterminated SQL literal or identifier.");
             }
             else if (char.IsLetterOrDigit(c) || c is '_' or '@' or ':' or '$' or '?')
                 while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_')) i++;
@@ -71,19 +63,11 @@ public static class SQLiteDefinitionValidator
         int nameIndex = 2;
         if (t.Count > 4 && t[3] == ".")
         {
-            if (!Identifier(t[2]).Equals("main", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Only main views can be edited.");
+            if (!SQLiteTableSql.Unquote(t[2]).Equals("main", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Only main views can be edited.");
             nameIndex = 4;
         }
-        if (!Identifier(t[nameIndex]).Equals(target.Name, StringComparison.OrdinalIgnoreCase))
+        if (!SQLiteTableSql.Unquote(t[nameIndex]).Equals(target.Name, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The view name must match the selected object.");
         return sql;
     }
-
-    private static string Identifier(string value)
-        => value[0] switch
-        {
-            '[' => value.Substring(1, value.Length - 2),
-            '"' or '`' or '\'' => value.Substring(1, value.Length - 2).Replace(new string(value[0], 2), value[0].ToString()),
-            _ => value
-        };
 }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using DataPieCore;
 using Microsoft.AspNetCore.Components;
 
 namespace DataPieMaui.Components.Shared;
@@ -42,11 +43,10 @@ public static class SqlHighlighter
             var c = sql[i];
             var start = i;
             string? kind = null;
-            if (c == '-' && Next(sql, i) == '-') { i = IndexOrEnd(sql, '\n', i); kind = "comment"; }
-            else if (c == '/' && Next(sql, i) == '*') { var end = sql.IndexOf("*/", i + 2, StringComparison.Ordinal); i = end < 0 ? sql.Length : end + 2; kind = "comment"; }
-            else if (c == '\'' || (c is 'N' or 'n') && Next(sql, i) == '\'') { i = Quoted(sql, c == '\'' ? i : i + 1, '\'', '\''); kind = "string"; }
-            else if (c == '[') { i = Quoted(sql, i, '[', ']'); kind = "name"; }
-            else if (c is '"' or '`') { i = Quoted(sql, i, c, c); kind = "name"; }
+            if (SqlText.StartsLineComment(sql, i)) { i = SqlText.LineEnd(sql, i); kind = "comment"; }
+            else if (SqlText.StartsBlockComment(sql, i)) { i = OrEnd(sql, SqlText.BlockCommentEnd(sql, i, nested: false)); kind = "comment"; }
+            else if (c == '\'' || (c is 'N' or 'n') && Next(sql, i) == '\'') { i = OrEnd(sql, SqlText.QuoteEnd(sql, c == '\'' ? i : i + 1, bracketEscape: true)); kind = "string"; }
+            else if (c is '[' or '"' or '`') { i = OrEnd(sql, SqlText.QuoteEnd(sql, i, bracketEscape: true)); kind = "name"; }
             else if (c == '@' || c == ':' && char.IsLetter(Next(sql, i))) { i++; while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_')) i++; kind = i - start > 1 ? "param" : null; }
             else if (char.IsDigit(c) && !PartOfWord(sql, i)) { while (i < sql.Length && (char.IsDigit(sql[i]) || sql[i] == '.')) i++; kind = "number"; }
             else if (char.IsLetter(c) || c == '_')
@@ -66,29 +66,14 @@ public static class SqlHighlighter
     }
 
     private static char Next(string sql, int i) => i + 1 < sql.Length ? sql[i + 1] : '\0';
-    private static int IndexOrEnd(string sql, char value, int from) { var at = sql.IndexOf(value, from); return at < 0 ? sql.Length : at; }
+    // An unfinished comment or quote runs to the end.
+    private static int OrEnd(string sql, int end) => end < 0 ? sql.Length : end;
     private static bool PartOfWord(string sql, int i) => i > 0 && (char.IsLetterOrDigit(sql[i - 1]) || sql[i - 1] == '_');
 
     private static char NextNonSpace(string sql, int i)
     {
         while (i < sql.Length && char.IsWhiteSpace(sql[i])) i++;
         return i < sql.Length ? sql[i] : '\0';
-    }
-
-    // Reads to the closing quote; a doubled closing quote is an escaped one. An unclosed quote runs to the end.
-    private static int Quoted(string sql, int i, char _, char close)
-    {
-        i++;
-        while (i < sql.Length)
-        {
-            if (sql[i] == close)
-            {
-                if (i + 1 < sql.Length && sql[i + 1] == close) { i += 2; continue; }
-                return i + 1;
-            }
-            i++;
-        }
-        return sql.Length;
     }
 }
 

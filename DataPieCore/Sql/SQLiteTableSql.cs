@@ -24,37 +24,19 @@ internal static class SQLiteTableSql
         {
             char c = sql[i];
             if (char.IsWhiteSpace(c)) { i++; continue; }
-            if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
+            if (SqlText.StartsLineComment(sql, i)) { i = SqlText.LineEnd(sql, i); continue; }
+            if (SqlText.StartsBlockComment(sql, i))
             {
-                int line = sql.IndexOf('\n', i);
-                i = line < 0 ? sql.Length : line + 1;
-                continue;
-            }
-            if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
-            {
-                int close = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
-                // SQL Server comments can be nested.
-                for (int inner = sqlServer ? sql.IndexOf("/*", i + 2, StringComparison.Ordinal) : -1; inner >= 0 && close >= 0 && inner < close;
-                     inner = sql.IndexOf("/*", inner + 2, StringComparison.Ordinal))
-                    close = sql.IndexOf("*/", close + 2, StringComparison.Ordinal);
-
-                if (close < 0) throw new FormatException("Unterminated comment.");
-                i = close + 2;
+                i = SqlText.BlockCommentEnd(sql, i, nested: sqlServer);
+                if (i < 0) throw new FormatException("Unterminated comment.");
                 continue;
             }
             int start = i;
             if ((c is 'x' or 'X' or 'n' or 'N') && i + 1 < sql.Length && sql[i + 1] == '\'') c = sql[++i];
             if (c is '\'' or '"' or '`' or '[')
             {
-                char end = c == '[' ? ']' : c;
-                for (i++; ; i++)
-                {
-                    if (i >= sql.Length) throw new FormatException("Unterminated quoted text.");
-                    if (sql[i] != end) continue;
-                    if ((end != ']' || sqlServer) && i + 1 < sql.Length && sql[i + 1] == end) { i++; continue; }
-                    break;
-                }
-                i++;
+                i = SqlText.QuoteEnd(sql, i, bracketEscape: sqlServer);
+                if (i < 0) throw new FormatException("Unterminated quoted text.");
             }
             else if (Word(c)) { while (i < sql.Length && Word(sql[i])) i++; }
             else i++;
@@ -64,12 +46,7 @@ internal static class SQLiteTableSql
         static bool Word(char c) => char.IsLetterOrDigit(c) || c is '_' or '$' or '.' || c > 127;
     }
 
-    internal static string Unquote(string text) => text[0] switch
-    {
-        '"' or '`' or '\'' => text[1..^1].Replace(new string(text[0], 2), text[..1]),
-        '[' => text[1..^1],
-        _ => text
-    };
+    internal static string Unquote(string text) => SqlText.Unquote(text, bracketEscape: false);
 
     private static int Close(List<Token> tokens, int open)
     {

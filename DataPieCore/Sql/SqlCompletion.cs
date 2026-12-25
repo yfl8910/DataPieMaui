@@ -23,7 +23,7 @@ public static class SqlCompletion
         public bool Is(string word) => Kind == Kind.Word && Text.Equals(word, StringComparison.OrdinalIgnoreCase);
         public bool In(HashSet<string> words) => Kind == Kind.Word && words.Contains(Text);
         public bool IsName => Kind == Kind.Name || Kind == Kind.Word && !char.IsDigit(Text[0]) && !Reserved.Contains(Text);
-        public string Name => Kind != Kind.Name ? Text : Text[0] == '[' ? Text[1..^1].Replace("]]", "]") : Text[1..^1].Replace(new string(Text[0], 2), Text[..1]);
+        public string Name => Kind == Kind.Name ? SqlText.Unquote(Text, bracketEscape: true) : Text;
     }
     private sealed record Reference(string[] Name, string Alias, int Position);
 
@@ -199,25 +199,15 @@ public static class SqlCompletion
         {
             char c = sql[i]; int start = i; bool open = false; Kind kind;
             if (char.IsWhiteSpace(c)) { i++; continue; }
-            if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
+            if (SqlText.StartsLineComment(sql, i)) { i = SqlText.LineEnd(sql, i); kind = Kind.Comment; open = true; }
+            else if (SqlText.StartsBlockComment(sql, i))
             {
-                i = sql.IndexOf('\n', i); if (i < 0) i = sql.Length;
-                kind = Kind.Comment; open = true;
-            }
-            else if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
-            {
-                i = sql.IndexOf("*/", i + 2, StringComparison.Ordinal); open = i < 0; i = open ? sql.Length : i + 2;
+                i = SqlText.BlockCommentEnd(sql, i, nested: false); open = i < 0; if (open) i = sql.Length;
                 kind = Kind.Comment;
             }
             else if (c is '\'' or '"' or '`' or '[')
             {
-                char end = c == '[' ? ']' : c; open = true;
-                for (i++; i < sql.Length; i++)
-                {
-                    if (sql[i] != end) continue;
-                    if (i + 1 < sql.Length && sql[i + 1] == end) { i++; continue; }
-                    i++; open = false; break;
-                }
+                i = SqlText.QuoteEnd(sql, i, bracketEscape: true); open = i < 0; if (open) i = sql.Length;
                 // An unfinished name is not a name yet.
                 kind = c == '\'' || open ? Kind.Text : Kind.Name;
             }

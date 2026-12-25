@@ -140,10 +140,10 @@ namespace DataPieCore
                     !(allowWrites && (body[i].Equals("UPDATE", StringComparison.OrdinalIgnoreCase) ||
                         body[i].Equals("INTO", StringComparison.OrdinalIgnoreCase)))) continue;
                 if (i + 3 >= body.Count || body[i + 2] != ".") continue;
-                string name = Unquote(body[i + 1]) + "." + Unquote(body[i + 3]);
+                string name = SqlText.Name(body[i + 1]) + "." + SqlText.Name(body[i + 3]);
                 if (!objects.Contains(name) || (i + 4 < body.Count && body[i + 4] == "."))
                     throw new NotSupportedException($"Unmapped or cross-database reference: {name}");
-                body[i + 1] = SQLiteName(Unquote(body[i + 3]));
+                body[i + 1] = SQLiteName(SqlText.Name(body[i + 3]));
                 body.RemoveRange(i + 2, 2);
             }
             return string.Join(" ", body);
@@ -381,7 +381,7 @@ namespace DataPieCore
             {
                 string pattern = @"SUM\s*\(\s*(?:ISNULL|IFNULL)\s*\(\s*" + Regex.Escape(column) + @"\s*,\s*0\s*\)\s*\)";
                 string expression = "IFNULL ( SUM ( CASE WHEN " + pivot.Groups["key"].Value + " = " +
-                    SqlQueryBuilder.TextValue(Unquote(column)) + " THEN " + pivot.Groups["value"].Value + " END ) , 0 )";
+                    SqlQueryBuilder.TextValue(SqlText.Name(column)) + " THEN " + pivot.Groups["value"].Value + " END ) , 0 )";
                 string marker = "__datapie_pivot_" + expressions.Count + "__";
                 if (sql.Contains(marker, StringComparison.Ordinal)) throw new NotSupportedException("Reserved PIVOT conversion identifier.");
                 projection = Regex.Replace(projection, pattern, _ => marker, RegexOptions.IgnoreCase);
@@ -396,10 +396,10 @@ namespace DataPieCore
             for (int i = 0; i < (order < 0 ? remaining.Count : order); i++)
             {
                 if (i > 0 && remaining[i - 1].Equals("AS", StringComparison.OrdinalIgnoreCase)) continue;
-                if (columns.Any(column => Unquote(column).Equals(Unquote(remaining[i]), StringComparison.OrdinalIgnoreCase)))
+                if (columns.Any(column => SqlText.Name(column).Equals(SqlText.Name(remaining[i]), StringComparison.OrdinalIgnoreCase)))
                     throw new NotSupportedException("PIVOT columns must only occur inside SUM(ISNULL(column, 0)); filters and grouping must use source dimensions.");
                 if (new[] { pivot.Groups["key"].Value, pivot.Groups["value"].Value }
-                    .Any(column => Unquote(column).Equals(Unquote(remaining[i]), StringComparison.OrdinalIgnoreCase)))
+                    .Any(column => SqlText.Name(column).Equals(SqlText.Name(remaining[i]), StringComparison.OrdinalIgnoreCase)))
                     throw new NotSupportedException("PIVOT key and value columns are unavailable outside the pivot aggregate.");
             }
             for (int i = 0; i < expressions.Count; i++)
@@ -407,9 +407,5 @@ namespace DataPieCore
             body.Clear();
             body.AddRange(Tokenize(prefix + " " + projection + " FROM " + pivot.Groups["table"].Value + " " + suffix));
         }
-
-        private static string Unquote(string name)
-            => name.StartsWith("[") ? name.Substring(1, name.Length - 2).Replace("]]", "]")
-                : name.StartsWith("\"") ? name.Substring(1, name.Length - 2).Replace("\"\"", "\"") : name;
     }
 }

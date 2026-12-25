@@ -52,22 +52,10 @@ namespace DataPieCore
                 string part;
                 if (position < name.Length && name[position] == '[')
                 {
-                    var value = new System.Text.StringBuilder();
-                    position++;
-                    bool closed = false;
-                    while (position < name.Length)
-                    {
-                        char current = name[position++];
-                        if (current != ']') { value.Append(current); continue; }
-                        if (position < name.Length && name[position] == ']')
-                        {
-                            value.Append(']');
-                            position++;
-                        }
-                        else { closed = true; break; }
-                    }
-                    if (!closed) throw new ArgumentException("Unclosed table identifier.", nameof(name));
-                    part = value.ToString();
+                    int end = SqlText.QuoteEnd(name, position, bracketEscape: true);
+                    if (end < 0) throw new ArgumentException("Unclosed table identifier.", nameof(name));
+                    part = SqlText.Unquote(name[position..end], bracketEscape: true);
+                    position = end;
                     while (position < name.Length && char.IsWhiteSpace(name[position])) position++;
                 }
                 else

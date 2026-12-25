@@ -12,6 +12,9 @@ internal static class BatchedChangeChecks
             var delete = BatchedStatement.Parse("-- old\nDELETE FROM [dbo].[My ]]Orders] WHERE A < 1 /* x */ AND Note <> 'a;b -- WHERE' -- end\n;");
             Check(delete is { IsDelete: true, Table: "[dbo].[My ]]Orders]", HasSubquery: false } && delete.Condition == "A < 1 /* x */ AND Note <> 'a;b -- WHERE'", "DELETE was misread: " + delete);
             Check(BatchedStatement.NameParts(delete.Table).SequenceEqual(["dbo", "My ]Orders"]), "Name parts are wrong");
+            // SQL Server reads /*/ inside a comment as the start of a nested one, so this comment ends at the last */.
+            Check(BatchedStatement.Parse("/* a /*/ b */ c */ DELETE FROM dbo.T WHERE A = 1").Table == "dbo.T"
+                && SQLiteTableSql.Tokenize("/* a /*/ b */", sqlServer: false).Count == 3, "Nested comment");
             var update = BatchedStatement.Parse("update dbo.T set A = CASE WHEN B = 1 THEN 2 ELSE f(1, 2) END, [B] += 1, T.C = 'x' where Id IN (SELECT Id FROM Old)");
             Check(!update.IsDelete && update.HasSubquery && update.AssignedColumns.SequenceEqual(["A", "B", "C"]) && update.Assignments.EndsWith("T.C = 'x'"), "UPDATE was misread: " + string.Join("|", update.AssignedColumns));
             foreach (string sql in new[] { "", "SELECT 1", "DELETE FROM T", "DELETE T WHERE", "DELETE TOP (5) FROM T WHERE A=1", "DELETE t FROM T t WHERE A=1", "DELETE FROM T WITH (TABLOCK) WHERE A=1", "DELETE FROM T OUTPUT deleted.* WHERE A=1",

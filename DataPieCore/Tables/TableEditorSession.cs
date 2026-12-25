@@ -202,6 +202,14 @@ public sealed class TableEditorSession : IDisposable
     }
 
     private bool wideDecimalsAsText;
+
+    /// <summary>The fields of a page that is being read. They replace the current ones when the page is complete.</summary>
+    private sealed class PageFields
+    {
+        public readonly Dictionary<string, (string SqlType, bool ReadOnly, int Size)> Info = new();
+        public readonly HashSet<string> Insertable = new(StringComparer.Ordinal);
+    }
+
     private void ReadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount)
     {
         if (page < 0) throw new ArgumentOutOfRangeException(nameof(page));
@@ -218,172 +226,47 @@ public sealed class TableEditorSession : IDisposable
             command.CommandText = "PRAGMA main.schema_version";
             schemaVersion = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
-        bool reuseMetadata = sqlite && !refreshCount && schemaVersion == sqliteSchemaVersion;
         var predicate = BuildPredicate(conditions, advanced);
         SearchConditions.Bind(command, predicate.Parameters);
         string filter = predicate.Sql.Length == 0 ? "" : " WHERE " + predicate.Sql;
         string order = sqliteRowId != null ? Quote(sqliteRowId) : keys.Count > 0 ? string.Join(",", keys.Select(Quote)) : "(SELECT NULL)";
-        string projection = sqliteRowId == null ? "*" : $"{Quote(sqliteRowId)} AS {Quote(rowIdAlias)},*";
         long totalRows = TotalRows;
         if (refreshCount && !deferCount)
         {
-            command.CommandText = $"SELECT {(databaseType == DatabaseTypes.SqlServer ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}{filter}";
+            command.CommandText = $"SELECT {(sqlite ? "COUNT(*)" : "COUNT_BIG(*)")} FROM {destination}{filter}";
             totalRows = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
         bool backwards = false;
-        if (!refreshCount && Math.Abs((long)page - Page) == 1 && Data.Rows.Count > 0)
+        if (!refreshCount && Math.Abs((long)page - Page) == 1 && SeekFrom(command, previous: page < Page) is { } seek)
         {
-            bool previous = page < Page;
-            var edge = Data.Rows[previous ? 0 : Data.Rows.Count - 1];
-            var seekKeys = sqliteRowId != null ? new[] { sqliteRowId } : keys.ToArray();
-            var boundaries = seekKeys.Select(key => sqliteRowId != null ? rowIds[edge]
-                : Data.Columns.Contains(key) ? edge[key] : null).ToArray();
-            // Temporal and floating-point keys keep OFFSET paging until their exact provider
-            // parameter types/precision can be preserved. Never round a seek boundary.
-            bool usable = seekKeys.Length > 0 && !seekKeys.Any(key => metadata.TryGetValue(key, out var field) && field.SqlType == WideDecimal) && boundaries.All(value => value is byte or short or int or long or decimal or string or Guid)
-                && (sqliteRowId != null || seekKeys.All(key => !Data.Columns[key].AllowDBNull
-                    || (sqlite && keys.Count == 1 && metadata.TryGetValue(key, out var info) && info.SqlType == "integer")));
-            if (usable)
-            {
-                var parameters = boundaries.Select((value, i) => new SearchParameter("@pageBoundary" + i, value)).ToArray();
-                SearchConditions.Bind(command, parameters);
-                string comparison = previous ? " < " : " > ";
-                string boundary;
-                if (sqlite && seekKeys.Length > 1)
-                {
-                    // SQLite can seek into a composite index using a row-value comparison.
-                    boundary = "(" + string.Join(",", seekKeys.Select(Quote)) + ")" + comparison
-                        + "(" + string.Join(",", parameters.Select(p => p.Name)) + ")";
-                }
-                else
-                {
-                    // Lexicographic comparison in the same order as ORDER BY.
-                    var branches = seekKeys.Select((key, i) => "(" + string.Join(" AND ",
-                        seekKeys.Take(i).Select((earlier, j) => Quote(earlier) + " = " + parameters[j].Name)
-                            .Append(Quote(key) + comparison + parameters[i].Name)) + ")");
-                    boundary = string.Join(" OR ", branches);
-                }
-                filter = (predicate.Sql.Length == 0 ? " WHERE " : " WHERE (" + predicate.Sql + ") AND ")
-                    + "(" + boundary + ")";
-                order = string.Join(",", seekKeys.Select(key => Quote(key) + (previous ? " DESC" : " ASC")));
-                backwards = previous;
-                offset = 0;
-            }
+            filter = (predicate.Sql.Length == 0 ? " WHERE " : " WHERE (" + predicate.Sql + ") AND ") + "(" + seek.Boundary + ")";
+            order = seek.Order;
+            backwards = page < Page;
+            offset = 0;
         }
-        command.CommandText = databaseType == DatabaseTypes.SqlServer
-            ? $"SELECT * FROM {destination}{filter} ORDER BY {order} OFFSET {offset} ROWS FETCH NEXT {PageSize + 1} ROWS ONLY"
-            : $"SELECT {projection} FROM {destination}{filter} ORDER BY {order} LIMIT {PageSize + 1} OFFSET {offset}";
+        string projection = sqliteRowId == null ? "*" : $"{Quote(sqliteRowId)} AS {Quote(rowIdAlias)},*";
+        command.CommandText = sqlite
+            ? $"SELECT {projection} FROM {destination}{filter} ORDER BY {order} LIMIT {PageSize + 1} OFFSET {offset}"
+            : $"SELECT * FROM {destination}{filter} ORDER BY {order} OFFSET {offset} ROWS FETCH NEXT {PageSize + 1} ROWS ONLY";
         using var reader = SqlServerValueReader.Wrap(command.ExecuteReader(CommandBehavior.KeyInfo), wideDecimalsAsText: wideDecimalsAsText);
-        if (reuseMetadata)
-        {
-            int firstColumn = sqliteRowId == null ? 0 : 1;
-            reuseMetadata = reader.FieldCount == Data.Columns.Count + firstColumn;
-            for (int i = firstColumn; reuseMetadata && i < reader.FieldCount; i++)
-            {
-                var column = Data.Columns[i - firstColumn];
-                reuseMetadata = column.ColumnName == reader.GetName(i) && column.DataType == reader.GetFieldType(i);
-            }
-        }
-        var nextMetadata = reuseMetadata ? null : new Dictionary<string, (string, bool, int)>();
-        var nextInsertable = reuseMetadata ? null : new HashSet<string>(StringComparer.Ordinal);
-        if (!reuseMetadata)
-        {
-            using var schema = reader.GetSchemaTable();
-            for (int i = 0; i < reader.FieldCount; i++)
-            {
-                if (reader.GetName(i) == rowIdAlias) continue;
-                DataRow info = schema.Rows[i];
-                bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
-                string type = sqlite ? reader.GetDataTypeName(i).ToLowerInvariant() : SqlServerValueReader.IsClrType(reader.GetDataTypeName(i)) ? ClrType
-                    : reader is SqlServerValueReader values && values.IsWideDecimal(i) ? WideDecimal : reader.GetDataTypeName(i).ToLowerInvariant();
-                var fieldType = reader.GetFieldType(i);
-                if (!Flag("IsReadOnly") && !Flag("IsExpression") && !Flag("IsAutoIncrement")
-                    && type is not ("timestamp" or "rowversion") && type != WideDecimal && Comparable(fieldType) && fieldType != typeof(byte[]))
-                    nextInsertable.Add(reader.GetName(i));
-                nextMetadata.Add(reader.GetName(i), (type, Flag("IsReadOnly") || Flag("IsExpression") || Flag("IsAutoIncrement")
-                    || keys.Contains(reader.GetName(i)) || type is "timestamp" or "rowversion" or WideDecimal || !Comparable(fieldType)
-                    || fieldType == typeof(byte[]), sqlite ? 0 : Convert.ToInt32(info["ColumnSize"])));
-            }
-        }
-        var next = new DataTable();
-        try
-        {
-            if (sqlite)
-            {
-                // DataTable.Load imports provider constraints, including VARCHAR(n) lengths
-                // and key comparisons that need not match SQLite's rules. Preserve every row.
-                for (int i = 0; i < reader.FieldCount; i++) next.Columns.Add(reader.GetName(i), reader.GetFieldType(i));
-                while (reader.Read())
-                {
-                    var values = new object[reader.FieldCount];
-                    reader.GetValues(values);
-                    next.Rows.Add(values);
-                }
-                if (reuseMetadata)
-                    foreach (DataColumn column in Data.Columns)
-                        next.Columns[column.ColumnName].AllowDBNull = column.AllowDBNull;
-            }
-            else next.Load(reader);
-        }
-        catch { next.Dispose(); throw; }
+        // Null keeps the fields of the current page.
+        var fields = sqlite && !refreshCount && schemaVersion == sqliteSchemaVersion && HasCurrentColumns(reader) ? null : ReadFields(reader);
+        var next = ReadRows(reader, keepNullable: fields == null);
         reader.Close();
-        if (sqlite && !reuseMetadata)
-        {
-            // SQLite's reader schema does not mark generated table columns read-only.
-            using var columns = access.conn.CreateCommand();
-            columns.CommandText = "PRAGMA table_xinfo(" + destination + ")";
-            using var columnReader = columns.ExecuteReader();
-            var sqliteKeys = new List<(string Name, string Type)>();
-            while (columnReader.Read())
-            {
-                string name = columnReader.GetString(1);
-                if (next.Columns.Contains(name)) next.Columns[name].AllowDBNull = Convert.ToInt32(columnReader.GetValue(3)) == 0;
-                if (!columnReader.IsDBNull(4)) defaults.Add(name);
-                else defaults.Remove(name);
-                if (Convert.ToInt32(columnReader.GetValue(5)) > 0) sqliteKeys.Add((name, columnReader.GetString(2)));
-                if (Convert.ToInt32(columnReader.GetValue(6)) != 0 && nextMetadata.TryGetValue(name, out var info))
-                {
-                    nextMetadata[name] = (info.Item1, true, info.Item3);
-                    nextInsertable.Remove(name);
-                }
-            }
-            columnReader.Close();
-            // INTEGER PRIMARY KEY aliases rowid only when no separate PK index exists.
-            if (sqliteKeys.Count == 1 && sqliteKeys[0].Type.Equals("INTEGER", StringComparison.OrdinalIgnoreCase))
-            {
-                using var indexes = access.conn.CreateCommand();
-                indexes.CommandText = "PRAGMA index_list(" + destination + ")";
-                using var indexReader = indexes.ExecuteReader();
-                bool hasPrimaryIndex = false;
-                while (indexReader.Read())
-                    if (indexReader.GetString(3) == "pk") { hasPrimaryIndex = true; break; }
-                if (!hasPrimaryIndex) nextInsertable.Remove(sqliteKeys[0].Name);
-            }
-        }
+        if (sqlite && fields != null) ReadSQLiteColumns(access.conn, next, fields);
+
         bool hasNext = next.Rows.Count > PageSize;
         if (hasNext) next.Rows.RemoveAt(PageSize);
         if (backwards)
         {
-            var ascending = next.Clone();
-            for (int i = next.Rows.Count - 1; i >= 0; i--) ascending.ImportRow(next.Rows[i]);
-            next.Dispose();
-            next = ascending;
+            next = Reversed(next);
             hasNext = true;
         }
-        rowIds.Clear();
-        if (sqliteRowId != null)
+        ShowRows(next);
+        if (fields != null)
         {
-            foreach (DataRow row in next.Rows) rowIds.Add(row, row[rowIdAlias]);
-            next.PrimaryKey = Array.Empty<DataColumn>();
-            next.Constraints.Clear();
-            next.Columns.Remove(rowIdAlias);
-        }
-        next.AcceptChanges();
-        Data.Dispose(); Data = next;
-        if (!reuseMetadata)
-        {
-            metadata.Clear(); foreach (var entry in nextMetadata) metadata.Add(entry.Key, entry.Value);
-            insertable.Clear(); insertable.UnionWith(nextInsertable);
+            metadata.Clear(); foreach (var entry in fields.Info) metadata.Add(entry.Key, entry.Value);
+            insertable.Clear(); insertable.UnionWith(fields.Insertable);
         }
         sqliteSchemaVersion = schemaVersion;
         Page = page; HasNext = hasNext;
@@ -396,6 +279,154 @@ public sealed class TableEditorSession : IDisposable
             if (deferCount) ResetCount(predicate, page == 0 && !hasNext ? next.Rows.Count : null);
             else CountKnown = true;
         }
+    }
+
+    /// <summary>
+    /// For the page next to the current one: the condition and order that start at its first or last row, which is faster than
+    /// skipping rows. Null when the key cannot be compared exactly. Binds the key values to the command.
+    /// </summary>
+    private (string Boundary, string Order)? SeekFrom(IDbCommand command, bool previous)
+    {
+        if (Data.Rows.Count == 0) return null;
+        bool sqlite = databaseType == DatabaseTypes.SQLite;
+        var edge = Data.Rows[previous ? 0 : Data.Rows.Count - 1];
+        var seekKeys = sqliteRowId != null ? new[] { sqliteRowId } : keys.ToArray();
+        var boundaries = seekKeys.Select(key => sqliteRowId != null ? rowIds[edge]
+            : Data.Columns.Contains(key) ? edge[key] : null).ToArray();
+        // Temporal and floating-point keys keep OFFSET paging until their exact provider
+        // parameter types/precision can be preserved. Never round a seek boundary.
+        bool usable = seekKeys.Length > 0 && !seekKeys.Any(key => metadata.TryGetValue(key, out var field) && field.SqlType == WideDecimal)
+            && boundaries.All(value => value is byte or short or int or long or decimal or string or Guid)
+            && (sqliteRowId != null || seekKeys.All(key => !Data.Columns[key].AllowDBNull
+                || (sqlite && keys.Count == 1 && metadata.TryGetValue(key, out var info) && info.SqlType == "integer")));
+        if (!usable) return null;
+
+        var parameters = boundaries.Select((value, i) => new SearchParameter("@pageBoundary" + i, value)).ToArray();
+        SearchConditions.Bind(command, parameters);
+        string comparison = previous ? " < " : " > ";
+        string boundary;
+        if (sqlite && seekKeys.Length > 1)
+        {
+            // SQLite can seek into a composite index using a row-value comparison.
+            boundary = "(" + string.Join(",", seekKeys.Select(Quote)) + ")" + comparison
+                + "(" + string.Join(",", parameters.Select(p => p.Name)) + ")";
+        }
+        else
+        {
+            // Lexicographic comparison in the same order as ORDER BY.
+            var branches = seekKeys.Select((key, i) => "(" + string.Join(" AND ",
+                seekKeys.Take(i).Select((earlier, j) => Quote(earlier) + " = " + parameters[j].Name)
+                    .Append(Quote(key) + comparison + parameters[i].Name)) + ")");
+            boundary = string.Join(" OR ", branches);
+        }
+        return (boundary, string.Join(",", seekKeys.Select(key => Quote(key) + (previous ? " DESC" : " ASC"))));
+    }
+
+    private bool HasCurrentColumns(IDataReader reader)
+    {
+        int firstColumn = sqliteRowId == null ? 0 : 1;
+        return reader.FieldCount == Data.Columns.Count + firstColumn
+            && Data.Columns.Cast<DataColumn>().Select((column, i) => (column, Index: i + firstColumn))
+                .All(item => item.column.ColumnName == reader.GetName(item.Index) && item.column.DataType == reader.GetFieldType(item.Index));
+    }
+
+    private PageFields ReadFields(IDataReader reader)
+    {
+        bool sqlite = databaseType == DatabaseTypes.SQLite;
+        var fields = new PageFields();
+        using var schema = reader.GetSchemaTable();
+        for (int i = 0; i < reader.FieldCount; i++)
+        {
+            string name = reader.GetName(i);
+            if (name == rowIdAlias) continue;
+            DataRow info = schema.Rows[i];
+            bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
+            string type = sqlite ? reader.GetDataTypeName(i).ToLowerInvariant() : SqlServerValueReader.IsClrType(reader.GetDataTypeName(i)) ? ClrType
+                : reader is SqlServerValueReader values && values.IsWideDecimal(i) ? WideDecimal : reader.GetDataTypeName(i).ToLowerInvariant();
+            var fieldType = reader.GetFieldType(i);
+            bool readOnly = Flag("IsReadOnly") || Flag("IsExpression") || Flag("IsAutoIncrement")
+                || type is "timestamp" or "rowversion" or WideDecimal || !Comparable(fieldType) || fieldType == typeof(byte[]);
+            if (!readOnly) fields.Insertable.Add(name);
+            fields.Info.Add(name, (type, readOnly || keys.Contains(name), sqlite ? 0 : Convert.ToInt32(info["ColumnSize"])));
+        }
+        return fields;
+    }
+
+    private DataTable ReadRows(IDataReader reader, bool keepNullable)
+    {
+        var next = new DataTable();
+        try
+        {
+            if (databaseType != DatabaseTypes.SQLite) { next.Load(reader); return next; }
+            // DataTable.Load imports provider constraints, including VARCHAR(n) lengths
+            // and key comparisons that need not match SQLite's rules. Preserve every row.
+            for (int i = 0; i < reader.FieldCount; i++) next.Columns.Add(reader.GetName(i), reader.GetFieldType(i));
+            while (reader.Read())
+            {
+                var values = new object[reader.FieldCount];
+                reader.GetValues(values);
+                next.Rows.Add(values);
+            }
+            if (keepNullable)
+                foreach (DataColumn column in Data.Columns)
+                    next.Columns[column.ColumnName].AllowDBNull = column.AllowDBNull;
+            return next;
+        }
+        catch { next.Dispose(); throw; }
+    }
+
+    // SQLite's reader schema does not mark generated table columns read-only, and has no defaults or nullability.
+    private void ReadSQLiteColumns(IDbConnection connection, DataTable next, PageFields fields)
+    {
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "PRAGMA table_xinfo(" + destination + ")";
+        using var columnReader = columns.ExecuteReader();
+        var sqliteKeys = new List<(string Name, string Type)>();
+        while (columnReader.Read())
+        {
+            string name = columnReader.GetString(1);
+            if (next.Columns.Contains(name)) next.Columns[name].AllowDBNull = Convert.ToInt32(columnReader.GetValue(3)) == 0;
+            if (!columnReader.IsDBNull(4)) defaults.Add(name);
+            else defaults.Remove(name);
+            if (Convert.ToInt32(columnReader.GetValue(5)) > 0) sqliteKeys.Add((name, columnReader.GetString(2)));
+            if (Convert.ToInt32(columnReader.GetValue(6)) != 0 && fields.Info.TryGetValue(name, out var info))
+            {
+                fields.Info[name] = info with { ReadOnly = true };
+                fields.Insertable.Remove(name);
+            }
+        }
+        columnReader.Close();
+        // INTEGER PRIMARY KEY aliases rowid only when no separate PK index exists.
+        if (sqliteKeys.Count != 1 || !sqliteKeys[0].Type.Equals("INTEGER", StringComparison.OrdinalIgnoreCase)) return;
+        using var indexes = connection.CreateCommand();
+        indexes.CommandText = "PRAGMA index_list(" + destination + ")";
+        using var indexReader = indexes.ExecuteReader();
+        while (indexReader.Read())
+            if (indexReader.GetString(3) == "pk") return;
+        fields.Insertable.Remove(sqliteKeys[0].Name);
+    }
+
+    private static DataTable Reversed(DataTable rows)
+    {
+        var ascending = rows.Clone();
+        for (int i = rows.Rows.Count - 1; i >= 0; i--) ascending.ImportRow(rows.Rows[i]);
+        rows.Dispose();
+        return ascending;
+    }
+
+    // Keeps the rowids aside and shows the rows.
+    private void ShowRows(DataTable next)
+    {
+        rowIds.Clear();
+        if (sqliteRowId != null)
+        {
+            foreach (DataRow row in next.Rows) rowIds.Add(row, row[rowIdAlias]);
+            next.PrimaryKey = Array.Empty<DataColumn>();
+            next.Constraints.Clear();
+            next.Columns.Remove(rowIdAlias);
+        }
+        next.AcceptChanges();
+        Data.Dispose(); Data = next;
     }
 
     private void ResetCount(SearchPredicate predicate, int? firstPageTotal)

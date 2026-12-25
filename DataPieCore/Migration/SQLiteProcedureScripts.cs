@@ -178,7 +178,66 @@ namespace DataPieCore
         {
             if (string.IsNullOrWhiteSpace(definition))
                 throw new NotSupportedException("Definition unavailable: permissions, encryption or CLR procedure.");
-            var tokens = SQLiteViewMigration.Tokenize(definition);
+            var body = ReadBody(ReadDeclaration(SQLiteViewMigration.Tokenize(definition), metadata));
+            // Try the existing parser first to retain declarations without semicolons.
+            var localBody = new List<string>(body);
+            try
+            {
+                ReadLocals(localBody, metadata);
+                if (localBody.Count > 0 && new[] { "+", "-", "*", "/", "%" }.Contains(localBody[0]))
+                    throw new NotSupportedException("Unsupported local initializer expression.");
+                body = localBody;
+            }
+            catch (NotSupportedException)
+            {
+                metadata.Locals.Clear();
+            }
+            ReadConditionalAssignments(body, metadata);
+            body = SeparateStatements(body);
+            metadata.ReadOnly = true;
+
+            var result = new List<string>();
+            // Variables that a skipped statement would have set.
+            var unavailable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var statement = new List<string>();
+            for (int tokenIndex = 0; tokenIndex <= body.Count; tokenIndex++)
+            {
+                string token = tokenIndex == body.Count ? ";" : body[tokenIndex];
+                if (token != ";") { statement.Add(token); continue; }
+                if (statement.Count == 0) continue;
+                string original = string.Join(" ", statement);
+                string verb = statement[0].ToUpperInvariant();
+                if (new[] { "IF", "WHILE", "ELSE", "BEGIN", "END", "RETURN", "GOTO", "THROW", "RAISERROR" }.Contains(verb))
+                {
+                    string reason = "Control flow, declarations or assignments require manual conversion; remaining statements were skipped.";
+                    metadata.Warnings.Add(reason);
+                    result.Add(CommentSkipped(original + "; " + string.Join(" ", body.Skip(tokenIndex + 1)), reason));
+                    break;
+                }
+                bool assignment = verb == "SET" || AssignsVariable(statement);
+                try
+                {
+                    if (verb == "DECLARE") ReadDeclare(statement, metadata);
+                    else if (assignment) throw new NotSupportedException("Variable assignment or SET option is not supported.");
+                    else result.Add(ConvertStatement(statement, metadata, unavailable, objects, schema));
+                }
+                catch (NotSupportedException ex)
+                {
+                    if (verb == "DECLARE" || assignment)
+                        foreach (string variable in statement.Where(item => item.StartsWith("@", StringComparison.Ordinal)))
+                            unavailable.Add(variable);
+                    metadata.Warnings.Add(ex.Message);
+                    result.Add(CommentSkipped(original, ex.Message));
+                }
+                statement = new List<string>();
+            }
+            if (result.Count == 0) throw new NotSupportedException("Procedure has no supported SQL statements.");
+            return result;
+        }
+
+        /// <summary>Reads CREATE PROCEDURE, its name and its parameters. Returns the tokens after AS.</summary>
+        private static List<string> ReadDeclaration(List<string> tokens, Metadata metadata)
+        {
             int position = 0;
             bool Take(string word)
             {
@@ -212,15 +271,9 @@ namespace DataPieCore
                 }
                 if (Take("="))
                 {
-                    parameter.HasDefault = true;
                     string value = Next();
                     if (value == "-" || value == "+") value += Next();
-                    if (value.Equals("NULL", StringComparison.OrdinalIgnoreCase)) parameter.DefaultValue = null;
-                    else if (value.StartsWith("'") && value.EndsWith("'"))
-                        parameter.DefaultValue = value.Substring(1, value.Length - 2).Replace("''", "'");
-                    else if (decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-                        parameter.DefaultValue = value;
-                    else throw new NotSupportedException("Only literal parameter defaults are supported.");
+                    SetDefault(parameter, value);
                 }
                 if (metadata.Parameters.Any(item => item.Name.Equals(parameter.Name, StringComparison.OrdinalIgnoreCase)))
                     throw new NotSupportedException("Duplicate parameter.");
@@ -238,7 +291,23 @@ namespace DataPieCore
                 if (!Take(",")) break;
             }
             if (!Take("AS")) throw new NotSupportedException("Output/table parameters and procedure options are not supported.");
-            var body = tokens.Skip(position).ToList();
+            return tokens.Skip(position).ToList();
+        }
+
+        private static void SetDefault(Parameter parameter, string value)
+        {
+            parameter.HasDefault = true;
+            if (value.Equals("NULL", StringComparison.OrdinalIgnoreCase)) parameter.DefaultValue = null;
+            else if (value.StartsWith("'") && value.EndsWith("'"))
+                parameter.DefaultValue = value.Substring(1, value.Length - 2).Replace("''", "'");
+            else if (decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                parameter.DefaultValue = value;
+            else throw new NotSupportedException("Only literal parameter defaults are supported.");
+        }
+
+        /// <summary>Removes the outer BEGIN and END, a leading SET NOCOUNT ON and trailing semicolons.</summary>
+        private static List<string> ReadBody(List<string> body)
+        {
             while (body.LastOrDefault() == ";") body.RemoveAt(body.Count - 1);
             if (body.FirstOrDefault()?.Equals("BEGIN", StringComparison.OrdinalIgnoreCase) == true)
             {
@@ -252,111 +321,67 @@ namespace DataPieCore
                 body.RemoveRange(0, 3);
                 if (body.FirstOrDefault() == ";") body.RemoveAt(0);
             }
-            var result = new List<string>();
-            // Try the existing parser first to retain declarations without semicolons.
-            var localBody = new List<string>(body);
-            try
-            {
-                ReadLocals(localBody, metadata);
-                if (localBody.Count > 0 && new[] { "+", "-", "*", "/", "%" }.Contains(localBody[0]))
-                    throw new NotSupportedException("Unsupported local initializer expression.");
-                body = localBody;
-            }
-            catch (NotSupportedException)
-            {
-                metadata.Locals.Clear();
-            }
-            var unavailable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            ReadConditionalAssignments(body, metadata);
-            body = SeparateStatements(body);
-            metadata.ReadOnly = true;
-            var statement = new List<string>();
-            for (int tokenIndex = 0; tokenIndex <= body.Count; tokenIndex++)
-            {
-                string token = tokenIndex == body.Count ? ";" : body[tokenIndex];
-                if (token != ";") { statement.Add(token); continue; }
-                if (statement.Count == 0) continue;
-                string original = string.Join(" ", statement);
-                string verb = statement[0].ToUpperInvariant();
-                bool assignment = verb == "SELECT" && statement.Select((item, index) => (item, index))
-                    .TakeWhile(pair => !pair.item.Equals("FROM", StringComparison.OrdinalIgnoreCase) &&
-                        !pair.item.Equals("WHERE", StringComparison.OrdinalIgnoreCase))
-                    .Any(pair => pair.item.StartsWith("@") && pair.index + 1 < statement.Count && statement[pair.index + 1] == "=");
-                if (new[] { "IF", "WHILE", "ELSE", "BEGIN", "END", "RETURN", "GOTO", "THROW", "RAISERROR" }.Contains(verb))
-                {
-                    string reason = "Control flow, declarations or assignments require manual conversion; remaining statements were skipped.";
-                    metadata.Warnings.Add(reason);
-                    result.Add(CommentSkipped(original + "; " + string.Join(" ", body.Skip(tokenIndex + 1)), reason));
-                    break;
-                }
-                try
-                {
-                    if (verb == "DECLARE")
-                    {
-                        var locals = new Metadata { Parameters = metadata.Parameters, Locals = new List<Parameter>(metadata.Locals) };
-                        var declaration = new List<string>(statement);
-                        ReadLocals(declaration, locals);
-                        if (declaration.Count != 0) throw new NotSupportedException("Unsupported local initializer expression.");
-                        metadata.Locals = locals.Locals;
-                        statement = new List<string>();
-                        continue;
-                    }
-                    if (assignment || verb == "SET")
-                        throw new NotSupportedException("Variable assignment or SET option is not supported.");
-                    if (verb != "SELECT" && verb != "INSERT" && verb != "UPDATE" && verb != "DELETE")
-                        throw new NotSupportedException("Only SELECT/INSERT/UPDATE/DELETE are supported; separate statements with semicolons.");
-                    if (verb == "SELECT" && statement.Any(item => item.Equals("INTO", StringComparison.OrdinalIgnoreCase)))
-                        throw new NotSupportedException("SELECT INTO is not supported.");
-                    for (int i = 0; i < statement.Count; i++)
-                    {
-                        if (!statement[i].StartsWith("@", StringComparison.Ordinal)) continue;
-                        if (unavailable.Contains(statement[i]))
-                            throw new NotSupportedException($"Variable depends on unsupported SQL: {statement[i]}");
-                        var parameter = metadata.Parameters.Concat(metadata.Locals)
-                            .FirstOrDefault(item => item.Name.Equals(statement[i], StringComparison.OrdinalIgnoreCase));
-                        if (parameter == null) throw new NotSupportedException($"Undeclared or system variable: {statement[i]}");
-                        statement[i] = parameter.Name;
-                    }
+            return body;
+        }
 
-                    var numericVariables = new HashSet<string>(metadata.Parameters.Concat(metadata.Locals)
-                        .Where(parameter => parameter.Type == DbType.Int64 || parameter.Type == DbType.Decimal || parameter.Type == DbType.Double)
-                        .Select(parameter => parameter.Name), StringComparer.OrdinalIgnoreCase);
-                    AddNumericUpdateColumns(statement, schema, numericVariables);
-                    result.Add(SQLiteViewMigration.ConvertQuery(statement, objects, allowWrites: true, numericVariables));
-                }
-                catch (NotSupportedException ex)
-                {
-                    if (verb == "DECLARE" || verb == "SET" || assignment)
-                        foreach (string variable in statement.Where(item => item.StartsWith("@", StringComparison.Ordinal)))
-                            unavailable.Add(variable);
-                    metadata.Warnings.Add(ex.Message);
-                    result.Add(CommentSkipped(original, ex.Message));
-                }
-                statement = new List<string>();
+        // SELECT @name = value, before FROM or WHERE.
+        private static bool AssignsVariable(List<string> statement)
+            => statement[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase) && statement.Select((item, index) => (item, index))
+                .TakeWhile(pair => !pair.item.Equals("FROM", StringComparison.OrdinalIgnoreCase) &&
+                    !pair.item.Equals("WHERE", StringComparison.OrdinalIgnoreCase))
+                .Any(pair => pair.item.StartsWith("@") && pair.index + 1 < statement.Count && statement[pair.index + 1] == "=");
+
+        // Works on copies, so a declaration that cannot be read adds no variables.
+        private static void ReadDeclare(List<string> statement, Metadata metadata)
+        {
+            var locals = new Metadata { Parameters = metadata.Parameters, Locals = new List<Parameter>(metadata.Locals) };
+            var declaration = new List<string>(statement);
+            ReadLocals(declaration, locals);
+            if (declaration.Count != 0) throw new NotSupportedException("Unsupported local initializer expression.");
+            metadata.Locals = locals.Locals;
+        }
+
+        private static string ConvertStatement(List<string> statement, Metadata metadata, HashSet<string> unavailable, HashSet<string> objects, DbSchema schema)
+        {
+            string verb = statement[0].ToUpperInvariant();
+            if (verb != "SELECT" && verb != "INSERT" && verb != "UPDATE" && verb != "DELETE")
+                throw new NotSupportedException("Only SELECT/INSERT/UPDATE/DELETE are supported; separate statements with semicolons.");
+            if (verb == "SELECT" && statement.Any(item => item.Equals("INTO", StringComparison.OrdinalIgnoreCase)))
+                throw new NotSupportedException("SELECT INTO is not supported.");
+            var variables = metadata.Parameters.Concat(metadata.Locals).ToList();
+            for (int i = 0; i < statement.Count; i++)
+            {
+                if (!statement[i].StartsWith("@", StringComparison.Ordinal)) continue;
+                if (unavailable.Contains(statement[i]))
+                    throw new NotSupportedException($"Variable depends on unsupported SQL: {statement[i]}");
+                var parameter = variables.FirstOrDefault(item => item.Name.Equals(statement[i], StringComparison.OrdinalIgnoreCase));
+                if (parameter == null) throw new NotSupportedException($"Undeclared or system variable: {statement[i]}");
+                statement[i] = parameter.Name;
             }
-            if (result.Count == 0) throw new NotSupportedException("Procedure has no supported SQL statements.");
-            return result;
+            var numericVariables = new HashSet<string>(variables
+                .Where(parameter => parameter.Type == DbType.Int64 || parameter.Type == DbType.Decimal || parameter.Type == DbType.Double)
+                .Select(parameter => parameter.Name), StringComparer.OrdinalIgnoreCase);
+            AddNumericUpdateColumns(statement, schema, numericVariables);
+            return SQLiteViewMigration.ConvertQuery(statement, objects, allowWrites: true, numericVariables);
         }
 
         private static void AddNumericUpdateColumns(List<string> statement, DbSchema schema, HashSet<string> numeric)
         {
             if (statement.Count < 4 || !statement[0].Equals("UPDATE", StringComparison.OrdinalIgnoreCase) ||
                 statement.Any(token => new[] { "FROM", "JOIN", "SELECT" }.Contains(token, StringComparer.OrdinalIgnoreCase))) return;
-            string Unquote(string token) => token.StartsWith("[") ? token.Substring(1, token.Length - 2).Replace("]]", "]") :
-                token.StartsWith("\"") ? token.Substring(1, token.Length - 2).Replace("\"\"", "\"") : token;
             bool qualified = statement.Count > 4 && statement[2] == ".";
             int end = qualified ? 4 : 2;
             if (!statement[end].Equals("SET", StringComparison.OrdinalIgnoreCase)) return;
-            string tableName = Unquote(statement[qualified ? 3 : 1]);
+            string tableName = SqlText.Name(statement[qualified ? 3 : 1]);
             var tables = schema.Tables.Where(table => table.Name.Equals(tableName, StringComparison.OrdinalIgnoreCase) &&
-                (!qualified || table.TableSchemaName.Equals(Unquote(statement[1]), StringComparison.OrdinalIgnoreCase))).ToList();
+                (!qualified || table.TableSchemaName.Equals(SqlText.Name(statement[1]), StringComparison.OrdinalIgnoreCase))).ToList();
             if (tables.Count != 1) return;
             var columns = new HashSet<string>(tables[0].Columns.Where(column => new[]
                 { "tinyint", "smallint", "int", "bigint", "decimal", "numeric", "money", "smallmoney", "float", "real" }
                 .Contains(column.Type?.Split('(')[0].Trim(), StringComparer.OrdinalIgnoreCase)).Select(column => column.Name), StringComparer.OrdinalIgnoreCase);
             for (int i = end + 1; i < statement.Count; i++)
                 if (!statement[i].StartsWith("@") && !statement[i].StartsWith("'") &&
-                    (i == 0 || statement[i - 1] != ".") && (i + 1 == statement.Count || statement[i + 1] != ".") && columns.Contains(Unquote(statement[i])))
+                    (i == 0 || statement[i - 1] != ".") && (i + 1 == statement.Count || statement[i + 1] != ".") && columns.Contains(SqlText.Name(statement[i])))
                     numeric.Add(statement[i]);
         }
 

@@ -127,35 +127,22 @@ public static class DefinitionSqlValidator
         {
             char c = sql[i];
             if (char.IsWhiteSpace(c)) { i++; continue; }
-            if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
+            if (SqlText.StartsLineComment(sql, i))
             { while (i < sql.Length && sql[i] != '\n' && sql[i] != '\r') i++; continue; }
-            if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
+            if (SqlText.StartsBlockComment(sql, i))
             {
-                int nesting = 1; i += 2;
-                while (i < sql.Length && nesting > 0)
-                {
-                    if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*') { nesting++; i += 2; }
-                    else if (i + 1 < sql.Length && sql[i] == '*' && sql[i + 1] == '/') { nesting--; i += 2; }
-                    else i++;
-                }
-                if (nesting != 0) throw new ArgumentException("Unterminated SQL comment.");
+                i = SqlText.BlockCommentEnd(sql, i, nested: true);
+                if (i < 0) throw new ArgumentException("Unterminated SQL comment.");
                 continue;
             }
             int start = i++;
             if (c is '[' or '"' or '\'')
             {
-                char close = c == '[' ? ']' : c;
-                bool closed = false;
-                while (i < sql.Length)
-                {
-                    if (sql[i++] != close) continue;
-                    if (i < sql.Length && sql[i] == close) { i++; continue; }
-                    closed = true; break;
-                }
-                if (!closed) throw new ArgumentException("Unterminated SQL literal or identifier.");
+                i = SqlText.QuoteEnd(sql, start, bracketEscape: true);
+                if (i < 0) throw new ArgumentException("Unterminated SQL literal or identifier.");
                 bool identifier = c == '[' || c == '"' && quotedIdentifier;
-                string value = identifier ? sql.Substring(start + 1, i - start - 2).Replace(new string(close, 2), close.ToString()) : sql.Substring(start, i - start);
-                tokens.Add(new(value, start, i - start, false, identifier));
+                string value = sql[start..i];
+                tokens.Add(new(identifier ? SqlText.Unquote(value, bracketEscape: true) : value, start, i - start, false, identifier));
             }
             else
             {

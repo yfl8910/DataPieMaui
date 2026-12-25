@@ -75,39 +75,27 @@ public static class SqlDisplayFormatter
             // Preserve standalone SQL Server batch separators and repeat counts.
             if ((sql[i] is 'G' or 'g') && (i == 0 || sql.LastIndexOf('\n', i - 1) is var lineStart && sql.Substring(lineStart + 1, i - lineStart - 1).Trim().Length == 0))
             {
-                int end = sql.IndexOf('\n', i); if (end < 0) end = sql.Length;
+                int end = SqlText.LineEnd(sql, i);
                 string line = sql.Substring(i, end - i).TrimEnd('\r', ' ', '\t');
                 if (Regex.IsMatch(line, @"^GO(?:[ \t]+[0-9]+)?(?:[ \t]*--.*)?$", RegexOptions.IgnoreCase))
                 { result.Add(new Token(line, true, true)); i = end; continue; }
             }
-            if (i + 1 < sql.Length && sql[i] == '-' && sql[i + 1] == '-')
+            if (SqlText.StartsLineComment(sql, i))
             {
-                int end = sql.IndexOf('\n', i); if (end < 0) end = sql.Length;
+                int end = SqlText.LineEnd(sql, i);
                 result.Add(new Token(sql.Substring(i, end-i).TrimEnd('\r'), true, true)); i = end; continue;
             }
-            if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*')
+            if (SqlText.StartsBlockComment(sql, i))
             {
-                i += 2; int nesting = 1;
-                while (i < sql.Length && nesting > 0)
-                {
-                    if (i+1 < sql.Length && sql[i]=='/' && sql[i+1]=='*') { nesting++; i+=2; }
-                    else if (i+1 < sql.Length && sql[i]=='*' && sql[i+1]=='/') { nesting--; i+=2; }
-                    else i++;
-                }
-                if (nesting != 0) throw new InvalidOperationException("Unclosed SQL comment. Original text retained.");
+                i = SqlText.BlockCommentEnd(sql, i, nested: true);
+                if (i < 0) throw new InvalidOperationException("Unclosed SQL comment. Original text retained.");
                 result.Add(new Token(sql.Substring(start,i-start),true)); continue;
             }
             if ((sql[i] is 'N' or 'n' or 'X' or 'x') && i+1 < sql.Length && sql[i+1]=='\'') i++;
             if (sql[i] is '\'' or '"' or '[' or '`')
             {
-                char close = sql[i]=='[' ? ']' : sql[i]; i++; bool closed=false;
-                while (i < sql.Length)
-                {
-                    if (sql[i++] != close) continue;
-                    if (i < sql.Length && sql[i]==close) { i++; continue; }
-                    closed=true; break;
-                }
-                if (!closed) throw new InvalidOperationException("Unclosed SQL string or identifier. Original text retained.");
+                i = SqlText.QuoteEnd(sql, i, bracketEscape: true);
+                if (i < 0) throw new InvalidOperationException("Unclosed SQL string or identifier. Original text retained.");
                 result.Add(new Token(sql.Substring(start,i-start),true)); continue;
             }
             if (sql[i] is '(' or ')' or ',' or ';') i++;
@@ -115,7 +103,7 @@ public static class SqlDisplayFormatter
             {
                 while (i < sql.Length && !char.IsWhiteSpace(sql[i]) && sql[i] is not ('\'' or '"' or '[' or '`' or '(' or ')' or ',' or ';'))
                 {
-                    if (i+1 < sql.Length && (sql[i]=='-' && sql[i+1]=='-' || sql[i]=='/' && sql[i+1]=='*')) break;
+                    if (SqlText.StartsLineComment(sql, i) || SqlText.StartsBlockComment(sql, i)) break;
                     i++;
                 }
                 if (i == start) i++;

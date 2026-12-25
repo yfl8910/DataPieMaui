@@ -17,7 +17,7 @@ internal static class SQLiteToTSql
     private static readonly HashSet<string> ForbiddenTokens = new(StringComparer.OrdinalIgnoreCase)
     { "PRAGMA", "ATTACH", "DETACH", "VACUUM", "RETURNING", "LIMIT", "CONFLICT", "RAISE", "CREATE", "ALTER", "DROP", "BEGIN", "COMMIT", "ROLLBACK", "GO", "GLOB", "MATCH", "REGEXP", "COLLATE", "ISNULL", "NOTNULL" };
 
-    private static string Name(string token)=>token.StartsWith("[") ? token.Substring(1,token.Length-2).Replace("]]","]") : token.StartsWith("\"") ? token.Substring(1,token.Length-2).Replace("\"\"","\"") : token.StartsWith("`") ? token.Substring(1,token.Length-2).Replace("``","`") : token;
+    private static string Name(string token) => SqlText.Name(token);
     private static string QuoteToken(string token) => token.StartsWith("\"") || token.StartsWith("`") ? SqlServerName(Name(token)) : token.StartsWith("'") ? "N"+token : token;
     private static List<string> Tokens(string sql)=>Lexer.Matches(sql).Cast<Match>().Select(m=>m.Value).Where(t=>!t.StartsWith("--")&&!t.StartsWith("/*")).ToList();
     private static string Unwrap(string text)
