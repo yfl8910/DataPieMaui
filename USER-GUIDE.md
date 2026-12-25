@@ -11,7 +11,7 @@ This guide covers the Windows desktop application. Switch between English and ç®
 1. Open **Database connection â†’ SQL Server** and enter the server, for example `server\instance`.
 2. Choose **Windows** or **SQL Server** authentication. For SQL Server authentication, enter the username and password.
 3. Click **Load databases**, select a database, and click **Connect and save**.
-4. Later, the page opens on the **Saved connections** list; click **Connect** on a row. Use **New connection** to return to the forms and **More** to edit, view details, or delete an entry. When editing, leave the password blank to keep the saved one. The most recently used connections come first and show when they were last used.
+4. Later, the page opens on the **Saved connections** list; click **Connect** on a row. Use **New connection** to return to the forms and **More** to edit, view details, or delete an entry. When editing, leave the password blank to keep the saved one. The most recently used connections come first and show when they were last used; the one in use is marked **Connected**.
 
 Select **Read-only** when you create or edit a connection to block changes to data and structure through this connection, for example for a production database. A change to a saved connection applies after you reconnect, and the header shows a **Read-only** badge. SQLite enforces this itself. For SQL Server, this app blocks write statements, stored procedures, and writes to temporary tables; use a database account with read permission only for a strict limit. With an availability group, a read-only connection may be routed to a readable secondary. Deleting an entry removes only its local configuration.
 
@@ -132,7 +132,7 @@ Tables without primary keys can be edited when records can be located safely. Wr
 
 ## 5. Import data
 
-1. On **Import data**, choose the target table. Optionally click **Export template** for an empty Excel workbook with column headers.
+1. On **Import data**, choose the target table. No table is preselected after you connect. Optionally click **Export template** for an empty Excel workbook with column headers.
 2. **Import a file** supports `.xlsx`, `.xls`, `.csv`, and `.db`. Choose a file and click **Import file**. Multi-sheet workbooks or SQLite sources need a matching worksheet/source-table name.
 3. **Batch import** processes the folder's CSV and XLSX files sequentially. Source data is appended; generated IDs are supplied by the database.
 4. To check SQL Server `nvarchar` / `nchar` lengths, open **Advanced options** and select **Validate field lengths before importing**. An overlength error identifies the file, data-row number, column, actual length, and allowed length. Leave it unchecked for normal import.

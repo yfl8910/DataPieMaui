@@ -11,6 +11,8 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
 {
     private ConnectionStore Store => Context.ConnectionStore;
     private WorkspaceForm Form => Context.Form;
+    // 0 when the database was opened without a saved connection.
+    private int connectedId;
 
     /// <summary>Reads the saved connections without changing the status.</summary>
     internal Task LoadAsync()
@@ -219,8 +221,10 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         finally { connecting = false; }
         var setupWatch = System.Diagnostics.Stopwatch.StartNew();
         State.DatabaseType = Type;
-        Form.ImportTable = Database.Schema!.Tables.FirstOrDefault() is { } first ? TableSelection.Key(first, Type) : "";
-        Form.QueryTable = Form.ImportTable;
+        connectedId = record.Id;
+        // The user chooses the target of an import. A preselected table could receive the wrong data.
+        Form.ImportTable = "";
+        Form.QueryTable = Database.Schema!.Tables.FirstOrDefault() is { } first ? TableSelection.Key(first, Type) : "";
         await Context.SqlDrafts.OpenAsync();
         Form.ImportPath = Form.ImportFolder = "";
         Form.CreateTableSql = "";
@@ -262,6 +266,13 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         ProviderName = DatabaseTypes.SqlServer, ServerName = Required(Form.Server, "Enter a server address.", "请输入服务器地址。").Trim(), DataBase = name,
         ValidataType = Form.Authentication, UserName = Form.UserName, UserPwd = Form.Password
     };
+
+    /// <summary>Whether the open database was opened with this saved connection, or is the one it points to.</summary>
+    internal bool IsCurrent(Dbinfo record)
+        => Database.Connection is { } connection && connection.DatabaseType == record.Dbtype
+            && (connectedId == 0 || connectedId == record.Id)
+            && Location(record) is { Length: > 0 } location
+            && location.Equals(Location(new() { Dbtype = connection.DatabaseType, ConnectionStrings = connection.ConnectionString }), StringComparison.OrdinalIgnoreCase);
 
     internal static bool IsReadOnly(Dbinfo record)
     {

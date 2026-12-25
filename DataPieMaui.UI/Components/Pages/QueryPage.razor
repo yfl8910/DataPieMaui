@@ -18,7 +18,7 @@
                 <ObjectListViewport Items="Context.SqlObjects.Visible" Context="item">
                     <Row>
                     <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@Aria(Workbench.SelectedObject == item.Key)"
-                            @onclick="() => Context.SqlObjects.Select(item)" @ondblclick='() => Workbench.DesignerOpen ? Context.SqlObjects.AddToDesignAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.ListName</button>
+                            @onclick="() => Context.SqlObjects.Select(item)" @ondblclick='() => Workbench.DesignerOpen ? Context.SqlObjects.AddToDesignAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.Label</button>
                     </Row>
                 </ObjectListViewport>
             </div>

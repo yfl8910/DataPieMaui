@@ -697,6 +697,7 @@ internal static class WorkspaceChecks
         {
             string sql = workspace.Context.Form.Sql;
             workspace.Navigate("Import");
+            workspace.Context.Form.ImportTable = "Items";
             var previousResult = workspace.Context.Results.Current;
             await importPage.EditImportTableAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Check(desktop.TableEditor?.TableName == "Items" && desktop.TableEditor.Data.Rows.Count == 2, "Wrong import target editor");

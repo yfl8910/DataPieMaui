@@ -15,15 +15,17 @@ else if (Form.ConnectionTab == "Saved")
         @foreach (var item in Connections)
         {
             var location = ConnectionActionService.Location(item);
+            bool current = Actions.IsCurrent(item);
+            var connect = current ? L("Reconnect", "重新连接") : L("Connect", "连接");
             <div class="connection-row" data-connection-id="@item.Id" @key="item.Id">
                 <Icon Name="DatabaseSchema" />
                 <div class="connection-summary">
-                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == DatabaseTypes.SQLite ? "SQLite" : "SQL Server")@(item.LastUsed is { } used ? L($" · Last used {used:yyyy-MM-dd HH:mm}", $" · 上次使用 {used:yyyy-MM-dd HH:mm}") : "")</span>@if (ConnectionActionService.IsReadOnly(item)) { <span class="read-only-badge">@L("Read-only", "只读")</span> }</div>
+                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == DatabaseTypes.SQLite ? "SQLite" : "SQL Server")@(item.LastUsed is { } used ? L($" · Last used {used:yyyy-MM-dd HH:mm}", $" · 上次使用 {used:yyyy-MM-dd HH:mm}") : "")</span>@if (current) { <span class="current-badge">@L("Connected", "当前连接")</span> }@if (ConnectionActionService.IsReadOnly(item)) { <span class="read-only-badge">@L("Read-only", "只读")</span> }</div>
                     <div class="connection-location" title="@location">@location</div>
                 </div>
                 @if (draft?.Id != item.Id)
                 {
-                    <button class="primary" aria-label="@(L("Connect", "连接") + " " + item.Dbname)" @onclick="() => ConnectRowAsync(item.Id)">@L("Connect", "连接")</button>
+                    <button aria-label="@(connect + " " + item.Dbname)" @onclick="() => ConnectRowAsync(item.Id)">@connect</button>
                     <details class="object-browser-more">
                         <summary aria-label="@(L("More actions", "更多操作") + " " + item.Dbname)">@L("More", "更多")</summary>
                         <div>

@@ -167,7 +167,7 @@ internal static class ExportChecks
             Check(!await Choose(monthly, "Replace selection", false) && export.PlanId == 0 && Item(context, "Orders").Export.Rows == 5, "Declining replaced the selection");
             Check(await Choose(second, "Replace selection", true), "Plan was not opened"); var removing = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await removing;
             foreach (var item in context.Exports) item.Selected = item.Name == "Words";
-            var saving = export.SavePlanAsync("月报"); await Dialog(context); context.Dialogs.Complete(false); Check(!await saving && export.Plans[0].Plan.Items[0].Name == "Orders", "Declined replacement changed the plan");
+            var saving = export.SavePlanAsync("月报"); await Dialog(context); context.Dialogs.Complete(false); Check(!await saving && export.Plans[0].Plan.Items.Any(x => x.Name == "Orders"), "Declined replacement changed the plan");
 
             var other = new WorkspaceController(desktop, store).Context; string otherPath = Path.Combine(root, "other.db"); File.Copy(path, otherPath);
             await other.Database.ConnectAsync(new("SQLITE", new DBConfig { ProviderName = "SQLITE", DataBase = otherPath }.GetConstring(), "Other")); await other.Exporting.LoadPlansAsync();

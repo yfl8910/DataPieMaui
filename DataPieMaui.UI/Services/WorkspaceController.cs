@@ -32,8 +32,11 @@ public sealed class WorkspaceController
     public void Navigate(string section)
     {
         if (Context.State.Busy || Context.Dialogs.Current != null) return;
+        string previous = Context.Section;
         Context.Section = section == "About" || section == "Connections" || Context.State.IsConnected
             ? section : "Connections";
+        // A running read still reports its progress and result.
+        if (Context.Section != previous && !IsOperationRunning) Context.State.ClearStatus();
         Tabs.Activate(null);
         Context.Notify();
     }

@@ -4,11 +4,7 @@ using DBUtil;
 namespace DataPieMaui.Services.Shared;
 
 /// <summary>A table or view in the object list of the query page.</summary>
-internal sealed record SqlObject(string Key, string Schema, string Name, string Label, string Kind, string SqlName, TableStruct? Table)
-{
-    // The usual dbo schema is left out; any other schema tells tables with the same name apart.
-    public string ListName => Label.StartsWith("dbo.", StringComparison.OrdinalIgnoreCase) ? Name : Label;
-}
+internal sealed record SqlObject(string Key, string Schema, string Name, string Label, string Kind, string SqlName, TableStruct? Table);
 
 /// <summary>The tables and views of the query page, and the SQL and designer tables made from them.</summary>
 public sealed class SqlObjectService(WorkspaceContext context) : WorkspacePageActions(context)

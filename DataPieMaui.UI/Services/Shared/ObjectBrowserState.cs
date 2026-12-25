@@ -35,7 +35,7 @@ internal sealed class ObjectIndex
         if (objects == null || !ReferenceEquals(schema, current) || tableCount != count || !ReferenceEquals(definitions, currentDefinitions))
         {
             objects = (current?.Tables.Select(t => new DefinitionObject("Table", type == DatabaseTypes.SqlServer ? t.TableSchemaName : "main", t.Name)) ?? [])
-                .Concat(currentDefinitions).OrderBy(o => o.Schema).ThenBy(o => o.Name).ToLookup(o => o.Kind);
+                .Concat(currentDefinitions).ToLookup(o => o.Kind);
             schema = current;
             tableCount = count;
             definitions = currentDefinitions;

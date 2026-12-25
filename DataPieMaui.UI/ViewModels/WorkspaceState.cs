@@ -23,6 +23,12 @@ public class WorkspaceState
     public string? ChineseStatus { get; private set; } = "请选择或创建数据库连接。";
     internal int StatusVersion { get; private set; }
 
+    /// <summary>Drops the message of the page that was left.</summary>
+    internal void ClearStatus()
+    {
+        if (IsConnected) SetStatus("Ready.", "就绪。");
+    }
+
     internal void SetStatus(string english, string? chinese = null)
     {
         status = english;
