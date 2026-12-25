@@ -35,12 +35,19 @@ namespace DBUtil
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             try
             {
-                using var cmd = SQLiteConnections.Command(strSql, (DbConnection)conn);
                 if (conn.State != ConnectionState.Open)
                 {
                     conn.Open();
                 }
-                return DbCommandCancellation.ExecuteNonQuery(cmd, cancellation);
+                int affected = -1;
+                foreach (string statement in SQLiteScript.Split(strSql))
+                {
+                    using var cmd = SQLiteConnections.Command(statement, (DbConnection)conn);
+                    int count = DbCommandCancellation.ExecuteNonQuery(cmd, cancellation);
+                    // A negative count means that nothing was counted.
+                    if (count >= 0) affected = Math.Max(affected, 0) + count;
+                }
+                return affected;
             }
             finally
             {

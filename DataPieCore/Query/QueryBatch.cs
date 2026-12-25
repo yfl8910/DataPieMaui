@@ -33,41 +33,49 @@ internal static class QueryBatch
         {
             // Separate queries stop reading at the limit. One command would first have to receive the rest of each large result.
             var queries = SplitQueries(sql, sqlServer);
-            foreach (string query in queries ?? [sql])
-                Read(access.conn, query, queries != null ? 1 : sqlServer ? ExpectedResults(sql) : int.MaxValue, limit, items, ref omitted, ref affected, cancellation);
+            if (queries != null)
+                foreach (string query in queries) Read(access.conn, query, query, 1, limit, items, ref omitted, ref affected, cancellation);
+            else if (sqlServer) Read(access.conn, sql, sql, ExpectedResults(sql), limit, items, ref omitted, ref affected, cancellation);
+            else
+            {
+                int index = 0;
+                foreach (string statement in SQLiteScript.Split(sql)) index = Read(access.conn, statement, sql, int.MaxValue, limit, items, ref omitted, ref affected, cancellation, index);
+            }
+            // The only statement still shows an empty result.
+            if (items.Count == 0) items.Add(new(QueryPreviewResult.FromRows([], [], [], false), sql, 0));
         }
         catch (Exception ex) when (items.Count > 0) { return new(items, omitted, ex); }
         return new(items, omitted, null, affected);
     }
 
-    private static void Read(IDbConnection connection, string sql, int expected, int limit, List<QueryBatchItem> items, ref int omitted, ref long? affected, CancellationToken cancellation)
+    /// <summary>Reads the results of <paramref name="command"/>, a part of <paramref name="sql"/> whose first result has the given index. Returns the index after the last one.</summary>
+    private static int Read(IDbConnection connection, string command, string sql, int expected, int limit, List<QueryBatchItem> items, ref int omitted, ref long? affected, CancellationToken cancellation, int index = 0)
     {
         int skipped = omitted;
         long? changed = null;
-        QueryPreview.Execute(connection, sql, 1000, cancellation, (command, reader) =>
+        QueryPreview.Execute(connection, command, 1000, cancellation, (running, reader) =>
         {
-            int index = 0;
             do
             {
                 cancellation.ThrowIfCancellationRequested();
-                // Statements without a result. The only statement still shows an empty one.
+                // Statements without a result.
                 if (reader.FieldCount == 0) continue;
                 if (items.Count == MaxResults) skipped++;
                 else
                 {
                     var data = QueryPreviewResult.Read(SqlServerValueReader.Wrap(reader), limit);
                     items.Add(new(data, sql, index));
-                    if (data.Truncated && index + 1 == expected) { command.Cancel(); return true; }
+                    if (data.Truncated && index + 1 == expected) { running.Cancel(); return true; }
                 }
                 index++;
             }
             while (reader.NextResult());
-            if (reader.RecordsAffected >= 0 && !SqlRisk.ReadsOnly(sql)) changed = reader.RecordsAffected;
-            if (items.Count == 0) items.Add(new(QueryPreviewResult.FromRows([], [], [], false), sql, 0));
+            if (reader.RecordsAffected >= 0 && !SqlRisk.ReadsOnly(command)) changed = reader.RecordsAffected;
             return true;
         });
         omitted = skipped;
         if (changed != null) affected = (affected ?? 0) + changed;
+        return index;
     }
 
     /// <summary>Splits SQL that contains nothing but independent queries. Returns null for anything else.</summary>

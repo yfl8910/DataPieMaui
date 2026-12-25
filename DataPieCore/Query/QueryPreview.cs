@@ -32,19 +32,28 @@ public static class QueryPreview
         QueryResultArchive archive = null;
         try
         {
-            var preview = Execute(access.conn, sql, 1000, cancellation, (_, reader) =>
+            var statements = access is SQLiteDbAccess ? SQLiteScript.Split(sql) : [sql];
+            QueryPreviewResult preview = null;
+            int skip = resultIndex;
+            // Statements after the wanted result are not run again.
+            for (int i = 0; preview == null; i++)
             {
-                for (int skip = resultIndex; reader.FieldCount == 0 || skip > 0;)
+                bool last = i == statements.Count - 1;
+                preview = Execute(access.conn, statements[i], 1000, cancellation, (_, reader) =>
                 {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (reader.FieldCount > 0) skip--;
-                    if (reader.NextResult()) continue;
-                    if (resultIndex == 0) break;
-                    throw new QueryResultMissingException();
-                }
-                archive = QueryResultArchive.Capture(DBUtil.SqlServerValueReader.Wrap(reader), limit, previewReady, cancellation, out var first);
-                return first;
-            });
+                    while (reader.FieldCount == 0 || skip > 0)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (reader.FieldCount > 0) skip--;
+                        if (reader.NextResult()) continue;
+                        if (!last) return null;
+                        if (resultIndex == 0) break;
+                        throw new QueryResultMissingException();
+                    }
+                    archive = QueryResultArchive.Capture(DBUtil.SqlServerValueReader.Wrap(reader), limit, previewReady, cancellation, out var first);
+                    return first;
+                });
+            }
             return (preview, archive);
         }
         catch

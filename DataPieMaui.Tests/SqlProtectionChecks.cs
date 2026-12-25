@@ -218,6 +218,56 @@ internal static class SqlProtectionChecks
                 Check(Rows() == 1, "A statement ran after being canceled");
             }
         });
+        await test("A failing SQLite statement is reported and stops the script, also after a query and with a password", () =>
+        {
+            foreach (string value in new[] { "Data Source=" + Path.Combine(root, "late-error.db"), ConnectionCredentials.WithSqlitePassword("Data Source=" + Path.Combine(root, "cancel-cipher.db"), "pw") })
+            {
+                int Run(string sql, bool cancelable) { using var source = new CancellationTokenSource(); using var access = DbAccessFactory.Create(value, "SQLITE"); return access.ExecuteSql(sql, cancelable ? source.Token : default); }
+                Run("CREATE TABLE IF NOT EXISTS E(A INTEGER)", false);
+                foreach (bool cancelable in new[] { false, true })
+                {
+                    foreach (string sql in new[] { "SELECT 1; INSERT INTO Missing VALUES(1)", "INSERT INTO E VALUES(1); SELECT * FROM E; SELEC 1" })
+                        try { Run(sql, cancelable); throw new Exception("The error was hidden: " + sql); } catch (System.Data.Common.DbException) { }
+                    Check(Run("SELECT 1; INSERT INTO E VALUES(1),(2); SELECT 2; INSERT INTO E VALUES(3)", cancelable) == 3, "Rows after a query were not counted");
+                }
+                long Count() { using var access = DbAccessFactory.Create(value, "SQLITE"); return (long)access.Rows("SELECT COUNT(*) FROM E").Rows[0][0]; }
+                Run("CREATE UNIQUE INDEX IF NOT EXISTS UE ON E(A) WHERE A=100; INSERT INTO E VALUES(100)", false); long before = Count();
+                foreach (string sql in new[] { "SELECT 1; INSERT INTO E VALUES(100); DELETE FROM E;", "BEGIN; INSERT INTO E VALUES(5); SELECT 1; INSERT INTO E VALUES(100); COMMIT;" })
+                {
+                    try { Run(sql, true); throw new Exception("The error was hidden: " + sql); } catch (System.Data.Common.DbException) { }
+                    Check(Count() == before, "Statements after an error ran: " + sql);
+                    var batch = DataPieCore.QueryBatch.Load(value, "SQLITE", sql, 100, default);
+                    Check(batch is { Error: System.Data.Common.DbException, Items.Count: 1 } && Count() == before, "Statements after an error ran in a query: " + sql);
+                    try { DataPieCore.QueryPreview.LoadFull(value, "SQLITE", sql + "SELECT 2;", 100, _ => { }, default, 1).Archive.Dispose(); throw new Exception("The error was hidden while reading again"); } catch (System.Data.Common.DbException) { }
+                    Check(Count() == before, "Statements after an error ran while reading again: " + sql);
+                }
+            }
+            return Task.CompletedTask;
+        });
+        await test("SQLite scripts are split only between statements and long ones run quickly", () =>
+        {
+            const string trigger = "CREATE TEMP TRIGGER R AFTER INSERT ON S BEGIN INSERT INTO N VALUES(CASE WHEN 1 THEN ';END;' END); DELETE FROM N WHERE A=';'; END;";
+            string[] parts = ["/* a; */ SELECT ';', \"b;\", [c;], `d;`;", " -- e;\n" + trigger, "EXPLAIN QUERY PLAN SELECT 1;", "BEGIN;", "SELECT 'open; "];
+            var split = DataPieCore.SQLiteScript.Split(string.Concat(parts));
+            Check(split.SequenceEqual(parts), "Script was split in a wrong place: " + string.Join(" ## ", split));
+            Check(DataPieCore.SQLiteScript.Split("SELECT 1;; -- end").SequenceEqual(["SELECT 1;"]) && DataPieCore.SQLiteScript.Split(" -- only").SequenceEqual([" -- only"]), "Comments were handled wrongly");
+            string file = "Data Source=" + Path.Combine(root, "long-script.db");
+            object? Value(string sql) { using var access = DbAccessFactory.Create(file, "SQLITE"); return access.Rows(sql).Rows[0][0]; }
+            int Run(string sql) { using var access = DbAccessFactory.Create(file, "SQLITE"); return access.ExecuteSql(sql); }
+            Run("CREATE TABLE S(A INTEGER, B TEXT)");
+            string inserts = string.Concat(Enumerable.Range(0, 20_000).Select(i => $"INSERT INTO S VALUES({i},'text; {i}');"));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Check(Run("BEGIN;" + inserts + "COMMIT;") == 20_000 && Equals(Value("SELECT COUNT(*) FROM S"), 20_000L), "Long script lost rows or their count");
+            Check(watch.Elapsed.TotalSeconds < 8, $"Long script took {watch.Elapsed.TotalSeconds:F1} s");
+            try { Run("DELETE FROM S WHERE A=0; BEGIN;" + inserts + "INSERT INTO Missing VALUES(1); COMMIT;"); throw new Exception("Expected a failure"); }
+            catch (System.Data.Common.DbException ex) { Check(ex.Message.Contains("Missing"), ex.Message); }
+            Check(Equals(Value("SELECT COUNT(*) FROM S"), 19_999L), "A failed script kept its open transaction or lost committed statements");
+            var batch = DataPieCore.QueryBatch.Load(file, "SQLITE", "SELECT 'first' X; BEGIN;" + inserts + "COMMIT; SELECT COUNT(*) FROM S;", 100, default);
+            Check(batch is { Error: null, Affected: 20_000, Items: [{ Index: 0 }, { Index: 1 }] } && Equals(batch.Items[1].Data.GetValue(0, 0), 39_999L) && batch.Items[1].Sql.StartsWith("SELECT 'first'"), "Results of a long script are wrong");
+            var (again, archive) = DataPieCore.QueryPreview.LoadFull(file, "SQLITE", "SELECT 1; SELECT A FROM S WHERE A=7; DELETE FROM S;", 100, _ => { }, default, 1);
+            using (archive) Check(Equals(again.GetValue(0, 0), 7L) && Equals(Value("SELECT COUNT(*) FROM S"), 39_999L), "Reading a result again was wrong or ran the statements behind it");
+            return Task.CompletedTask;
+        });
         await test("Execute SQL can be canceled from the workspace", async () =>
         {
             var workspace = new WorkspaceController(desktop, Path.Combine(root, "store.db")); var context = workspace.Context; var runner = context.Operations;
