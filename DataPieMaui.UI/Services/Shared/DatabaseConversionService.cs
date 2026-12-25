@@ -31,8 +31,8 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
         }
         catch
         {
-            Summary = cancellation.IsCancellationRequested ? "Conversion canceled before publishing." : "Conversion failed. See the error for details.";
-            ChineseSummary = cancellation.IsCancellationRequested ? "转换已取消，尚未发布输出。" : "转换失败，请查看错误详情。";
+            Summary = cancellation.IsCancellationRequested ? "Conversion canceled. No file was written." : "Conversion failed. See the error for details.";
+            ChineseSummary = cancellation.IsCancellationRequested ? "已取消转换，没有写入文件。" : "转换失败，请查看错误详情。";
             throw;
         }
         finally

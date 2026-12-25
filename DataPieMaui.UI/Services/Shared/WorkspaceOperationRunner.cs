@@ -177,8 +177,8 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     }
 
     private void SetConversionCanceled() => State.SetStatus(
-        "Conversion canceled before publishing.",
-        "转换已取消，尚未发布输出。");
+        "Conversion canceled. No file was written.",
+        "已取消转换，没有写入文件。");
 }
 
 /// <summary>The user stopped an operation. The message says what was kept.</summary>

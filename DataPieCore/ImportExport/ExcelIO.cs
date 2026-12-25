@@ -21,14 +21,14 @@ namespace DataPieCore
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            ReadExcel(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
+            ReadExcel(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation), cancellation);
         }
 
         public static void MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            ReadXlsx(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
+            ReadXlsx(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation), cancellation);
         }
 
         public static void CsvImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, bool sampleCsv = false, CancellationToken cancellation = default)
@@ -61,18 +61,18 @@ namespace DataPieCore
             read(headerReader);
         }
 
-        private static void ReadExcel(string path, string worksheet, Action<IDataReader> read)
+        private static void ReadExcel(string path, string worksheet, Action<IDataReader> read, CancellationToken cancellation = default)
         {
-            using var stream = OpenReadStream(path);
+            using var stream = OpenReadStream(path, cancellation);
             using var reader = ExcelReaderFactory.CreateReader(stream);
             SelectWorksheet(reader, worksheet);
             using var headerReader = new HeaderRowDataReader(reader);
             read(headerReader);
         }
 
-        private static void ReadXlsx(string path, string worksheet, Action<IDataReader> read)
+        private static void ReadXlsx(string path, string worksheet, Action<IDataReader> read, CancellationToken cancellation = default)
         {
-            using var stream = OpenReadStream(path);
+            using var stream = OpenReadStream(path, cancellation);
             var sheetNames = MiniExcel.GetSheetNames(stream);
             string sheetName = sheetNames.Count == 1 ? sheetNames[0] : worksheet;
             if (!sheetNames.Contains(sheetName))
@@ -149,9 +149,23 @@ namespace DataPieCore
         private static OpenXmlConfiguration CreateExportConfiguration()
             => new OpenXmlConfiguration { TableStyles = TableStyles.None };
 
-        private static FileStream OpenReadStream(string filePath)
+        private static FileStream OpenReadStream(string filePath, CancellationToken cancellation = default) => new CancelableFileStream(filePath, cancellation);
+
+        /// <summary>Excel readers go through the whole file before they return the first row, so stopping has to happen while they read it.</summary>
+        private sealed class CancelableFileStream(string path, CancellationToken cancellation)
+            : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan)
         {
-            return new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan);
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                return base.Read(buffer, offset, count);
+            }
+
+            public override int Read(Span<byte> buffer)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                return base.Read(buffer);
+            }
         }
 
         private static void SelectWorksheet(IExcelDataReader reader, string sheetName)

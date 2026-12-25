@@ -322,7 +322,7 @@ internal static class ConversionChecks
             using (var lockedTarget = new FileStream(first, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 try { output.Publish(default); throw new Exception("Expected locked database replacement to fail"); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                catch (RefusedOperationException ex) when (ex.ChineseMessage.Contains("目标文件正在使用")) { }
             }
             using (var db = DbAccessFactory.Create(Connection(first), "SQLITE"))
             {

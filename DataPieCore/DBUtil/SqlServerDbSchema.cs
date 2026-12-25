@@ -153,7 +153,9 @@ WHERE o.type IN ('V','P','PC') AND o.is_ms_shipped=0 ORDER BY s.name,o.name";
         /// 获得所有表
         /// </summary>
         /// <returns></returns>
-        public List<TableStruct> ShowTables()
+        public List<TableStruct> ShowTables() => ShowTables(default);
+
+        internal List<TableStruct> ShowTables(System.Threading.CancellationToken cancellation)
         {
             // Read both result sets on one connection and construct models directly.
             const string sql = @"SELECT name, SCHEMA_NAME(schema_id), object_id FROM sys.tables;
@@ -171,7 +173,7 @@ JOIN sys.columns c ON c.object_id = t.object_id
 JOIN sys.types ty ON ty.user_type_id = CASE WHEN c.system_type_id = 240 THEN c.user_type_id ELSE c.system_type_id END
 LEFT JOIN PrimaryKeyColumns pk ON pk.object_id = c.object_id AND pk.column_id = c.column_id
 ORDER BY c.object_id, c.column_id";
-            using var reader = GetDataReader(sql);
+            using var reader = GetDataReader(sql, cancellation);
             return ReadTableSchema(reader);
         }
 
@@ -238,7 +240,7 @@ WHERE c.object_id=@id ORDER BY c.column_id";
         }
 
         // Foreign keys are only needed when exporting the schema to SQLite.
-        public void LoadForeignKeys(IEnumerable<TableStruct> tables)
+        public void LoadForeignKeys(IEnumerable<TableStruct> tables, System.Threading.CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(tables);
             const string sql = @"SELECT SCHEMA_NAME(pt.schema_id), fk.object_id, rt.name,
@@ -251,7 +253,7 @@ JOIN sys.columns pc ON pc.object_id = fc.parent_object_id AND pc.column_id = fc.
 JOIN sys.columns rc ON rc.object_id = fc.referenced_object_id AND rc.column_id = fc.referenced_column_id
 WHERE fk.is_disabled = 0
 ORDER BY fk.object_id, fc.constraint_column_id";
-            using var reader = GetDataReader(sql);
+            using var reader = GetDataReader(sql, cancellation);
             var keys = new List<(string Schema, string Table, ForeignKeySchema Key)>();
             int previousId = -1;
             ForeignKeySchema key = null;
@@ -278,7 +280,7 @@ ORDER BY fk.object_id, fc.constraint_column_id";
                 table.ForeignKeys = byTable[(table.TableSchemaName, table.Name)].ToList();
         }
 
-        public List<ViewSchema> ReadViewDefinitions()
+        public List<ViewSchema> ReadViewDefinitions(System.Threading.CancellationToken cancellation = default)
         {
             const string sql = @"SELECT s.name AS SchemaName, v.name AS ViewName, m.definition
 FROM sys.views v
@@ -286,7 +288,7 @@ JOIN sys.schemas s ON s.schema_id = v.schema_id
 LEFT JOIN sys.sql_modules m ON m.object_id = v.object_id
 WHERE v.is_ms_shipped = 0
 ORDER BY s.name, v.name";
-            using var reader = GetDataReader(sql);
+            using var reader = GetDataReader(sql, cancellation);
             var views = new List<ViewSchema>();
 
             while (reader.Read())
@@ -305,14 +307,14 @@ ORDER BY s.name, v.name";
         /// 获取当前数据库的用户自定义存储过程
         /// </summary>
         /// <returns></returns>
-        public List<Proc> ReadProcedureDefinitions()
+        public List<Proc> ReadProcedureDefinitions(System.Threading.CancellationToken cancellation = default)
         {
             const string sql = @"SELECT s.name, p.name, m.definition
 FROM sys.procedures p
 JOIN sys.schemas s ON s.schema_id = p.schema_id
 LEFT JOIN sys.sql_modules m ON m.object_id = p.object_id
 WHERE p.is_ms_shipped = 0 ORDER BY s.name, p.name";
-            using var reader = GetDataReader(sql);
+            using var reader = GetDataReader(sql, cancellation);
             var procedures = new List<Proc>();
 
             while (reader.Read())

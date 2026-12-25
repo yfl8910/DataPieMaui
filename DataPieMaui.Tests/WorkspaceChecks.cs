@@ -1107,7 +1107,7 @@ internal static class WorkspaceChecks
                 ("TableDesign", "Excel worksheet", "忽略空单元格"),
                 ("DatabaseSchema", "Database objects", "按名称或架构搜索对象"), ("Import", "Source folder", "源文件夹"),
                 ("Export", "Search views", "搜索视图"), ("Procedures", "Run selected procedures", "运行选中的存储过程"),
-                ("Migration", "Choose destination and convert", "可以在发布前取消"),
+                ("Migration", "Choose destination and convert", "转换可以随时取消"),
                 ("Migration", "Choose destination and generate script", "转换以当前 SQLite .txt 文件内容为准"),
                 ("About", "Blazor Hybrid", "在同一个桌面工作台中")
             };

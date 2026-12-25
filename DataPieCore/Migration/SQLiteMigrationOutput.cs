@@ -24,6 +24,19 @@ internal sealed class SQLiteMigrationOutput : IDisposable
 
     public string DatabasePath { get; }
 
+    /// <summary>Refuses a destination that is open elsewhere, before the data is copied and again before it is replaced.</summary>
+    public static void EnsureReplaceable(string path)
+    {
+        if (!File.Exists(path)) return;
+        bool open = File.Exists(path + "-wal") || File.Exists(path + "-shm") || File.Exists(path + "-journal");
+        if (!open)
+            try { using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { open = true; }
+        if (open)
+            throw new RefusedOperationException("The destination file is in use or cannot be written: " + path + ". Close the program that uses it, or choose another file name.",
+                "目标文件正在使用或无法写入：" + path + "。请关闭正在使用它的程序，或换一个文件名。");
+    }
+
     public void Publish(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -45,13 +58,13 @@ internal sealed class SQLiteMigrationOutput : IDisposable
         string backup = Path.Combine(staging, "previous-procedures");
         using var publishLock = new FileStream(target + ".datapie-publish.lock", FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        foreach (string suffix in new[] { "-wal", "-shm", "-journal" })
-            if (File.Exists(target + suffix))
-                throw new IOException("Close the destination database before replacing it. SQLite transaction files are present.");
+        EnsureReplaceable(target);
 
         // After the cancellation check, publish or roll back as a single logical operation.
         cancellation.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(Path.GetDirectoryName(scriptTarget));
+        string scriptParent = Path.GetDirectoryName(scriptTarget);
+        bool newParent = !Directory.Exists(scriptParent);
+        Directory.CreateDirectory(scriptParent);
         bool movedPrevious = false, movedNew = false;
         try
         {
@@ -70,6 +83,7 @@ internal sealed class SQLiteMigrationOutput : IDisposable
             {
                 if (movedNew) Directory.Move(scriptTarget, stagedScripts);
                 if (movedPrevious) Directory.Move(backup, scriptTarget);
+                if (newParent) Directory.Delete(scriptParent);
             }
             catch (Exception restoreError)
             {

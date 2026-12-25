@@ -9,7 +9,7 @@
                 <p>@L("Copies tables with their data and supported views, and creates procedure scripts.", "复制表和数据、受支持的视图，并生成存储过程脚本。")</p>
                 <details><summary>@L("Notes", "注意事项")</summary>
                     <p>@L("Keep the generated StoredProcedures folder next to the database. Each database has its own script subfolder. Unsupported SQL is listed in the results.", "请将生成的 StoredProcedures 文件夹与数据库放在同一目录，每个数据库都有自己的脚本子文件夹。不支持的 SQL 会列在转换结果里。")</p>
-                    <p>@L("You can cancel before publishing. The database and scripts are checked before the destination is replaced.", "可以在发布前取消。数据库和脚本会先通过校验，再替换目标输出。")</p>
+                    <p>@L("You can cancel at any time. If you cancel or the conversion fails, no file is written and an existing file stays unchanged.", "转换可以随时取消。取消或失败时不会写入文件，原有文件保持不变。")</p>
                 </details>
             </div>
             <button class="primary" @onclick="ConvertSqliteAsync">@L("Choose destination and convert", "选择位置并转换")</button>

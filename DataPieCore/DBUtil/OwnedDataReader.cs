@@ -54,6 +54,13 @@ namespace DBUtil
             catch (DbException ex) when (cancellation.IsCancellationRequested) { throw new OperationCanceledException("Reading canceled.", ex, cancellation); }
         }
 
+        public override bool NextResult()
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try { return Reader.NextResult(); }
+            catch (DbException ex) when (cancellation.IsCancellationRequested) { throw new OperationCanceledException("Reading canceled.", ex, cancellation); }
+        }
+
         private static void Release(IDbCommand command, IDbAccess access)
         {
             try { command.Dispose(); }

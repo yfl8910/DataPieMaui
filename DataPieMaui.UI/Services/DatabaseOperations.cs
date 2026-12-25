@@ -127,15 +127,13 @@ internal sealed class DatabaseOperations
         if (Connection is not { DatabaseType: DatabaseTypes.SqlServer } connection || Schema == null)
             throw new Shared.UserException("Connect to SQL Server first.", "请先连接 SQL Server。");
         var schema = new DbSchema { Name = Schema.Name };
+        SQLiteMigrationOutput.EnsureReplaceable(Path.GetFullPath(path));
         cancellation.ThrowIfCancellationRequested();
         using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
-        schema.Tables = access.ShowTables();
-        cancellation.ThrowIfCancellationRequested();
-        access.LoadForeignKeys(schema.Tables);
-        cancellation.ThrowIfCancellationRequested();
-        schema.ViewDefinitions = access.ReadViewDefinitions();
-        cancellation.ThrowIfCancellationRequested();
-        schema.Procedures = access.ReadProcedureDefinitions();
+        schema.Tables = access.ShowTables(cancellation);
+        access.LoadForeignKeys(schema.Tables, cancellation);
+        schema.ViewDefinitions = access.ReadViewDefinitions(cancellation);
+        schema.Procedures = access.ReadProcedureDefinitions(cancellation);
         using var output = new SQLiteMigrationOutput(path);
         var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, output.DatabasePath, null, true, cancellation);
         long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, output.DatabasePath, null,

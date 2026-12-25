@@ -98,6 +98,18 @@ internal static class CancelTransferChecks
             var export = editor.ExportExcelAsync(); await Task.Delay(300); Check(!export.IsCompleted, "The editor export was too short"); editor.Stop(); await export.WaitAsync(TimeSpan.FromSeconds(5));
             Check(File.ReadAllText(output) == "old" && Directory.GetFiles(root, "editor*").Length == 1 && !session.IsBusy, "The editor export left files or stayed busy");
         });
+        await test("Canceling stops while a workbook is still being opened", () =>
+        {
+            string file = Path.Combine(root, "open.xlsx");
+            using (var access = DbAccessFactory.Create(connection, "SQLITE")) using (var reader = access.GetDataReader("SELECT * FROM Items")) ExcelIO.SaveMiniExcel(file, reader, "Items");
+            long before = Count();
+            foreach (bool mini in new[] { false, true })
+                using (var access = DbAccessFactory.Create(connection, "SQLITE"))
+                    try { DatabaseOperations.Import(file, "Items", access, false, "Items", new(false, mini), new CancellationToken(true)); throw new Exception("Not canceled"); }
+                    catch (OperationCanceledException ex) { Check(ex.StackTrace!.Contains("CancelableFileStream"), "The workbook was read before stopping: " + ex.StackTrace); }
+            Check(Count() == before, "A canceled import added rows"); File.Delete(file);
+            return Task.CompletedTask;
+        });
         await test("Canceling between rows rolls back the import in plain and encrypted databases", () =>
         {
             foreach (string password in new[] { "", "pw" })
@@ -147,6 +159,25 @@ internal static class CancelTransferChecks
                     try { using var reader = source.GetDataReader("SELECT Id, Word FROM Endless", stop.Token); target.BulkInsert("Items", reader, stop.Token); throw new Exception("Not canceled"); } catch (OperationCanceledException) { }
                 }
                 Check(Rows0("Items") == 5000, "A canceled copy was kept");
+                // Converting to SQLite: a lock on the structure, a destination in use, and an ordinary cancellation.
+                string folder = Path.Combine(root, "convert"), converted = Path.Combine(folder, "old.db"); Directory.CreateDirectory(folder); File.WriteAllText(converted, "old");
+                var controller = new WorkspaceController(desktop, Path.Combine(root, "store.db")); var context = controller.Context;
+                await context.Database.ConnectAsync(new("SQLSERVER", cs, "Server")); context.State.DatabaseType = "SQLSERVER";
+                Task Migrate() => context.Operations.RunAsync("Convert", watch => controller.Conversion.ConvertAsync(converted, watch));
+                void Unchanged(string what) => Check(Directory.GetFileSystemEntries(folder).SequenceEqual([converted]) && File.ReadAllText(converted) == "old" && !context.State.Converting, what + " left or changed files: " + string.Join(", ", Directory.GetFileSystemEntries(folder)));
+                using (var other = new SqlConnection(cs))
+                {
+                    other.Open(); using var hold = other.BeginTransaction(); using (var command = new SqlCommand("ALTER TABLE Numbers ADD Extra int", other, hold)) command.ExecuteNonQuery();
+                    var run = Migrate(); await Task.Delay(1500); Check(!run.IsCompleted, "The conversion did not wait for the lock"); await controller.Conversion.CancelConversion();
+                    await run.WaitAsync(TimeSpan.FromSeconds(5)); Unchanged("A canceled conversion");
+                    Check(context.State.Status == "Conversion canceled. No file was written.", "Canceled conversion: " + context.State.Status);
+                }
+                using (var used = new FileStream(converted, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    var run = Migrate(); await Until(() => context.Dialogs.Current != null, "A destination in use was not reported");
+                    Check(context.Dialogs.Current!.ChineseMessage!.Contains("目标文件正在使用"), "Destination in use: " + context.Dialogs.Current.ChineseMessage); context.Dialogs.Complete(true); await run;
+                }
+                Unchanged("A refused conversion");
                 foreach (string sql in new[] { "SELECT * FROM Large", "SELECT COUNT(*) N FROM Large", "SELECT Id, Word FROM Large ORDER BY Word" })
                 {
                     string output = Path.Combine(root, "server.csv"); using var stop = new CancellationTokenSource(800); var watch = System.Diagnostics.Stopwatch.StartNew();
