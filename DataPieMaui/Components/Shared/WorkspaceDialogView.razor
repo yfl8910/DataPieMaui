@@ -29,6 +29,10 @@
         {
             <RestoreView Form="restore" OnComplete="Dialogs.Complete" />
         }
+        else if (dialog.LogShrink is { } logShrink)
+        {
+            <LogShrinkView Form="logShrink" OnComplete="Dialogs.Complete" />
+        }
         else
         {
             @if (!string.IsNullOrEmpty(dialog.Sql)) { <SqlDefinitionView Sql="@dialog.Sql" Title="@(dialog.CanCancel ? "SQL" : null)" /> }

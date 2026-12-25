@@ -26,6 +26,13 @@
                         </div>
                     </details>
                 }
+                else
+                {
+                    <details class="object-browser-more">
+                        <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
+                        <div><button data-shrink-log @onclick="Context.LogShrink.RunAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Shrink log…", "收缩日志…")</button></div>
+                    </details>
+                }
             </div>
             <input type="search" @bind="search" @bind:event="oninput" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search objects by name or schema", "按名称或架构搜索对象")" />
             <nav class="object-browser-list" aria-label="@L("Database objects", "数据库对象")">

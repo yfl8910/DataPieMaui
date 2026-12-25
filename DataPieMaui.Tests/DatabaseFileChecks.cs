@@ -137,6 +137,54 @@ internal static class DatabaseFileChecks
                 finally { Microsoft.Data.SqlClient.SqlConnection.ClearAllPools(); Server($"USE master; ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {name}"); }
                 return Task.CompletedTask;
             });
+
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } logServer)
+            await test("A SQL Server log is shrunk after changing the recovery model", async () =>
+            {
+                using var setup = new Microsoft.Data.SqlClient.SqlConnection(logServer); setup.Open();
+                object? Server(string sql) { using var command = setup.CreateCommand(); command.CommandTimeout = 120; command.CommandText = sql; return command.ExecuteScalar(); }
+                string name = "DataPie]Log'" + Guid.NewGuid().ToString("N")[..8], quoted = "[" + name.Replace("]", "]]") + "]", backup = Path.Combine(root, "log.bak");
+                Server($"CREATE DATABASE {quoted}");
+                try
+                {
+                    string db = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(logServer) { InitialCatalog = name }.ToString();
+                    string file = (string)Server($"SELECT name FROM {quoted}.sys.database_files WHERE type=1")!;
+                    Server($"ALTER DATABASE {quoted} SET RECOVERY FULL; ALTER DATABASE {quoted} MODIFY FILE (NAME=N'{file.Replace("'", "''")}', SIZE=700MB, FILEGROWTH=10%)");
+                    var first = SqlServerLog.Read(db); Check(first is { RecoveryModel: "FULL", SizeMb: 700, GrowthPercent: 10, GrowthNeedsChange: true, CanSetSimple: true, BackupKnown: true, LastBackup: null, SuggestedMb: 350, LogFiles: 1, LogShipping: false }, "Log was not described: " + first);
+                    Server($"BACKUP DATABASE {quoted} TO DISK=N'{backup.Replace("'", "''")}' WITH INIT");
+                    Server($"USE {quoted}; CREATE TABLE A(Id int IDENTITY PRIMARY KEY, T char(4000) NOT NULL); INSERT INTO A(T) SELECT TOP 40000 'x' FROM sys.all_objects a CROSS JOIN sys.all_objects b; DELETE FROM A; USE master");
+                    var full = SqlServerLog.Read(db); Check(full.LastBackup != null && full.UsedMb > 150, "Used log or backup was not read: " + full);
+
+                    var context = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, Guid.NewGuid() + ".store")).Context;
+                    async Task Connect(bool readOnly) { await context.Database.ConnectAsync(new DatabaseConnectionInfo("SQLSERVER", ConnectionAccess.WithReadOnly(db, "SQLSERVER", readOnly), "log")); }
+                    await Connect(false); LogShrinkForm? form = null; string shown = ""; bool accept = false;
+                    void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.LogShrink is { } f) form = f; else shown = dialog.ChineseMessage!; context.Dialogs.Complete(accept); }
+                    context.Dialogs.Changed += Answer;
+                    await Within(context.LogShrink.RunAsync());
+                    Check(form is { SetSimple: true, Shrink: true, SetGrowth: true, CanRun: true } && form.Sql.Contains("[DataPie]]Log'") && form.Sql.Contains("SHRINKFILE (N'DataPie]Log''"), "Defaults or SQL are wrong: " + form?.Sql);
+                    form!.TargetMb = 10; Check(!form.CanRun, "Too small a target was accepted"); form.TargetMb = full.SizeMb; Check(!form.CanRun, "A target without effect was accepted");
+                    Check(SqlServerLog.Read(db) is { RecoveryModel: "FULL" } same && same.SizeMb == full.SizeMb, "Declining changed the log");
+
+                    // An open transaction keeps the log.
+                    using (var blocker = new Microsoft.Data.SqlClient.SqlConnection(db))
+                    {
+                        blocker.Open(); using var hold = blocker.CreateCommand(); hold.CommandTimeout = 120; hold.CommandText = "BEGIN TRAN; INSERT INTO A(T) SELECT TOP 90000 'x' FROM sys.all_objects a CROSS JOIN sys.all_objects b"; hold.ExecuteNonQuery();
+                        accept = true; await Within(context.LogShrink.RunAsync());
+                        Check(shown.Contains("一直没有结束") && form.Status.OpenTransaction != null && SqlServerLog.Read(db).IsSimple, "Open transaction was not reported: " + shown + context.State.Status);
+                        hold.CommandText = "ROLLBACK"; hold.ExecuteNonQuery();
+                    }
+                    shown = ""; await Within(context.LogShrink.RunAsync()); var after = SqlServerLog.Read(db);
+                    Check(shown == "" && after.SizeMb <= form.TargetMb * 11 / 10 && after is { IsSimple: true, GrowthMb: 256, GrowthNeedsChange: false } && !form.SetSimple && context.State.ChineseStatus!.StartsWith("日志文件："), "Log was not shrunk: " + after + shown + context.State.Status);
+                    Check(Convert.ToInt32(Server($"SELECT COUNT(*) FROM {quoted}.dbo.A")) == 0, "Data changed");
+                    Check(!LogShrinkService.Missed(after with { SizeMb = 1130, ReuseWait = "NOTHING" }, 1024) && LogShrinkService.Missed(after with { SizeMb = 1130, ReuseWait = "LOG_BACKUP" }, 1024)
+                        && LogShrinkService.Missed(after with { SizeMb = 1600, ReuseWait = "NOTHING" }, 1024), "A result near the target was judged wrongly");
+                    SqlServerLog.Run(db, after, false, false, 256); await Within(context.LogShrink.RunAsync()); Check(shown.Contains("不需要收缩"), "A small log was offered: " + shown);
+                    shown = ""; await Connect(true); await Within(context.LogShrink.RunAsync()); Check(shown.Contains("只读"), "Read-only connection was changed: " + shown);
+                    try { SqlServerLog.Read(logServer); throw new Exception("System database was accepted"); } catch (RefusedOperationException) { }
+                    context.Dialogs.Changed -= Answer;
+                }
+                finally { Microsoft.Data.SqlClient.SqlConnection.ClearAllPools(); Server($"USE master; ALTER DATABASE {quoted} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {quoted}"); }
+            });
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }

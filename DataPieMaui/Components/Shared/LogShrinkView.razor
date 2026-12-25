@@ -1,0 +1,54 @@
+@inherits LocalizedComponent
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+<div class="log-shrink">
+    <p>@L($"Log file {LogShrinkService.Size(Status.SizeMb)}, {LogShrinkService.Size(Status.UsedMb)} in use", $"日志文件 {LogShrinkService.Size(Status.SizeMb)}，已使用 {LogShrinkService.Size(Status.UsedMb)}") · @Model</p>
+    <div class="log-usage" aria-hidden="true"><i style="width:@(Math.Min(100, Status.UsedMb * 100 / Math.Max(1, Status.SizeMb)))%"></i></div>
+    @if (Status.LogFiles > 1) { <p class="muted">@L($"The database has {Status.LogFiles} log files. This is the largest one ({Status.File}).", $"数据库有 {Status.LogFiles} 个日志文件，这里处理最大的一个（{Status.File}）。")</p> }
+    @if (Status.OpenTransaction != null) { var (english, chinese) = LogShrinkService.Reason(Status); <p class="log-note" role="status">@L(english, chinese)</p> }
+    @if (!Status.IsSimple)
+    {
+        <label class="option-check"><input type="checkbox" data-log-simple @bind="Form.SetSimple" disabled="@(!Status.CanSetSimple)" /> <span>@L("Change to the simple recovery model", "改为“简单”恢复模式")<small>@L("Old log content is then cleared automatically, so the log stops growing without end.", "日志会自动清除旧内容，不再一直变大")</small></span></label>
+        @if (!Status.CanSetSimple) { <p class="log-note">@L("An availability group or mirroring is used, which needs the current recovery model.", "数据库使用了可用性组或镜像，不能更改恢复模式。")</p> }
+        else if (Form.SetSimple)
+        {
+            <p class="log-note" data-log-backup>
+                @L("After this, only the last full or differential backup can be restored. Keep making regular backups.", "改后只能恢复到最近一次完整或差异备份，请保持定期备份。")
+                @if (Status.LastBackup is { } last) { @L($" Last backup: {last:yyyy-MM-dd HH:mm}.", $"上次备份：{last:yyyy-MM-dd HH:mm}。") }
+                else if (Status.BackupKnown) { <strong>@L(" No backup of this database was found on this server.", "此服务器上没有找到这个数据库的备份，建议先做一次完整备份。")</strong> }
+                @if (Status.LogShipping) { <strong>@L(" Log shipping is set up and would stop.", "数据库设置了日志传送，更改后会中断。")</strong> }
+            </p>
+        }
+        else if (Status.ReuseWait == "LOG_BACKUP") { <p class="log-note">@L("Without this change, the log can only be shrunk after a log backup.", "不更改时，需要先备份日志才能有效收缩。")</p> }
+    }
+    @if (Status.CanShrink)
+    {
+        <label class="option-check"><input type="checkbox" data-log-shrink @bind="Form.Shrink" /> <span>@L("Shrink to", "收缩到") <input type="number" data-log-target min="@SqlServerLog.MinimumMb" max="@(Status.SizeMb - 1)" @bind="Form.TargetMb" @bind:event="oninput" disabled="@(!Form.Shrink)" aria-label="@L("Target size in MB", "目标大小（MB）")" /> MB<small>@(Form.TargetValid
+            ? L($"About {LogShrinkService.Size(Status.SizeMb - Form.TargetMb)} will be freed. The rest is kept for the next large change.", $"预计释放约 {LogShrinkService.Size(Status.SizeMb - Form.TargetMb)}，保留的空间供以后批量操作使用")
+            : L($"Enter a size from {SqlServerLog.MinimumMb} to {Status.SizeMb - 1} MB.", $"请输入 {SqlServerLog.MinimumMb} 到 {Status.SizeMb - 1} MB 之间的大小"))</small></span></label>
+    }
+    @if (Status.GrowthNeedsChange)
+    {
+        <label class="option-check"><input type="checkbox" data-log-growth @bind="Form.SetGrowth" /> <span>@L($"Grow by {SqlServerLog.GrowthMb} MB each time", $"每次固定增长 {SqlServerLog.GrowthMb} MB")<small>@(Status.GrowthPercent > 0
+            ? L($"Now it grows by {Status.GrowthPercent}%, which gets larger with the file.", $"现在每次增长 {Status.GrowthPercent}%，文件越大涨得越多")
+            : L($"Now it grows by {Status.GrowthMb} MB, which is slow for large changes.", $"现在每次只增长 {Status.GrowthMb} MB，批量操作时会频繁增长"))</small></span></label>
+    }
+    @if (showSql) { <pre class="log-sql">@Form.Sql</pre> }
+    <div class="actions dialog-actions">
+        <button type="button" class="restore-browse" data-log-sql aria-expanded="@Aria(showSql)" @onclick="() => showSql = !showSql">@(showSql ? L("Hide SQL", "隐藏 SQL") : L("Show SQL", "查看 SQL"))</button>
+        <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+        <button type="button" class="primary" data-accept disabled="@(!Form.CanRun)" @onclick="() => OnComplete.InvokeAsync(true)">@L("Start", "开始")</button>
+    </div>
+</div>
+@code {
+    [Parameter, EditorRequired] public LogShrinkForm Form { get; set; } = default!;
+    [Parameter] public EventCallback<bool> OnComplete { get; set; }
+    private bool showSql;
+    private SqlServerLogStatus Status => Form.Status;
+    private string Model => Status.RecoveryModel switch
+    {
+        "SIMPLE" => L("Simple recovery model", "简单模式"),
+        "FULL" => L("Full recovery model", "完整模式"),
+        _ => L("Bulk-logged recovery model", "大容量日志模式")
+    };
+}

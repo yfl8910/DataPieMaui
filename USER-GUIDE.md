@@ -41,6 +41,18 @@ To restore, click **⋯ → Restore from backup** beside **Back up** and choose 
 
 A SQLite file does not shrink by itself after deleting a lot of data. Click **⋯ → Compact database file** to see the current size and how much can be freed, then confirm. The data does not change, compacting can be canceled, and it needs some temporary disk space.
 
+### Shrink the SQL Server log
+
+Large deletes and updates make the SQL Server log file grow. With SQL Server connected, click **⋯ → Shrink log** beside the data source name to see the log size, the space in use, and the recovery model, then confirm the selected changes:
+
+- **Change to the simple recovery model**: old log content is cleared automatically, so the log stops growing without end. Afterwards only the last full or differential backup can be restored, not any point in time, so keep making regular backups. This is not possible with an availability group or mirroring, and it stops log shipping. Disable any scheduled log backups.
+- **Shrink to**: keeps some space, so that the file does not have to grow again for the next large change. The result can be slightly larger than the target.
+- **Grow by 256 MB each time**: shown when the file grows by a percentage or in very small steps.
+
+While a transaction is open, the log may not reach the target size. The session is shown, and is never ended for you. This needs the `db_owner` or `sysadmin` role, and data files are not shrunk.
+
+A single statement that changes many rows still makes the log grow for a while. Commit in batches, and use **Clear Data** to empty a whole table.
+
 ### Change columns and indexes
 
 Click **Show structure**, then switch between **Columns** and **Indexes**:
