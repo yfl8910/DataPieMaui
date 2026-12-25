@@ -18,18 +18,18 @@ export function attach(id, receiver) {
     const wires = canvas.querySelector("svg");
     let wireDrawing = wires;
     const events = new AbortController();
-    let frame = 0, scale = 1;
+    let frame = 0;
     let source, pointer, hover, moving, linking, suppressClick = false;
     const disabled = () => !!canvas.closest("fieldset")?.disabled;
     const call = (method, ...args) => void receiver.invokeMethodAsync(method, ...args).catch(() => {});
 
-    // Everything is measured in unscaled canvas coordinates, whatever the zoom.
+    // Everything is measured in canvas coordinates, whatever the scroll position.
     const origin = () => canvas.getBoundingClientRect();
     const box = (element, bounds) => {
         const rect = element.getBoundingClientRect();
-        return { left: (rect.left - bounds.left) / scale, right: (rect.right - bounds.left) / scale, top: (rect.top - bounds.top) / scale, bottom: (rect.bottom - bounds.top) / scale };
+        return { left: rect.left - bounds.left, right: rect.right - bounds.left, top: rect.top - bounds.top, bottom: rect.bottom - bounds.top };
     };
-    const toCanvas = (clientX, clientY, bounds = origin()) => [(clientX - bounds.left) / scale, (clientY - bounds.top) / scale];
+    const toCanvas = (clientX, clientY, bounds = origin()) => [clientX - bounds.left, clientY - bounds.top];
     const rowY = (port, bounds) => { const r = box(port, bounds); return (r.top + r.bottom) / 2; };
 
     // Right-angle route between two cards: leave one card's side at the field's row, turn once in the gap,
@@ -81,16 +81,12 @@ export function attach(id, receiver) {
         return [width + padding * 2, height + padding * 2];
     };
     const fit = () => {
-        // The canvas holds every card and at least fills the visible area; the stage carries the zoomed size
-        // so the scroll container scrolls exactly as far as the zoomed canvas reaches.
+        // The stage holds every card. CSS makes it and the canvas at least fill the visible area: a size taken
+        // from the scroller here is rounded, which can show a scroll bar, change that size and never settle.
         const [width, height] = content();
-        const w = Math.max(width, scroller.clientWidth / scale), h = Math.max(height, scroller.clientHeight / scale, 320);
-        const setStyle = (element, name, value) => { if (element.style[name] !== value) element.style[name] = value; };
-        setStyle(canvas, "width", `${w}px`);
-        setStyle(canvas, "height", `${h}px`);
-        setStyle(canvas, "transform", scale === 1 ? "" : `scale(${scale})`);
-        setStyle(stage, "width", `${w * scale}px`);
-        setStyle(stage, "height", `${h * scale}px`);
+        const setStyle = (name, value) => { if (stage.style[name] !== value) stage.style[name] = value; };
+        setStyle("width", `${width}px`);
+        setStyle("height", `${height}px`);
     };
 
     const render = () => {
@@ -180,7 +176,7 @@ export function attach(id, receiver) {
         if (!moving.moved && Math.hypot(event.clientX - moving.x, event.clientY - moving.y) < dragThreshold) return;
         moving.moved = true;
         moving.node.classList.add("is-dragging");
-        place(moving.node, moving.left + (event.clientX - moving.x) / scale, moving.top + (event.clientY - moving.y) / scale);
+        place(moving.node, moving.left + event.clientX - moving.x, moving.top + event.clientY - moving.y);
     });
     const end = event => {
         if (linking && event.pointerId === linking.id) {

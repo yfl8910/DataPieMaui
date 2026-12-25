@@ -23,8 +23,7 @@
         <button class="primary" disabled="@(Busy || sql == null)" @onclick="() => OnApply.InvokeAsync(sql!)">@L("Use this SQL", "使用此 SQL")</button>
     </div>
     <div class="sql-design-body">
-    @if (Design.Tables.Count == 0) { <p class="muted">@L("Click + next to a table on the left, select fields, then connect the fields to join tables.", "点击左侧表名旁的 + 添加表，勾选字段，再连接字段建立表关联。")</p> }
-    @if (connecting != null) { <p class="muted" role="status">@L("Choose a field in another table to complete the join.", "请选择另一张表的字段，完成关联。")</p> }
+    @if (Design.Tables.Count == 0) { <p class="muted sql-design-empty">@L("Click + next to a table on the left, select fields, then connect the fields to join tables.", "点击左侧表名旁的 + 添加表，勾选字段，再连接字段建立表关联。")</p> }
     <div class="sql-design-scroll">
     <div class="sql-design-stage">
     <div class="sql-design-canvas" id="@canvasId">
@@ -145,8 +144,7 @@
     }
     </aside>
     }
-    @if (validation != null && Design.Tables.Count > 0) { <p class="notice" role="status">@ValidationText(validation)</p> }
-    <details class="sql-design-section"><summary>@L("Generated SQL", "生成的 SQL")</summary><pre>@sql</pre></details>
+    <details class="sql-design-section"><summary>@L("Generated SQL", "生成的 SQL")<span class="sql-design-hint" role="status">@(connecting != null ? L("Choose a field in another table to complete the join.", "请选择另一张表的字段，完成关联。") : validation != null && Design.Tables.Count > 0 ? ValidationText(validation) : null)</span></summary><pre>@sql</pre></details>
     </div>
 </fieldset>
 @code {

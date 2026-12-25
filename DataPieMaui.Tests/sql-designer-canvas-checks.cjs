@@ -146,11 +146,25 @@ const { pathToFileURL } = require("node:url");
         const busyHeader = await point(`[data-node="${first}"] strong`);
         await drag(busyHeader, { x: busyHeader.x + 48, y: busyHeader.y + 32 });
         assert.equal(await evaluate("calls.length"), count);
+        // A size taken from the visible area is rounded: it can show a scroll bar, change that area and flicker on every frame.
+        const sizes = await evaluate(`(async () => {
+            const scroller = document.querySelector(".sql-design-scroll"), stage = scroller.firstElementChild, found = [];
+            for (const width of [1050, 1150.7]) {
+                scroller.style.width = width + "px";
+                for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+                found.push(stage.style.width + " " + stage.style.height);
+            }
+            scroller.style.width = "1050px";
+            return { found, fills: stage.offsetWidth >= scroller.clientWidth };
+        })()`);
+        assert.equal(sizes.found[0], sizes.found[1], "The canvas size depends on the visible area");
+        assert.ok(sizes.fills, "The canvas does not fill the visible area");
+        await settle();
         await evaluate("document.querySelector('fieldset').disabled=false; module.detach('canvas')");
         const detached = await point(`[data-node="${first}"] strong`);
         await drag(detached, { x: detached.x + 48, y: detached.y + 32 });
         assert.equal(await evaluate("calls.length"), count);
-        console.log("PASS browser table and join-settings dragging, field selection, connections, clickable lines, scroll redraw, LEFT JOIN styling, arrange, keyboard movement, busy protection and detach");
+        console.log("PASS browser table and join-settings dragging, field selection, connections, clickable lines, scroll redraw, LEFT JOIN styling, arrange, keyboard movement, busy protection, stable sizes and detach");
     } finally {
         socket?.close();
         child.kill();
