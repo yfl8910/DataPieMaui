@@ -148,12 +148,16 @@ public static class QueryPlan
         {
             command.CommandText = "SET SHOWPLAN_XML ON";
             command.ExecuteNonQuery();
-            command.CommandText = sql;
-            using var reader = command.ExecuteReader();
-            do
-                while (reader.Read())
-                    result.AddRange(ReadSqlServer(reader.GetString(0)));
-            while (reader.NextResult());
+            foreach (var batch in SqlServerScript.Parts(sql))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                command.CommandText = batch.Text;
+                using var reader = command.ExecuteReader();
+                do
+                    while (reader.Read())
+                        result.AddRange(ReadSqlServer(reader.GetString(0)));
+                while (reader.NextResult());
+            }
         }
         catch (SqlException ex) when (!cancellation.IsCancellationRequested && ex.Errors.Cast<SqlError>().Any(error => error.Number == 262))
         {

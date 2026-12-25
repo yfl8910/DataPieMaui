@@ -43,9 +43,13 @@ public static class SqlRisk
 
     internal static bool StartsStatement(SQLiteTableSql.Token token) => token.Is(StatementWords);
 
-    public static IReadOnlyList<SqlWarning> Analyze(string sql, string databaseType)
+    // A definition fills its batch, so what follows GO is checked separately.
+    public static IReadOnlyList<SqlWarning> Analyze(string sql, string databaseType) => databaseType == DatabaseTypes.SqlServer
+        ? SqlServerScript.Parts(sql ?? "").SelectMany(batch => AnalyzeBatch(batch.Text, sqlServer: true)).Distinct().ToArray()
+        : AnalyzeBatch(sql, sqlServer: false);
+
+    private static IReadOnlyList<SqlWarning> AnalyzeBatch(string sql, bool sqlServer)
     {
-        bool sqlServer = databaseType == DatabaseTypes.SqlServer;
         List<SQLiteTableSql.Token> tokens;
         try { tokens = SQLiteTableSql.Tokenize(sql ?? "", sqlServer); }
         // The database rejects unterminated text.
@@ -141,8 +145,10 @@ public static class SqlRisk
         return false;
     }
 
-    /// <summary>Whether a SQL Server batch contains only statements that read. Unknown statements count as changes.</summary>
-    internal static bool ReadsOnly(string sql)
+    /// <summary>Whether a SQL Server script contains only statements that read. Unknown statements count as changes.</summary>
+    internal static bool ReadsOnly(string sql) => SqlServerScript.Parts(sql ?? "").All(batch => BatchReadsOnly(batch.Text));
+
+    private static bool BatchReadsOnly(string sql)
     {
         List<SQLiteTableSql.Token> tokens;
         try { tokens = SQLiteTableSql.Tokenize(sql ?? "", sqlServer: true); }

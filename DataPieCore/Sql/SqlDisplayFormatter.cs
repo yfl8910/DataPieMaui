@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 namespace DataPieCore;
 
 // A conservative display formatter: never rewrites identifiers, literals or SQL tokens.
@@ -73,13 +72,8 @@ public static class SqlDisplayFormatter
             if (char.IsWhiteSpace(sql[i])) { i++; continue; }
             int start = i;
             // Preserve standalone SQL Server batch separators and repeat counts.
-            if ((sql[i] is 'G' or 'g') && (i == 0 || sql.LastIndexOf('\n', i - 1) is var lineStart && sql.Substring(lineStart + 1, i - lineStart - 1).Trim().Length == 0))
-            {
-                int end = SqlText.LineEnd(sql, i);
-                string line = sql.Substring(i, end - i).TrimEnd('\r', ' ', '\t');
-                if (Regex.IsMatch(line, @"^GO(?:[ \t]+[0-9]+)?(?:[ \t]*--.*)?$", RegexOptions.IgnoreCase))
-                { result.Add(new Token(line, true, true)); i = end; continue; }
-            }
+            if (SqlServerScript.IsSeparator(sql, i, out int separatorEnd, out _))
+            { result.Add(new Token(sql[i..separatorEnd].TrimEnd('\r', ' ', '\t'), true, true)); i = separatorEnd; continue; }
             if (SqlText.StartsLineComment(sql, i))
             {
                 int end = SqlText.LineEnd(sql, i);

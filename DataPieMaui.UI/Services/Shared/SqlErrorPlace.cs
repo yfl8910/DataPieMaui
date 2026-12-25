@@ -3,10 +3,11 @@ using DataPieCore;
 namespace DataPieMaui.Services.Shared;
 
 /// <summary>
-/// Where a script failed, as shown with the message. <paramref name="Statement"/> is 0 when only the line is known.
+/// Where a script failed, as shown with the message. <paramref name="Statement"/> is 0 when only the line is known, <paramref name="Batch"/> is 0 without GO.
+/// For a <paramref name="WholeBatch"/>, the line is where the batch begins.
 /// <paramref name="Start"/> is the place in the text area, or null when the SQL did not come from the editor.
 /// </summary>
-public sealed record SqlErrorPlace(string EditorSql, int? Start, int Length, int Statement, int Line, string Preview, bool KeepsEarlier)
+public sealed record SqlErrorPlace(string EditorSql, int? Start, int Length, int Statement, int Line, string Preview, bool KeepsEarlier, int Batch = 0, bool WholeBatch = false)
 {
     private const int PreviewLength = 300;
 
@@ -29,7 +30,7 @@ public sealed record SqlErrorPlace(string EditorSql, int? Start, int Length, int
             else before = editor[..start];
         }
         return new(editorSql, selectionStart == null ? null : start, failed.Length, at.Statement, before.Count(c => c == '\n') + 1,
-            at.Statement == 0 ? "" : Short(failed), at.Statement > 1 && !SqlRisk.ReadsOnly(sql));
+            at.Statement == 0 && !at.WholeBatch ? "" : Short(failed), (at.Statement > 1 || at.Batch > 1) && !SqlRisk.ReadsOnly(sql), at.Batch, at.WholeBatch);
     }
 
     private static string Lines(string text) => text.Replace("\r\n", "\n");

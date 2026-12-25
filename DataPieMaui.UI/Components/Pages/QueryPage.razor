@@ -138,7 +138,9 @@
                     <p class="callout danger">
                         @if (place != null)
                         {
-                            <strong data-error-place>@(place.Statement == 0 ? L($"Error near line {place.Line:N0}", $"第 {place.Line:N0} 行附近出错")
+                            <strong data-error-place>@(place.WholeBatch ? L($"Batch {place.Batch:N0} failed (starts at line {place.Line:N0})", $"第 {place.Batch:N0} 段出错（从第 {place.Line:N0} 行开始）")
+                                : place.Batch > 0 ? L($"Batch {place.Batch:N0} failed (near line {place.Line:N0})", $"第 {place.Batch:N0} 段出错（第 {place.Line:N0} 行附近）")
+                                : place.Statement == 0 ? L($"Error near line {place.Line:N0}", $"第 {place.Line:N0} 行附近出错")
                                 : L($"Statement {place.Statement:N0} failed (line {place.Line:N0})", $"第 {place.Statement:N0} 条语句出错（第 {place.Line:N0} 行）"))</strong>
                         }
                         @Workbench.Error

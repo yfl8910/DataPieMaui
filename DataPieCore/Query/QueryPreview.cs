@@ -32,14 +32,17 @@ public static class QueryPreview
         QueryResultArchive archive = null;
         try
         {
-            var statements = access is SQLiteDbAccess ? SQLiteScript.Split(sql) : [sql];
+            var statements = access is SQLiteDbAccess ? SQLiteScript.Parts(sql) : SqlServerScript.Parts(sql);
             QueryPreviewResult preview = null;
             int skip = resultIndex;
             // Statements after the wanted result are not run again.
-            for (int i = 0; preview == null; i++)
+            for (int i = 0, run = 0; preview == null;)
             {
-                bool last = i == statements.Count - 1;
-                preview = Execute(access.conn, statements[i], 1000, cancellation, (_, reader) =>
+                if (i == statements.Count) throw new QueryResultMissingException();
+                var statement = statements[i];
+                if (++run == statement.Repeat) { i++; run = 0; }
+                bool last = i == statements.Count;
+                preview = Execute(access.conn, statement.Text, 1000, cancellation, (_, reader) =>
                 {
                     while (reader.FieldCount == 0 || skip > 0)
                     {
@@ -59,6 +62,7 @@ public static class QueryPreview
         catch
         {
             archive?.Dispose();
+            DbCommandCancellation.Rollback(access.conn);
             throw;
         }
     }

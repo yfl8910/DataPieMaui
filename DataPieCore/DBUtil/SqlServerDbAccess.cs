@@ -42,17 +42,29 @@ namespace DBUtil
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
             try
             {
-                using SqlCommand cmd = new SqlCommand(strSql, (SqlConnection)conn)
-                {
-                    CommandTimeout = 1000
-                };
-
                 if (conn.State != ConnectionState.Open)
                     conn.Open();
-
-                return DbCommandCancellation.ExecuteNonQuery(cmd, cancellation);
+                int affected = -1;
+                var batches = SqlServerScript.Parts(strSql);
+                for (int i = 0; i < batches.Count; i++)
+                    for (int run = 0; run < batches[i].Repeat; run++)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        using var cmd = new SqlCommand(batches[i].Text, (SqlConnection)conn) { CommandTimeout = 1000 };
+                        int count;
+                        try { count = DbCommandCancellation.ExecuteNonQuery(cmd, cancellation); }
+                        catch (Exception ex) when (SqlErrorLocation.MarkLine(ex, strSql, batches[i], i + 1, batches.Count)) { throw; }
+                        // A negative count means that nothing was counted.
+                        if (count >= 0) affected = Math.Max(affected, 0) + count;
+                    }
+                return affected;
             }
-            catch (Exception ex) when (SqlErrorLocation.MarkLine(ex, strSql)) { throw; }
+            catch
+            {
+                // The transaction may have been opened by an earlier batch.
+                DbCommandCancellation.Rollback(conn);
+                throw;
+            }
             finally
             {
                 try

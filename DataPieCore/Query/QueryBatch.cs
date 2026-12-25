@@ -33,22 +33,31 @@ internal static class QueryBatch
         try
         {
             // Separate queries stop reading at the limit. One command would first have to receive the rest of each large result.
-            var queries = QueryParts(sql, sqlServer);
-            var parts = queries ?? (sqlServer ? [new(sql, 0, sql.Length)] : SQLiteScript.Parts(sql));
+            var batches = sqlServer ? SqlServerScript.Parts(sql) : [new(sql, 0, sql.Length)];
+            var queries = Queries(batches, sqlServer);
+            var parts = queries ?? (sqlServer ? batches.Select((batch, i) => (Part: batch, Batch: i + 1)) : SQLiteScript.Parts(sql).Select(part => (Part: part, Batch: 1))).ToList();
             for (int i = 0, index = 0; i < parts.Count; i++)
             {
-                string command = parts[i].Text;
+                var (part, batch) = parts[i];
                 try
                 {
-                    if (queries != null) Read(access.conn, command, command, 1, limit, items, ref omitted, ref affected, cancellation);
-                    else index = Read(access.conn, command, sql, sqlServer ? ExpectedResults(sql) : int.MaxValue, limit, items, ref omitted, ref affected, cancellation, index);
+                    if (queries != null) Read(access.conn, part.Text, part.Text, 1, limit, items, ref omitted, ref affected, cancellation);
+                    else
+                        for (int run = 0; run < part.Repeat; run++)
+                            // Stopping a large result early could undo a transaction of an earlier batch.
+                            index = Read(access.conn, part.Text, sql, sqlServer && batches.Count == 1 && part.Repeat == 1 ? ExpectedResults(part.Text) : int.MaxValue, limit, items, ref omitted, ref affected, cancellation, index);
                 }
-                catch (Exception ex) when (sqlServer ? SqlErrorLocation.MarkLine(ex, sql, parts.Count > 1 ? parts[i].Start : 0) : SqlErrorLocation.Mark(ex, parts[i], i, parts.Count)) { throw; }
+                catch (Exception ex) when (sqlServer ? SqlErrorLocation.MarkLine(ex, sql, part, batch, batches.Count) : SqlErrorLocation.Mark(ex, part, i, parts.Count)) { throw; }
             }
             // The only statement still shows an empty result.
             if (items.Count == 0) items.Add(new(QueryPreviewResult.FromRows([], [], [], false), sql, 0));
         }
-        catch (Exception ex) when (items.Count > 0) { return new(items, omitted, ex); }
+        catch (Exception ex)
+        {
+            DbCommandCancellation.Rollback(access.conn);
+            if (items.Count == 0) throw;
+            return new(items, omitted, ex);
+        }
         return new(items, omitted, null, affected);
     }
 
@@ -84,6 +93,18 @@ internal static class QueryBatch
 
     /// <summary>Splits SQL that contains nothing but independent queries. Returns null for anything else.</summary>
     internal static IReadOnlyList<string>? SplitQueries(string sql, bool sqlServer) => QueryParts(sql, sqlServer)?.Select(part => part.Text).ToArray();
+
+    /// <summary>The queries of all batches with the number of their batch, or null when any batch does more than that.</summary>
+    private static List<(SqlPart Part, int Batch)>? Queries(IReadOnlyList<SqlPart> batches, bool sqlServer)
+    {
+        var all = new List<(SqlPart, int)>();
+        for (int i = 0; i < batches.Count; i++)
+        {
+            if (batches[i].Repeat != 1 || QueryParts(batches[i].Text, sqlServer) is not { } queries) return null;
+            all.AddRange(queries.Select(query => (query with { Start = batches[i].TextStart + query.Start }, i + 1)));
+        }
+        return all;
+    }
 
     private static IReadOnlyList<SqlPart>? QueryParts(string sql, bool sqlServer)
     {

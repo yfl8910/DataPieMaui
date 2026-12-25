@@ -52,7 +52,7 @@ internal static class DbCommandCancellation
     }
 
     // SQL Server keeps a transaction opened by the script, and a pooled connection would hold its locks. SQLite rolls back when it closes.
-    private static void Rollback(IDbConnection connection)
+    internal static void Rollback(IDbConnection connection)
     {
         if (connection is not Microsoft.Data.SqlClient.SqlConnection { State: ConnectionState.Open } server) return;
         try
