@@ -918,7 +918,7 @@ internal static class WorkspaceChecks
             desktop.Save = () => Task.FromResult<string?>(export);
             await Export().WaitAsync(TimeSpan.FromSeconds(10));
             Check(File.ReadAllText(export).Contains("third"), "Query export incomplete");
-            Check(workspace.Context.State.Status == "Exported to " + export, "Query export status missing completion or file path");
+            Check(workspace.Context.State.Status == "Exported to " + export && workspace.Context.State.StatusFiles.SequenceEqual([Path.GetFullPath(export)]), "Query export status missing completion or file path");
             var folder = Path.Combine(root, "workspace-exports"); Directory.CreateDirectory(folder);
             var existing = Path.Combine(folder, "Items.csv"); File.WriteAllText(existing, "keep me");
             desktop.Folder = folder; exportPage.SelectAll(false);

@@ -40,7 +40,15 @@
         <ColumnHeader Context="column">@Session.Data.Columns[column].ColumnName</ColumnHeader>
         <LeadingCell Context="row"><input type="checkbox" aria-label="@L("Select record", "选择记录")" checked="@selected.Contains(row)" @onchange="e => Select(row, e.Value is true)" disabled="@(Session.IsBusy || DialogOpen)" /></LeadingCell>
     </TableDataGrid>
-    <footer><span role="status" style="white-space:pre-wrap">@(message ?? InitialMessage)</span><div class="pagination">
+    <footer><span role="status" style="white-space:pre-wrap">@(message ?? InitialMessage)</span>
+        @if (exported != null && ReferenceEquals(message, exported.Value.Message))
+        {
+            <span class="exported-actions">
+                <button data-open-exported @onclick="() => OpenExportedAsync(false)">@L("Open file", "打开文件")</button>
+                <button data-open-exported-folder @onclick="() => OpenExportedAsync(true)">@L("Open folder", "打开文件夹")</button>
+            </span>
+        }
+        <div class="pagination">
         <button @onclick="() => LoadAsync(Session.Page - 1, refreshCount: false)" disabled="@(Session.Page == 0 || Session.IsBusy || DialogOpen)">@L("Previous", "上一页")</button>
         <span role="status">@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else if (Session.CountPending) { <text> · @L("Counting…", "正在统计…")</text> }</span>
         <button @onclick="() => LoadAsync(Session.Page + 1, refreshCount: false)" disabled="@(!Session.HasNext || Session.IsBusy || DialogOpen)">@L("Next", "下一页")</button>
@@ -254,6 +262,18 @@ else if (DialogOpen)
         : L("Page through the table to see all records.", "可通过翻页查看整张表。");
     // Null until an action reports something.
     private string? message;
+    // The buttons belong to the export message and go away with it.
+    private (string Message, string Path)? exported;
+    private async Task OpenExportedAsync(bool folder)
+    {
+        if (exported is not { } file) return;
+        try
+        {
+            if (!File.Exists(file.Path)) { message = L("The file was moved or deleted: ", "文件已被移动或删除：") + file.Path; return; }
+            await Desktop.OpenFileAsync(file.Path, folder);
+        }
+        catch (Exception ex) { ErrorLog.Write("Open exported file failed", ex); message = L("The file could not be opened: ", "无法打开文件：") + L(ex); }
+    }
     public async Task ExportExcelAsync()
     {
         if (Session.IsBusy || DialogOpen) return;
@@ -264,7 +284,9 @@ else if (DialogOpen)
             if (path == null) return;
             message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
             await Task.Run(() => Session.ExportExcel(path, FormattedExcel));
-            message = L("Export completed · File: ", "导出完成，文件：") + System.IO.Path.GetFullPath(path);
+            path = System.IO.Path.GetFullPath(path);
+            message = L("Export completed · File: ", "导出完成，文件：") + path;
+            exported = (message, path);
         }
         catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = L("Export failed: ", "导出失败：") + L(ex); }
         finally { Session.IsBusy = false; }

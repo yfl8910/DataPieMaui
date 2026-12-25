@@ -120,9 +120,7 @@ public sealed class ExportService(WorkspaceContext context)
         finally { running = false; }
         watch.Stop();
         Files = files;
-        string destination = string.Join("; ", files);
-        context.State.SetStatus($"Batch export completed in {watch.Elapsed.TotalSeconds:F1} s · " + (files.Length > 1 ? "Files: " : "File: ") + destination,
-            $"批量导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{destination}");
+        context.State.SetExported("Batch export", "批量导出", watch.Elapsed, files);
     });
 
     private string BuildQuery(SelectableObject item, DateTime now)
@@ -180,6 +178,23 @@ public sealed class ExportService(WorkspaceContext context)
             for (int i = 0; i < files.Length; i++) File.Move(temporary[i], files[i], overwrite: true);
         }
         finally { foreach (var file in temporary) File.Delete(file); }
+    }
+
+    /// <summary>Opens the file named in the status message, or shows it in its folder. The message stays, so that both can be used.</summary>
+    public async Task OpenReportedAsync(bool folder)
+    {
+        var files = context.State.StatusFiles;
+        if (files.Count == 0) return;
+        try
+        {
+            await context.Desktop.OpenFileAsync(files.FirstOrDefault(File.Exists)
+                ?? throw new ExportException("The file was moved or deleted: " + files[0], "文件已被移动或删除：" + files[0]), folder);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Write("Open exported file failed", ex);
+            if (context.Dialogs.Current == null) await context.Dialogs.AlertAsync("The file could not be opened", ex.Message, "无法打开文件", ex.Chinese());
+        }
     }
 
     public Task OpenAsync(bool folder) => context.Operations.RunAsync(folder ? "Open folder" : "Open file", async watch =>

@@ -101,8 +101,7 @@
             ExcelIO.SaveMiniExcel(path, reader, table.Name);
         });
         watch.Stop();
-        State.SetStatus($"Export template completed in {watch.Elapsed.TotalSeconds:F1} s · File: {Path.GetFullPath(path)}",
-            $"模板导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{Path.GetFullPath(path)}");
+        State.SetExported("Export template", "模板导出", watch.Elapsed, path);
     });
     public Task ClearTableAsync() => Context.TableActions.ClearAsync(SelectedImportTable());
 

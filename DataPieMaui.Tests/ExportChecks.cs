@@ -129,10 +129,17 @@ internal static class ExportChecks
             await export.ExportAsync();
             string workbook = Path.Combine(output, $"Shop_{date}.xlsx");
             Check(export.Files.SequenceEqual([workbook]) && export.Output.Folder == output && ExcelTableSql.Sheets(workbook).SequenceEqual(["Orders"]), "Workbook name or sheet is wrong");
+            string status = context.State.Status;
+            Check(context.State.StatusFiles.SequenceEqual([workbook]) && status.EndsWith("File: " + workbook), "The status does not offer the exported file: " + status);
+            await export.OpenReportedAsync(folder: false); Check(desktop.Opened == (workbook, false) && context.State.Status == status && context.State.StatusFiles.Count == 1, "Opening the reported file failed or dropped the message");
+            File.Move(workbook, workbook + "x"); var missing = export.OpenReportedAsync(folder: true);
+            Check((await Dialog(context)).ChineseMessage!.Contains("已被移动或删除"), "A missing file was not reported"); context.Dialogs.Complete(true); await missing; File.Move(workbook + "x", workbook);
             await export.OpenAsync(folder: true); Check(desktop.Opened == (workbook, true), "Folder was not opened");
+            Check(context.State.StatusFiles.Count == 0, "The next message kept the files");
 
             Item(context, "Totals").Selected = true; export.Output.Separate = true; await export.ExportAsync();
             Check(export.Files.Select(Path.GetFileName).SequenceEqual(["Orders.xlsx", "Totals.xlsx"]), "Separate workbooks are wrong");
+            Check(context.State.StatusFiles.Count == 2 && context.State.Status.EndsWith("2 files in " + output) && context.State.ChineseStatus!.EndsWith("共 2 个文件，保存在 " + output), "Several files are reported wrongly: " + context.State.Status);
             export.Output.Csv = true; export.Output.ItemName = "{名称}_{日期}"; await export.ExportAsync();
             string csv = Path.Combine(output, $"Orders_{date}.csv");
             Check(File.ReadAllBytes(csv).Take(3).SequenceEqual(Encoding.UTF8.Preamble.ToArray()) && File.ReadAllText(csv) == "Id,Amount,Day\r\n2,10.5,2026-01-01\r\n", "CSV is wrong: " + File.ReadAllText(csv));

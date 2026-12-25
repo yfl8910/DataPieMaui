@@ -22,6 +22,8 @@ public class WorkspaceState
     public string Status { get => status; set => SetStatus(value); }
     public string? ChineseStatus { get; private set; } = "请选择或创建数据库连接。";
     internal int StatusVersion { get; private set; }
+    /// <summary>The files that the message reports as written. The next message drops them.</summary>
+    public IReadOnlyList<string> StatusFiles { get; private set; } = [];
 
     /// <summary>Drops the message of the page that was left.</summary>
     internal void ClearStatus()
@@ -29,11 +31,21 @@ public class WorkspaceState
         if (IsConnected) SetStatus("Ready.", "就绪。");
     }
 
-    internal void SetStatus(string english, string? chinese = null)
+    internal void SetStatus(string english, string? chinese = null, IReadOnlyList<string>? files = null)
     {
         status = english;
         ChineseStatus = chinese;
+        StatusFiles = files ?? [];
         StatusVersion++;
         Changed?.Invoke();
+    }
+
+    /// <summary>Reports a finished export. Several files are in one folder.</summary>
+    internal void SetExported(string title, string chineseTitle, TimeSpan elapsed, params string[] files)
+    {
+        files = files.Select(Path.GetFullPath).ToArray();
+        string folder = Path.GetDirectoryName(files[0]) ?? "";
+        SetStatus($"{title} completed in {elapsed.TotalSeconds:F1} s · " + (files.Length == 1 ? "File: " + files[0] : $"{files.Length:N0} files in {folder}"),
+            $"{chineseTitle}完成，耗时 {elapsed.TotalSeconds:F1} 秒。" + (files.Length == 1 ? "文件：" + files[0] : $"共 {files.Length:N0} 个文件，保存在 {folder}"), files);
     }
 }

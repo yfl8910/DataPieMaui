@@ -142,8 +142,6 @@
             }
         });
         watch.Stop();
-        string destination = mode == "csv" ? string.Join("; ", outputs.Select(Path.GetFullPath)) : Path.GetFullPath(path);
-        State.SetStatus($"Batch export completed in {watch.Elapsed.TotalSeconds:F1} s · " + (mode == "csv" ? "Files: " : "File: ") + destination,
-            $"批量导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{destination}");
+        State.SetExported("Batch export", "批量导出", watch.Elapsed, mode == "csv" ? outputs : [path]);
     });
 }

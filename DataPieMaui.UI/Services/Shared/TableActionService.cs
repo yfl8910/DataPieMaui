@@ -98,8 +98,7 @@ public sealed class TableActionService(WorkspaceContext context)
             ExcelIO.Save(path, reader, table.Name, formatted);
         });
         watch.Stop();
-        context.State.SetStatus($"Export data completed in {watch.Elapsed.TotalSeconds:F1} s · File: {Path.GetFullPath(path)}",
-            $"数据导出完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{Path.GetFullPath(path)}");
+        context.State.SetExported("Export data", "数据导出", watch.Elapsed, path);
     });
 
     public Task ClearAsync(TableStruct table) => context.Operations.RunAsync("Clear table", async watch =>
