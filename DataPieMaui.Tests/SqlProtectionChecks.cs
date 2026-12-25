@@ -244,6 +244,73 @@ internal static class SqlProtectionChecks
             }
             return Task.CompletedTask;
         });
+        await test("A failed script shows which statement failed and where it is in the editor", async () =>
+        {
+            foreach (string password in new[] { "", "pw" })
+            {
+                string file = Path.Combine(root, $"error-place{password}.db"), value = "Data Source=" + file;
+                if (password != "") value = ConnectionCredentials.WithSqlitePassword(value, password);
+                using (var access = DbAccessFactory.Create(value + ";FailIfMissing=False", "SQLITE")) access.ExecuteSql("CREATE TABLE P(A INTEGER PRIMARY KEY)");
+                SqlErrorPlace? Find(string sql, string editor, int? start, bool query)
+                {
+                    Exception? error = null;
+                    if (query) { try { error = DataPieCore.QueryBatch.Load(value, "SQLITE", sql, 100, default).Error; } catch (Exception ex) { error = ex; } }
+                    else try { using var access = DbAccessFactory.Create(value, "SQLITE"); access.ExecuteSql(sql); } catch (Exception ex) { error = ex; }
+                    Check(error is System.Data.Common.DbException, "No database error for " + sql);
+                    return SqlErrorPlace.Find(error!, sql, editor, start);
+                }
+                foreach (bool query in new[] { false, true })
+                {
+                    const string script = "DELETE FROM P;\r\n;-- one; '\r\nINSERT INTO P VALUES(1);\r\n/* two; */ INSERT\r\n INTO P VALUES(1); DELETE FROM P;";
+                    var place = Find(script, script, 0, query);
+                    Check(place is { Statement: 3, Line: 4, KeepsEarlier: true, Preview: "INSERT INTO P VALUES(1);" } && place.IsIn(script) && !place.IsIn(script + " "), "Wrong place: " + place);
+                    Check(script.Replace("\r\n", "\n").Substring(place!.Start!.Value, place.Length) == "INSERT\n INTO P VALUES(1);", "The wrong text would be selected");
+                    // A text area has only \n, the text of a file may have \r\n.
+                    string part = "INSERT INTO P VALUES(9);\nINSERT INTO Missing VALUES(1);", editor = "SELECT 1;\r\n\r\n" + part.Replace("\n", "\r\n") + "\r\nSELECT 2;";
+                    using (var access = DbAccessFactory.Create(value, "SQLITE")) access.ExecuteSql("DELETE FROM P");
+                    place = Find(part, editor, 11, query);
+                    Check(place is { Statement: 2, Line: 4, Start: 36, Length: 30 }, "Wrong place in a selection: " + place);
+                    using (var access = DbAccessFactory.Create(value, "SQLITE")) access.ExecuteSql("DELETE FROM P");
+                    Check(Find(part, "SELECT 5", null, query) is { Statement: 2, Line: 2, Start: null } && Find("INSERT INTO Missing VALUES(1);", "", 0, query) == null, "SQL from elsewhere or a single statement was located wrongly");
+                }
+                Check(Find("SELECT 1;\nSELECT * FROM Missing;", "", null, true) is { Statement: 2, Line: 2, KeepsEarlier: false }, "Failed queries were not located");
+            }
+            string path = Path.Combine(root, "error-page"); Directory.CreateDirectory(path);
+            using (var access = DbAccessFactory.Create("Data Source=" + Path.Combine(path, "data.db"), "SQLITE")) access.ExecuteSql("CREATE TABLE T(Id INTEGER PRIMARY KEY)");
+            var workspace = new WorkspaceController(desktop, Path.Combine(path, "store.db")); var context = workspace.Context;
+            await context.Database.ConnectAsync(new("SQLITE", "Data Source=" + Path.Combine(path, "data.db"), "data")); context.State.DatabaseType = "SQLITE"; await context.RefreshSchemaAsync();
+            var page = new QueryPage { Workspace = workspace }; var tab = context.SqlWorkbench.Queries.Active;
+            await Microsoft.AspNetCore.Components.Dispatcher.CreateDefault().InvokeAsync(async () =>
+            {
+                context.Form.Sql = "SELECT 1;\nSELECT * FROM Missing"; await page.PreviewTextAsync(null);
+                Check(tab is { Error: not null, ErrorPlace: { Statement: 2, Line: 2, Start: 10 } }, "The page lost the place of a query error: " + tab.Error + tab.ErrorPlace);
+                var run = page.ExecuteTextAsync("SELECT 1; SELECT * FROM Missing");
+                for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
+                context.Dialogs.Complete(true); await run;
+                Check(tab is { Error: not null, ErrorPlace: { Statement: 2, Start: null } }, "SQL that is not in the editor could be selected");
+                await page.PreviewTextAsync("SELECT 1"); Check(tab is { Error: null, ErrorPlace: null }, "An old place stayed after a successful query");
+            });
+        });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } placeServer) await test("SQL Server errors show the line in the script", () =>
+        {
+            SqlErrorPlace? Find(string sql, bool query, string? editor = null, int start = 0)
+            {
+                Exception? error = null;
+                try { if (query) error = QueryBatch.Load(placeServer, "SQLSERVER", sql, 100, default).Error; else { using var access = DbAccessFactory.Create(placeServer, "SQLSERVER"); access.ExecuteSql(sql); } }
+                catch (Exception ex) { error = ex; }
+                Check(error is SqlException, "No database error for " + sql);
+                return SqlErrorPlace.Find(error!, sql, editor ?? sql, start);
+            }
+            foreach (bool query in new[] { false, true })
+            {
+                Check(Find("DECLARE @a int = 1;\r\n\r\n  SELECT @a / 0;\r\nSELECT 2;", query) is { Statement: 0, Line: 3, Start: 23, Length: 14, Preview: "", KeepsEarlier: false }, "Wrong line of a runtime error");
+                Check(Find("SELECT 1;\nSELEC 2 FROM;", query, "-- a\nSELECT 1;\nSELEC 2 FROM;", 5) is { Line: 3, Start: 15 }, "Wrong line of a selection");
+                Check(Find("SELECT 1/0", query) == null && Find("SELECT 1;\nEXEC('SELECT 1\n\n/0')", query) == null && Find("CREATE TABLE #x(a int);\nEXEC sp_rename 'NoSuchTable', 'b'", query) == null, "A line of another text was shown");
+            }
+            // Independent queries run one by one.
+            Check(Find("SELECT 1;\n\nSELECT 2; SELECT 3 AS A,\n  1/0 AS B;", true) is { Line: 3 or 4 } && Find("SELECT 1;\n\nSELECT Missing FROM sys.objects;", true) is { Line: 3 }, "Wrong line in separate queries");
+            return Task.CompletedTask;
+        });
         await test("SQLite scripts are split only between statements and long ones run quickly", () =>
         {
             const string trigger = "CREATE TEMP TRIGGER R AFTER INSERT ON S BEGIN INSERT INTO N VALUES(CASE WHEN 1 THEN ';END;' END); DELETE FROM N WHERE A=';'; END;";

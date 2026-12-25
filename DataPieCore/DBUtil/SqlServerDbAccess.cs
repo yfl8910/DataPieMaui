@@ -52,6 +52,7 @@ namespace DBUtil
 
                 return DbCommandCancellation.ExecuteNonQuery(cmd, cancellation);
             }
+            catch (Exception ex) when (SqlErrorLocation.MarkLine(ex, strSql)) { throw; }
             finally
             {
                 try

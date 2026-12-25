@@ -46,6 +46,7 @@
     private string rendered = "";
     public sealed record Item(string Text, string Label, string Detail);
     public sealed record Suggestions(int From, Item[] Items);
+    public sealed record Selection(string Text, int Start);
 
     private void Changed(ChangeEventArgs args) { Value = rendered = args.Value?.ToString() ?? ""; SaveValue?.Invoke(Value); }
     private Task Key(KeyboardEventArgs args) => !Busy && args.Key == "Enter" && (args.CtrlKey || args.MetaKey) ? OnRun.InvokeAsync() : Task.CompletedTask;
@@ -63,7 +64,9 @@
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
     }
     /// <summary>The selected SQL, or null to use everything.</summary>
-    public async Task<string?> SelectedTextAsync() => await JS.InvokeAsync<string?>("dataPie.sqlEditor.selection", input);
+    public async Task<Selection?> SelectionAsync() => await JS.InvokeAsync<Selection?>("dataPie.sqlEditor.selection", input);
+    /// <summary>Selects a part of the SQL and brings it into view.</summary>
+    public async Task SelectAsync(int start, int length) => await JS.InvokeVoidAsync("dataPie.sqlEditor.select", input, start, start + length);
     [JSInvokable] public Task FileShortcut(bool save) => Busy ? Task.CompletedTask : InvokeAsync(() => OnFile.InvokeAsync(save));
     [JSInvokable] public Task NewShortcut() => InvokeAsync(OnNew.InvokeAsync);
     /// <summary>Opens the find bar above the editor.</summary>

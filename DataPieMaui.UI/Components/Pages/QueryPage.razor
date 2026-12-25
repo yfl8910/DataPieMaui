@@ -132,7 +132,31 @@
         @if (!HideResults && Workbench.Tab == "messages")
         {
             <div class="sql-messages" role="status">
-                @if (Workbench.Error != null) { <p class="callout danger">@Workbench.Error</p> }
+                @if (Workbench.Error != null)
+                {
+                    var place = Queries.Active.ErrorPlace;
+                    <p class="callout danger">
+                        @if (place != null)
+                        {
+                            <strong data-error-place>@(place.Statement == 0 ? L($"Error near line {place.Line:N0}", $"第 {place.Line:N0} 行附近出错")
+                                : L($"Statement {place.Statement:N0} failed (line {place.Line:N0})", $"第 {place.Statement:N0} 条语句出错（第 {place.Line:N0} 行）"))</strong>
+                        }
+                        @Workbench.Error
+                    </p>
+                    @if (place != null)
+                    {
+                        @if (place.Preview.Length > 0) { <code class="sql-error-statement" title="@place.Preview">@place.Preview</code> }
+                        <div class="sql-error-actions">
+                            <span class="muted">@(place.KeepsEarlier ? L("Statements completed before it are kept; an uncommitted transaction was rolled back.", "之前完成的语句已保留，未提交的事务已撤销。") : "")</span>
+                            @if (place.Start is { } start)
+                            {
+                                bool same = place.IsIn(Form.Sql);
+                                <button data-select-error disabled="@(QueryBusy || !same)" title="@(same ? null : L("The SQL has changed since the error.", "出错后 SQL 已修改。"))"
+                                        @onclick="() => editor!.SelectAsync(start, place.Length)">@L("Select in editor", "在编辑器中选中")</button>
+                            }
+                        </div>
+                    }
+                }
                 <p>@Workbench.Message</p>
             </div>
         }
@@ -209,11 +233,12 @@
     private SqlCodeEditor? editor;
     private bool hasSelection;
     private int historyChoice;
-    private async Task RunEditorAsync() => await PreviewTextAsync(await SelectedTextAsync());
-    private async Task ExecuteEditorAsync() => await ExecuteTextAsync(await SelectedTextAsync());
+    private async Task RunEditorAsync() { var selected = await SelectionAsync(); await PreviewTextAsync(selected?.Text, selected?.Start); }
+    private async Task ExecuteEditorAsync() { var selected = await SelectionAsync(); await ExecuteTextAsync(selected?.Text, selected?.Start); }
     private async Task BatchEditorAsync() => await Context.Batches.RunAsync(await SelectedTextAsync() ?? Form.Sql, L);
     private async Task ExplainEditorAsync() => await ExplainTextAsync(await SelectedTextAsync());
-    private Task<string?> SelectedTextAsync() => editor?.SelectedTextAsync() ?? Task.FromResult<string?>(null);
+    private Task<SqlCodeEditor.Selection?> SelectionAsync() => editor?.SelectionAsync() ?? Task.FromResult<SqlCodeEditor.Selection?>(null);
+    private async Task<string?> SelectedTextAsync() => (await SelectionAsync())?.Text;
     private async Task OpenSavedSqlAsync() => await UseSavedSqlAsync(await SelectedTextAsync());
     public async Task UseSavedSqlAsync(string? selection)
     {
@@ -278,9 +303,9 @@
     // The parent re-render skips this page because its parameters are unchanged, so refresh the toolbar here.
     private void SaveEditorSql(string value)
     {
-        bool wasEmpty = string.IsNullOrWhiteSpace(Form.Sql);
+        bool wasEmpty = string.IsNullOrWhiteSpace(Form.Sql), hadError = Queries.Active.ErrorPlace?.IsIn(Form.Sql) == true;
         SaveSql(value);
-        if (wasEmpty != string.IsNullOrWhiteSpace(Form.Sql)) StateHasChanged();
+        if (wasEmpty != string.IsNullOrWhiteSpace(Form.Sql) || hadError != (Queries.Active.ErrorPlace?.IsIn(Form.Sql) == true)) StateHasChanged();
     }
     public void SaveSql(string value)
     {
@@ -328,7 +353,7 @@
         Workbench.Tab = "results";
     }
 
-    public Task PreviewTextAsync(string? selection) => Context.SqlRuns.QueryAsync(selection, L);
-    public Task ExecuteTextAsync(string? selection) => Context.SqlRuns.ExecuteAsync(selection, L);
+    public Task PreviewTextAsync(string? selection, int? start = null) => Context.SqlRuns.QueryAsync(selection, L, start);
+    public Task ExecuteTextAsync(string? selection, int? start = null) => Context.SqlRuns.ExecuteAsync(selection, L, start);
     public Task ExplainTextAsync(string? selection) => Context.SqlRuns.ExplainAsync(selection, L);
 }

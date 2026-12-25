@@ -40,10 +40,13 @@ namespace DBUtil
                     conn.Open();
                 }
                 int affected = -1;
-                foreach (string statement in SQLiteScript.Split(strSql))
+                var statements = SQLiteScript.Parts(strSql);
+                for (int i = 0; i < statements.Count; i++)
                 {
-                    using var cmd = SQLiteConnections.Command(statement, (DbConnection)conn);
-                    int count = DbCommandCancellation.ExecuteNonQuery(cmd, cancellation);
+                    using var cmd = SQLiteConnections.Command(statements[i].Text, (DbConnection)conn);
+                    int count;
+                    try { count = DbCommandCancellation.ExecuteNonQuery(cmd, cancellation); }
+                    catch (Exception ex) when (SqlErrorLocation.Mark(ex, statements[i], i, statements.Count)) { throw; }
                     // A negative count means that nothing was counted.
                     if (count >= 0) affected = Math.Max(affected, 0) + count;
                 }

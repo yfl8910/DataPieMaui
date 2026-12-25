@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Threading;
 using DBUtil;
 
@@ -32,14 +33,17 @@ internal static class QueryBatch
         try
         {
             // Separate queries stop reading at the limit. One command would first have to receive the rest of each large result.
-            var queries = SplitQueries(sql, sqlServer);
-            if (queries != null)
-                foreach (string query in queries) Read(access.conn, query, query, 1, limit, items, ref omitted, ref affected, cancellation);
-            else if (sqlServer) Read(access.conn, sql, sql, ExpectedResults(sql), limit, items, ref omitted, ref affected, cancellation);
-            else
+            var queries = QueryParts(sql, sqlServer);
+            var parts = queries ?? (sqlServer ? [new(sql, 0, sql.Length)] : SQLiteScript.Parts(sql));
+            for (int i = 0, index = 0; i < parts.Count; i++)
             {
-                int index = 0;
-                foreach (string statement in SQLiteScript.Split(sql)) index = Read(access.conn, statement, sql, int.MaxValue, limit, items, ref omitted, ref affected, cancellation, index);
+                string command = parts[i].Text;
+                try
+                {
+                    if (queries != null) Read(access.conn, command, command, 1, limit, items, ref omitted, ref affected, cancellation);
+                    else index = Read(access.conn, command, sql, sqlServer ? ExpectedResults(sql) : int.MaxValue, limit, items, ref omitted, ref affected, cancellation, index);
+                }
+                catch (Exception ex) when (sqlServer ? SqlErrorLocation.MarkLine(ex, sql, parts.Count > 1 ? parts[i].Start : 0) : SqlErrorLocation.Mark(ex, parts[i], i, parts.Count)) { throw; }
             }
             // The only statement still shows an empty result.
             if (items.Count == 0) items.Add(new(QueryPreviewResult.FromRows([], [], [], false), sql, 0));
@@ -79,13 +83,15 @@ internal static class QueryBatch
     }
 
     /// <summary>Splits SQL that contains nothing but independent queries. Returns null for anything else.</summary>
-    internal static IReadOnlyList<string>? SplitQueries(string sql, bool sqlServer)
+    internal static IReadOnlyList<string>? SplitQueries(string sql, bool sqlServer) => QueryParts(sql, sqlServer)?.Select(part => part.Text).ToArray();
+
+    private static IReadOnlyList<SqlPart>? QueryParts(string sql, bool sqlServer)
     {
         List<SQLiteTableSql.Token> tokens;
         try { tokens = SQLiteTableSql.Tokenize(sql, sqlServer); }
         catch (FormatException) { return null; }
         if (sqlServer && !SqlRisk.ReadsOnly(sql)) return null;
-        var queries = new List<string>();
+        var queries = new List<SqlPart>();
         for (int start = 0; start < tokens.Count;)
         {
             int end = tokens.FindIndex(start, t => t.Text == ";");
@@ -93,12 +99,13 @@ internal static class QueryBatch
             if (end > start)
             {
                 if (!IsQuery(tokens.GetRange(start, end - start), sqlServer)) return null;
-                queries.Add(sql[tokens[start].Start..tokens[end - 1].End]);
+                int from = tokens[start].Start, to = tokens[end - 1].End;
+                queries.Add(new(sql[from..to], from, to - from));
             }
             start = end + 1;
         }
         // The original text keeps line numbers in error messages.
-        return queries.Count switch { 0 => null, 1 => [sql], _ => queries };
+        return queries.Count switch { 0 => null, 1 => [new(sql, 0, sql.Length)], _ => queries };
     }
 
     private static bool IsQuery(List<SQLiteTableSql.Token> tokens, bool sqlServer)

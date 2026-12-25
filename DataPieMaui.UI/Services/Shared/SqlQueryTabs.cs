@@ -17,7 +17,9 @@ public sealed class SqlQueryTab
     public QueryResultSession Results { get; } = new();
     public string Tab { get; set; } = "results";
     public string Message { get; set; } = "";
-    public string? Error { get; set; }
+    public string? Error { get; set { field = value; ErrorPlace = null; } }
+    /// <summary>Where <see cref="Error"/> happened, when that is known. A new error text clears it.</summary>
+    public SqlErrorPlace? ErrorPlace { get; internal set; }
     /// <summary>The execution plan shown last, until its tab is closed.</summary>
     public IReadOnlyList<DataPieCore.QueryPlanStatement>? Plan { get; set; }
     /// <summary>The SQL that a history entry replaced in the editor.</summary>

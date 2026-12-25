@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DataPieCore;
 
@@ -15,12 +16,14 @@ internal static class SQLiteScript
     private enum State { Start, Normal, Explain, Create, Trigger, TriggerSemicolon, TriggerEnd }
 
     /// <summary>Returns the statements, or the text itself when it has none.</summary>
-    internal static IReadOnlyList<string> Split(string sql)
+    internal static IReadOnlyList<string> Split(string sql) => Parts(sql).Select(part => part.Text).ToArray();
+
+    internal static IReadOnlyList<SqlPart> Parts(string sql)
     {
-        var statements = new List<string>();
+        var statements = new List<SqlPart>();
         var state = State.Start;
-        int start = 0;
-        bool hasStatement = false;
+        // The first word of the statement, or -1 before it.
+        int start = 0, first = -1;
         for (int i = 0; i < sql.Length;)
         {
             char c = sql[i];
@@ -37,11 +40,11 @@ internal static class SQLiteScript
                 i++;
                 state = state is State.Trigger or State.TriggerSemicolon ? State.TriggerSemicolon : State.Start;
                 if (state != State.Start) continue;
-                if (hasStatement) statements.Add(sql[start..i]);
-                start = i; hasStatement = false;
+                if (first >= 0) statements.Add(new(sql[start..i], first, i - first));
+                start = i; first = -1;
                 continue;
             }
-            hasStatement = true;
+            if (first < 0) first = i;
             int from = i;
             if (c is '\'' or '"' or '`' or '[')
             {
@@ -53,8 +56,8 @@ internal static class SQLiteScript
             else i++;
             state = Next(state, sql.AsSpan(from, i - from));
         }
-        if (hasStatement) statements.Add(sql[start..]);
-        return statements.Count == 0 ? [sql] : statements;
+        if (first >= 0) statements.Add(new(sql[start..], first, sql.Length - first));
+        return statements.Count == 0 ? [new(sql, 0, sql.Length)] : statements;
     }
 
     private static State Next(State state, ReadOnlySpan<char> token)

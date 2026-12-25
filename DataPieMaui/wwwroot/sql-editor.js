@@ -152,6 +152,24 @@ dataPie.sqlEditor = (() => {
             hide();
         } else if (["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Tab"].includes(event.key)) hide();
     }
+    // Scrolls the editor to a range of the coloured text.
+    function reveal(box, range) {
+        const area = box.getBoundingClientRect(), at = range.getBoundingClientRect(), numbers = box.firstElementChild.offsetWidth;
+        if (at.top < area.top + 4 || at.bottom > area.bottom - 22) box.scrollTop += at.top - area.top - box.clientHeight / 2;
+        if (at.left < area.left + numbers || at.right > area.right - 22) box.scrollLeft += at.left - area.left - box.clientWidth / 2;
+    }
+    function select(input, start, end) {
+        const walker = document.createTreeWalker(input.previousElementSibling, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode(), at = 0;
+        while (node && start >= at + node.length) { at += node.length; node = walker.nextNode(); }
+        hide();
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(start, end);
+        if (!node) return;
+        const range = document.createRange();
+        range.setStart(node, start - at); range.setEnd(node, start - at + 1);
+        reveal(input.closest(".sql-code-box"), range);
+    }
     // Find and replace. The coloured text under the text area shows the matches.
     const finders = new WeakMap();
     function createFinder(input) {
@@ -181,10 +199,7 @@ dataPie.sqlEditor = (() => {
             }
             show("sql-find", ranges);
             show("sql-find-current", [ranges[index - first]]);
-            if (!scroll) return;
-            const area = box.getBoundingClientRect(), at = ranges[index - first].getBoundingClientRect(), numbers = box.firstElementChild.offsetWidth;
-            if (at.top < area.top + 4 || at.bottom > area.bottom - 22) box.scrollTop += at.top - area.top - box.clientHeight / 2;
-            if (at.left < area.left + numbers || at.right > area.right - 22) box.scrollLeft += at.left - area.left - box.clientWidth / 2;
+            if (scroll) reveal(box, ranges[index - first]);
         }
         // Continues at the first match at or after the position.
         function search(from, scroll = true) {
@@ -316,6 +331,10 @@ dataPie.sqlEditor = (() => {
         },
         find(input) { if (input) find(input, false); },
         refresh(input) { hide(); if (input) reportSelection(input); },
-        selection: input => input ? selection(input) : null
+        select(input, start, end) { if (input) select(input, start, end); },
+        selection(input) {
+            const text = input ? selection(input) : null;
+            return text === null ? null : { text, start: input.selectionStart };
+        }
     };
 })();

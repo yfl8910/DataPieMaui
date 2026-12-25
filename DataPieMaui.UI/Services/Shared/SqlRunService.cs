@@ -12,8 +12,8 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
 {
     private SqlQueryTabs Queries => Context.SqlWorkbench.Queries;
 
-    /// <summary>Runs the SQL and shows its results.</summary>
-    public Task QueryAsync(string? selection, Func<string, string, string> text) => Context.Operations.RunReadAsync("Query", async watch =>
+    /// <summary>Runs the SQL and shows its results. <paramref name="start"/> is the place of the selection in the editor, or null for other SQL.</summary>
+    public Task QueryAsync(string? selection, Func<string, string, string> text, int? start = null) => Context.Operations.RunReadAsync("Query", async watch =>
     {
         if (Context.Preview.IsRunning) return;
         // Another query may be shown before this one finishes.
@@ -59,6 +59,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         catch (Exception ex)
         {
             query.Error = ErrorText(ex, text); query.Tab = "messages"; query.Message = Kept().Trim();
+            query.ErrorPlace = SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start);
             State.SetStatus("Query failed.", "查询失败，请查看消息。");
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
         }
@@ -105,11 +106,12 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         }
     });
 
-    /// <summary>Runs the SQL without reading results.</summary>
-    public Task ExecuteAsync(string? selection, Func<string, string, string> text) => RunAsync("Run SQL", async watch =>
+    /// <summary>Runs the SQL without reading results. <paramref name="start"/> is the place of the selection in the editor.</summary>
+    public Task ExecuteAsync(string? selection, Func<string, string, string> text, int? start = null) => RunAsync("Run SQL", async watch =>
     {
         var query = Queries.Active;
-        var sql = selection ?? Required(query.Sql, "Enter SQL.", "请输入 SQL。");
+        var before = query.Sql;
+        var sql = selection ?? Required(before, "Enter SQL.", "请输入 SQL。");
         Database.EnsureWritable();
         var backup = Context.Structure.OfferBackup();
         if (!await ConfirmAsync(SqlRisk.Analyze(sql, Type), backup, sql,
@@ -137,7 +139,8 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         }
         catch (Exception ex)
         {
-            query.Error = ErrorText(ex, text); query.Tab = "messages";
+            query.Error = ErrorText(ex, text); query.Tab = "messages"; query.Message = "";
+            query.ErrorPlace = SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start);
             State.SetStatus("SQL execution failed.", "SQL 执行失败，请查看消息。");
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
             return;
