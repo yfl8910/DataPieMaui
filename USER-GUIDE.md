@@ -88,6 +88,14 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
 3. The preview shows the first 100 rows. A result of up to 100 rows can be searched and exported to Excel or CSV at once. For a larger one, to search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows. When the SQL returns several results, switch between them with the **Result 1**, **Result 2** buttons; up to 20 are kept. Search, sorting, export and **Load full result** apply to the result shown. If a query fails or is canceled, the results read before it are kept.
    For a slow query, click **More → Show execution plan** to see how the database would read the data, without running the SQL. Highlighted steps, such as reading a whole table or using temporary space, may be slow on large tables. SELECT, INSERT, UPDATE, and DELETE are supported; a SQL Server account needs permission to view plans (SHOWPLAN).
 
+   **Saved SQL** keeps statements in which only a few values change each time. Write the SQL in the editor, write the parts that change as `{{name}}`, and click **Saved SQL → Save the current SQL**. Later, choose it, fill in the values, and click **Run** or **Put in editor**. The values used last are filled in for you.
+
+   ```sql
+   DELETE FROM Orders WHERE CreatedAt < '{{before}}' AND Status IN ({{status}})
+   ```
+
+   Put quotes around text and dates in the SQL; quotes inside a value are handled. Numbers and lists such as `1,2,3` need no quotes and are used exactly as typed, so check the complete statement in the window before running it. Changes to data still ask first. A saved statement is offered for the current database only, unless you offer it for all databases of the same type. The SQL and the values used last are saved on this computer as plain text; do not include passwords.
+
    Press **Ctrl+F** to find and **Ctrl+H** to replace, or click **More → Find and replace**. Enter goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar. **Ctrl+Z** undoes a replacement.
 
    To delete or update many rows in SQL Server, click **More → Run in batches**. It splits one `DELETE` or `UPDATE` into small batches that are committed one by one, which keeps the log small and affects other users less:

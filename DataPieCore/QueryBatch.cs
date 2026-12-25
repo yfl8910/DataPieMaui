@@ -10,8 +10,8 @@ namespace DataPieCore;
 /// <summary>One result of a SQL text and how to read it again: the SQL to run and which of its results it is.</summary>
 internal sealed record QueryBatchItem(QueryPreviewResult Data, string Sql, int Index);
 
-/// <summary>The results of a SQL text. <paramref name="Error"/> is the failure or cancellation that stopped it after some results were read.</summary>
-internal sealed record QueryBatchResult(IReadOnlyList<QueryBatchItem> Items, int Omitted, Exception? Error);
+/// <summary>The results of a SQL text. <paramref name="Error"/> is the failure or cancellation that stopped it after some results were read. <paramref name="Affected"/> is null when nothing was changed or the database did not count it.</summary>
+internal sealed record QueryBatchResult(IReadOnlyList<QueryBatchItem> Items, int Omitted, Exception? Error, long? Affected = null);
 
 internal static class QueryBatch
 {
@@ -27,21 +27,23 @@ internal static class QueryBatch
         bool sqlServer = databaseType == "SQLSERVER";
         var items = new List<QueryBatchItem>();
         int omitted = 0;
+        long? affected = null;
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         try
         {
             // Separate queries stop reading at the limit. One command would first have to receive the rest of each large result.
             var queries = SplitQueries(sql, sqlServer);
             foreach (string query in queries ?? [sql])
-                Read(access.conn, query, queries != null ? 1 : sqlServer ? ExpectedResults(sql) : int.MaxValue, limit, items, ref omitted, cancellation);
+                Read(access.conn, query, queries != null ? 1 : sqlServer ? ExpectedResults(sql) : int.MaxValue, limit, items, ref omitted, ref affected, cancellation);
         }
         catch (Exception ex) when (items.Count > 0) { return new(items, omitted, ex); }
-        return new(items, omitted, null);
+        return new(items, omitted, null, affected);
     }
 
-    private static void Read(IDbConnection connection, string sql, int expected, int limit, List<QueryBatchItem> items, ref int omitted, CancellationToken cancellation)
+    private static void Read(IDbConnection connection, string sql, int expected, int limit, List<QueryBatchItem> items, ref int omitted, ref long? affected, CancellationToken cancellation)
     {
         int skipped = omitted;
+        long? changed = null;
         QueryPreview.Execute(connection, sql, 1000, cancellation, (command, reader) =>
         {
             int index = 0;
@@ -60,10 +62,12 @@ internal static class QueryBatch
                 index++;
             }
             while (reader.NextResult());
+            if (reader.RecordsAffected >= 0 && !SqlRisk.ReadsOnly(sql)) changed = reader.RecordsAffected;
             if (items.Count == 0) items.Add(new(QueryPreviewResult.FromRows([], [], [], false), sql, 0));
             return true;
         });
         omitted = skipped;
+        if (changed != null) affected = (affected ?? 0) + changed;
     }
 
     /// <summary>Splits SQL that contains nothing but independent queries. Returns null for anything else.</summary>

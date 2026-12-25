@@ -76,11 +76,16 @@ public sealed class QueryResultSession
     public QueryResultSnapshot? Current { get; private set; }
     /// <summary>How many further results were not kept.</summary>
     public int Omitted { get; private set; }
+    /// <summary>How many rows the SQL changed, or null when it only read or the database did not count them.</summary>
+    public long? Affected { get; private set; }
+    /// <summary>Whether the SQL ran without returning a table.</summary>
+    public bool OnlyChanged => items is [{ ColumnCount: 0 }];
     public event Action? Changed;
     public void Set(QueryResultSnapshot? snapshot) => Set(snapshot == null ? [] : [snapshot]);
-    public void Set(QueryResultSnapshot[] snapshots, int omitted = 0)
+    public void Set(QueryResultSnapshot[] snapshots, int omitted = 0, long? affected = null)
     {
         Omitted = omitted;
+        Affected = affected;
         Update(snapshots, snapshots.FirstOrDefault());
     }
     public bool Contains(QueryResultSnapshot snapshot) => Array.IndexOf(items, snapshot) >= 0;

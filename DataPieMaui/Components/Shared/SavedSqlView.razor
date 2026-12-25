@@ -1,0 +1,55 @@
+@inherits LocalizedComponent
+@using DataPieMaui.Services
+@using DataPieMaui.Services.Shared
+<div class="saved-sql-head"><button type="button" data-saved-add @onclick="() => Act(SavedSqlAction.Add)">+ @(Form.HasEditorSql ? L("Save the current SQL…", "保存当前 SQL…") : L("Add…", "新增…"))</button></div>
+@if (Form.Items.Count == 0)
+{
+    <p class="saved-sql-empty muted">@L("Nothing saved yet. Write a statement in the editor and save it here. Write the parts that change as {{name}}, and you will be asked for them each time.", "还没有常用 SQL。在编辑器中写好语句后，可在这里保存。每次要改的地方写成 {{名称}}，使用时会提示填写。")</p>
+}
+else
+{
+    <div class="saved-sql">
+        <div class="saved-sql-list">
+            <input type="search" aria-label="@L("Search saved SQL", "搜索常用 SQL")" placeholder="@L("Search", "搜索")" @bind="Form.Search" @bind:event="oninput" />
+            <div>
+                @foreach (var item in shown)
+                {
+                    <button type="button" @key="item.Id" data-saved-sql="@item.Id" title="@item.Name" aria-pressed="@Aria(item == Form.Selected)" @onclick="() => Form.Select(item)">@item.Name</button>
+                }
+                @if (shown.Length == 0) { <p class="muted">@L("No matches.", "没有匹配的语句。")</p> }
+            </div>
+        </div>
+        @if (Form.Selected is { } selected)
+        {
+            <div class="saved-sql-detail" @key="selected.Id">
+                <div class="saved-sql-title"><strong>@selected.Name</strong><button type="button" data-saved-edit @onclick="() => Act(SavedSqlAction.Edit)">@L("Edit", "修改")</button><button type="button" data-saved-delete @onclick="() => Act(SavedSqlAction.Delete)">@L("Delete", "删除")</button></div>
+                @if (Form.Parameters is { Length: > 0 } names)
+                {
+                    <div class="saved-sql-values">
+                        @foreach (var name in names)
+                        {
+                            <label @key="name"><span title="@name">@name</span><input type="text" data-parameter="@name" data-autofocus="@(name == names[0])" spellcheck="false" autocomplete="off" value="@Form.Values.GetValueOrDefault(name)" @oninput="e => Form.Values[name] = e.Value?.ToString() ?? string.Empty" /></label>
+                        }
+                    </div>
+                }
+                <p class="muted">@L("SQL to run", "将运行的 SQL")</p>
+                <pre class="log-sql" data-saved-preview>@foreach (var part in Form.Parts) { if (part.Parameter == null) { @part.Text } else { <mark class="@(part.Missing ? "missing" : "")">@part.Text</mark> } }</pre>
+                <p class="saved-sql-missing" role="status">@(Form.Missing is { Length: > 0 } missing ? L("Enter: " + string.Join(", ", missing), "请填写：" + string.Join("、", missing)) : "")</p>
+            </div>
+        }
+    </div>
+}
+<div class="actions dialog-actions">
+    <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+    @if (Form.Items.Count > 0)
+    {
+        <button type="button" data-saved-insert disabled="@(!Form.Ready)" @onclick="() => Act(SavedSqlAction.Insert)">@L("Put in editor", "放入编辑器")</button>
+        <button type="button" class="primary" data-accept disabled="@(!Form.Ready)" @onclick="() => Act(SavedSqlAction.Run)">@L("Run", "运行")</button>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public SavedSqlForm Form { get; set; } = default!;
+    [Parameter] public EventCallback<bool> OnComplete { get; set; }
+    private SavedSql[] shown => Form.Items.Where(item => item.Name.Contains(Form.Search.Trim(), StringComparison.CurrentCultureIgnoreCase) || item.Sql.Contains(Form.Search.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+    private Task Act(SavedSqlAction action) { Form.Action = action; return OnComplete.InvokeAsync(true); }
+}

@@ -187,3 +187,4 @@
 .sql-find button[aria-pressed=true] { background:var(--green-soft); border-color:var(--green-border); color:var(--green); }
 ::highlight(sql-find) { background-color:var(--find-mark, #ffe08a); color:#1d2733; }
 ::highlight(sql-find-current) { background-color:var(--find-current, #f59e0b); color:#1d2733; }
+@media(max-width:1180px) { .sql-new-query-text { display:none; } }

@@ -1,0 +1,19 @@
+@inherits LocalizedComponent
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+<label class="saved-sql-field">@L("Name", "名称")<input type="text" data-saved-name data-autofocus maxlength="80" autocomplete="off" @bind="Form.Name" @bind:event="oninput" /></label>
+@if (Form.NameTaken) { <p class="callout danger" role="alert">@L("This name is already used. Choose another one.", "已有同名的常用 SQL，请换一个名称。")</p> }
+<label class="saved-sql-field">SQL<textarea data-saved-text rows="9" wrap="off" spellcheck="false" autocomplete="off" @bind="Form.Sql" @bind:event="oninput"></textarea></label>
+<p class="muted">@L("Write the parts that change as {{name}}. Put quotes around text and dates: '{{name}}'.", "每次要改的地方写成 {{名称}}，文字和日期要加引号：'{{名称}}'。")</p>
+<p data-saved-parameters>@(names.Length == 0 ? L("No parameters.", "没有参数。") : L($"{names.Length} parameters: {string.Join(", ", names)}", $"已识别 {names.Length} 个参数：{string.Join("、", names)}"))</p>
+<label class="option-check"><input type="checkbox" data-saved-shared @bind="Form.Shared" /> @(Form.DatabaseType == "SQLITE" ? L("Offer it for all SQLite databases", "所有 SQLite 数据库都可使用") : L("Offer it for all SQL Server databases", "所有 SQL Server 数据库都可使用"))</label>
+<p class="muted">@L("Saved on this computer as plain text, together with the values used last. Do not include passwords.", "SQL 和上次填写的值以明文保存在本机，请不要包含密码。")</p>
+<div class="actions dialog-actions">
+    <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+    <button type="button" class="primary" data-accept disabled="@(!Form.Valid)" @onclick="() => OnComplete.InvokeAsync(true)">@L("Save", "保存")</button>
+</div>
+@code {
+    [Parameter, EditorRequired] public SavedSqlEditForm Form { get; set; } = default!;
+    [Parameter] public EventCallback<bool> OnComplete { get; set; }
+    private string[] names => SqlTemplate.Parameters(Form.Sql);
+}

@@ -45,6 +45,7 @@
             <button class="primary" disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="RunEditorAsync" title="Ctrl+Enter">▷ @(hasSelection ? L("Run selection", "运行选中") : L("Run query", "运行查询"))</button>
             <button disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
             <button disabled="@string.IsNullOrWhiteSpace(Form.Sql)" @onclick="CopySqlAsync">@L("Copy SQL", "复制 SQL")</button>
+            <button data-saved-sql-open disabled="@QueryBusy" title="@L("Choose a saved statement, fill in its values, and run it", "选择保存的语句，填写参数后运行")" @onclick="OpenSavedSqlAsync">@L("Saved SQL", "常用 SQL")</button>
             <details class="sql-more"><summary><span aria-hidden="true" class="sql-more-dots">⋯</span>@L("More", "更多")<span class="sql-more-chevron" aria-hidden="true"></span></summary><div>
                 <div class="sql-menu-group" role="group" aria-label="@L("Generate SQL templates", "生成 SQL 模板")">
                     <button disabled="@(QueryBusy || SelectedObject == null)" @onclick='() => GenerateSelectedAsync("SELECT")'>@L("Generate SELECT", "生成 SELECT")</button>
@@ -63,7 +64,7 @@
                     <button disabled="@(QueryBusy || (string.IsNullOrWhiteSpace(Form.Sql) && Results.Current == null))" @onclick="ClearSql">@L("Clear editor", "清空编辑器")</button>
                 </div>
             </div></details>
-            @if (Queries.Items.Count == 1) { <button data-new-query disabled="@QueryBusy" title="Ctrl+T" @onclick="NewQuery">+ @L("New query", "新建查询")</button> }
+            @if (Queries.Items.Count == 1) { <button data-new-query disabled="@QueryBusy" title="@L("New query (Ctrl+T)", "新建查询 (Ctrl+T)")" aria-label="@L("New query", "新建查询")" @onclick="NewQuery">+<span class="sql-new-query-text"> @L("New query", "新建查询")</span></button> }
             <span class="sql-toolbar-spacer"></span>
             <button disabled="@QueryBusy" @onclick="ToggleDesigner">@L("SQL designer", "SQL 设计器")</button>
         </div>
@@ -242,6 +243,15 @@
     private async Task BatchEditorAsync() => await Context.Batches.RunAsync(await SelectedTextAsync() ?? Form.Sql, L);
     private async Task ExplainEditorAsync() => await ExplainTextAsync(await SelectedTextAsync());
     private Task<string?> SelectedTextAsync() => editor?.SelectedTextAsync() ?? Task.FromResult<string?>(null);
+    private async Task OpenSavedSqlAsync() => await UseSavedSqlAsync(await SelectedTextAsync());
+    public async Task UseSavedSqlAsync(string? selection)
+    {
+        if (QueryBusy || await Context.SavedSql.ChooseAsync(selection ?? Form.Sql) is not { } chosen) return;
+        // The editor keeps its text, so running a statement again does not fill the query tabs.
+        if (chosen.Run) { await PreviewTextAsync(chosen.Sql); return; }
+        try { Queries.Open(chosen.Sql); focusEditor = true; }
+        catch (TooManyQueriesException ex) { await Dialogs.AlertAsync("Open query", ex.Message, "打开查询", ex.ChineseMessage); }
+    }
     private void UseHistory(SqlHistoryEntry item)
     {
         if (QueryBusy) return;
@@ -474,8 +484,11 @@
             await Context.Preview.LoadAsync(query.Results, sql, "SQL query", watch, openResults: false);
             var (english, chinese) = QueryPreviewService.Summary(query.Results);
             query.Message = L(english, chinese);
+            // Without a table, the message is the only result.
+            if (query.Results.OnlyChanged) query.Tab = "messages";
             if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
-            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Items.Sum(item => item.TotalRows));
+            if (query.Results is { OnlyChanged: true, Affected: { } affected }) await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, affected, SqlHistoryEntry.Changed);
+            else await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Items.Sum(item => item.TotalRows));
         }
         catch (OperationCanceledException)
         {

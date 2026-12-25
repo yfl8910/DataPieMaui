@@ -1,6 +1,6 @@
 namespace DataPieMaui.Services;
 
-public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? Sql = null, Shared.DefinitionEditorSession? Editor = null, Shared.ProcedureExecutionSession? Procedure = null, Shared.TableImportOptions? TableImport = null, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null, Shared.BackupOption? Backup = null, Shared.StructureForm? Structure = null, bool Danger = false, string Cancel = "Cancel", string ChineseCancel = "取消", Shared.RestoreForm? Restore = null, Shared.LogShrinkForm? LogShrink = null, Shared.BatchedChangeSession? Batched = null, Shared.ServerBackupForm? ServerBackup = null, Shared.TableSpaceForm? TableSpace = null);
+public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? Sql = null, Shared.DefinitionEditorSession? Editor = null, Shared.ProcedureExecutionSession? Procedure = null, Shared.TableImportOptions? TableImport = null, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null, Shared.BackupOption? Backup = null, Shared.StructureForm? Structure = null, bool Danger = false, string Cancel = "Cancel", string ChineseCancel = "取消", Shared.RestoreForm? Restore = null, Shared.LogShrinkForm? LogShrink = null, Shared.BatchedChangeSession? Batched = null, Shared.ServerBackupForm? ServerBackup = null, Shared.TableSpaceForm? TableSpace = null, Shared.SavedSqlForm? SavedSql = null, Shared.SavedSqlEditForm? SavedSqlEdit = null);
 
 public sealed class WorkspaceDialogs
 {
@@ -19,6 +19,8 @@ public sealed class WorkspaceDialogs
         => ShowAsync(new(title, message, "OK", false, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: "确定"));
     public Task<bool> ShowServerBackupAsync(Shared.ServerBackupForm form) => ShowAsync(new(form.Result == null ? "Back up database · " + form.Plan.Database : "Backup completed", "", "Back up", true, ServerBackup: form, ChineseTitle: form.Result == null ? "备份数据库 · " + form.Plan.Database : "备份完成"));
     public Task<bool> ShowTableSpaceAsync(Shared.TableSpaceForm form) => ShowAsync(new("Table sizes · " + form.Space.Database, "", "Close", true, TableSpace: form, ChineseTitle: "表空间 · " + form.Space.Database));
+    public Task<bool> ShowSavedSqlAsync(Shared.SavedSqlForm form) => ShowAsync(new("Saved SQL", "", "Run", true, SavedSql: form, ChineseTitle: "常用 SQL"));
+    public Task<bool> ShowSavedSqlEditAsync(Shared.SavedSqlEditForm form) => ShowAsync(new(form.Item == null ? "Save SQL" : "Edit saved SQL", "", "Save", true, SavedSqlEdit: form, ChineseTitle: form.Item == null ? "保存为常用 SQL" : "修改常用 SQL"));
     public Task<bool> ShowBatchedAsync(Shared.BatchedChangeSession session) => ShowAsync(new("Run in batches · " + session.Database, "", "Close", false, Batched: session, ChineseTitle: "分批执行 · " + session.Database));
     public Task<bool> ShowProcedureAsync(Shared.ProcedureExecutionSession session) => ShowAsync(new("Run with parameters", "", "Close", false, Procedure: session, ChineseTitle: "带参数运行"));
 

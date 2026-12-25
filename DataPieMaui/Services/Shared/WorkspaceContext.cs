@@ -31,6 +31,7 @@ public sealed class WorkspaceContext
     public ProcedureActionService ProcedureActions { get; }
     public ExportService Exporting { get; }
     public SqlHistoryService SqlHistory { get; }
+    public SavedSqlService SavedSql { get; }
     public SqlCompletionService SqlCompletion { get; }
     public SqlDraftService SqlDrafts { get; }
     public string Section { get; internal set; } = "Connections";
@@ -56,6 +57,7 @@ public sealed class WorkspaceContext
         Batches = new BatchedChangeService(this);
         ProcedureActions = new ProcedureActionService(this);
         Exporting = new ExportService(this);
+        SavedSql = new SavedSqlService(this);
         SqlHistory = new SqlHistoryService(this);
         SqlCompletion = new SqlCompletionService(this);
         SqlDrafts = new SqlDraftService(this);

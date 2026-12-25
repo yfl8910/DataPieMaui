@@ -67,7 +67,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             var connection = Database.Connection!;
             var batch = await Task.Run(() => QueryBatch.Load(connection.ConnectionString, connection.DatabaseType, sql, PreviewLimit, cancellation.Token));
             results.Set(batch.Items.Select(item => new QueryResultSnapshot(item.Data, State.Connection, source,
-                loadFullResult: CreateFullResultAction(results, connection, source, fullSql ?? item.Sql, item.Index), executedAt: started)).ToArray(), batch.Omitted);
+                loadFullResult: CreateFullResultAction(results, connection, source, fullSql ?? item.Sql, item.Index), executedAt: started)).ToArray(), batch.Omitted, batch.Affected);
             // The results before a failed statement stay visible.
             if (batch.Error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(batch.Error);
             watch.Stop();
@@ -78,6 +78,17 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
 
     /// <summary>Describes how much was read.</summary>
     internal static (string English, string Chinese) Summary(QueryResultSession results)
+    {
+        if (results.OnlyChanged)
+            return results.Affected is { } changed ? ($"Completed: {changed:N0} rows affected.", $"执行完成，影响 {changed:N0} 行。") : ("Completed.", "执行完成。");
+        if (results.Affected is > 0 and var also)
+        {
+            var (english, chinese) = Results(results);
+            return ($"{english.TrimEnd('.')}. {also:N0} rows affected.", $"{chinese.TrimEnd('。')}。影响 {also:N0} 行。");
+        }
+        return Results(results);
+    }
+    private static (string English, string Chinese) Results(QueryResultSession results)
     {
         if (results.Items.Count <= 1)
             return results.Current is { Truncated: true }

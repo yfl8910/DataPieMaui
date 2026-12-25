@@ -8,7 +8,7 @@ window.dataPie = {
             (dialog.querySelector('[data-dismiss]') || dialog.querySelector('[data-accept]'))?.click();
         });
         dialog.showModal();
-        (dialog.querySelector('[data-dismiss]') || dialog.querySelector('[data-accept]')).focus();
+        (dialog.querySelector('[data-autofocus]') || dialog.querySelector('[data-dismiss]') || dialog.querySelector('[data-accept]')).focus();
     }
 };
 
