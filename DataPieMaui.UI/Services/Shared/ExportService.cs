@@ -61,6 +61,9 @@ public sealed class ExportService(WorkspaceContext context)
             item.Export.Available = await Task.Run(() => { using var access = context.Database.OpenAccess(); return Query(item).ReadColumns(access); });
         });
 
+    /// <summary>The dialog disables its own controls during an export, so that the export can be canceled there.</summary>
+    internal bool DialogOpen { get; set; }
+
     /// <summary>Checks the settings of one object without reading its data.</summary>
     public ExportException? Check(SelectableObject item)
     {
@@ -111,13 +114,12 @@ public sealed class ExportService(WorkspaceContext context)
             foreach (var file in existing) EnsureNotOpen(file);
         }
         watch.Start();
-        bool running = true;
         var progress = new Progress<int>(index =>
         {
-            if (running) context.State.SetStatus($"Exporting {names[index]} ({index + 1} of {names.Length})…", $"正在导出 {names[index]}（{index + 1} / {names.Length}）…");
+            // Late reports are ignored.
+            if (context.Operations.CanCancel) context.State.SetStatus($"Exporting {names[index]} ({index + 1} of {names.Length})…", $"正在导出 {names[index]}（{index + 1} / {names.Length}）…");
         });
-        try { await Task.Run(() => Write(output, sources, files, progress)); }
-        finally { running = false; }
+        await context.Operations.ExportAsync(cancellation => OutputFile.WriteAll(files, temporary => Write(output, sources, temporary, progress, cancellation)));
         watch.Stop();
         Files = files;
         context.State.SetExported("Batch export", "批量导出", watch.Elapsed, files);
@@ -144,40 +146,33 @@ public sealed class ExportService(WorkspaceContext context)
         }
     }
 
-    // Existing files are replaced only after everything has been written.
-    private void Write(ExportOutput output, (string Name, string Query)[] sources, string[] files, IProgress<int> progress)
+    private void Write(ExportOutput output, (string Name, string Query)[] sources, string[] files, IProgress<int> progress, CancellationToken cancellation)
     {
-        var temporary = files.Select(file => Path.Combine(Path.GetDirectoryName(file)!, "~" + Guid.NewGuid().ToString("N") + Path.GetExtension(file))).ToArray();
-        try
+        using var access = context.Database.OpenAccess();
+        for (int i = 0; i < files.Length; i++)
         {
-            using var access = context.Database.OpenAccess();
-            for (int i = 0; i < files.Length; i++)
+            if (output.Csv)
             {
-                if (output.Csv)
+                progress.Report(i);
+                using var reader = access.GetDataReader(sources[i].Query, cancellation);
+                try { CsvExporter.SaveCsv(reader, files[i], output.Encoding, output.Separator.Single()); }
+                catch (System.Text.EncoderFallbackException)
                 {
-                    progress.Report(i);
-                    using var reader = access.GetDataReader(sources[i].Query);
-                    try { CsvExporter.SaveCsv(reader, temporary[i], output.Encoding, output.Separator.Single()); }
-                    catch (System.Text.EncoderFallbackException)
-                    {
-                        throw new ExportException($"{sources[i].Name} contains characters that GBK cannot store. Choose UTF-8.", $"{sources[i].Name} 中有 GBK 无法保存的字符，请改用 UTF-8。");
-                    }
-                    continue;
+                    throw new ExportException($"{sources[i].Name} contains characters that GBK cannot store. Choose UTF-8.", $"{sources[i].Name} 中有 GBK 无法保存的字符，请改用 UTF-8。");
                 }
-                var sheets = output.Separate ? [sources[i]] : sources;
-                if (output.Engine == "mini") { progress.Report(i); ExcelIO.ExportSheetsWithMiniExcel(sheets, temporary[i], access); continue; }
-                using var workbook = new ExcelExporter(temporary[i]);
-                for (int sheet = 0; sheet < sheets.Length; sheet++)
-                {
-                    progress.Report(output.Separate ? i : sheet);
-                    using var reader = access.GetDataReader(sheets[sheet].Query);
-                    workbook.WriteSheet(sheets[sheet].Name, reader, new ExcelExportOptions { Formatted = output.Engine == "formatted" });
-                }
-                workbook.Complete();
+                continue;
             }
-            for (int i = 0; i < files.Length; i++) File.Move(temporary[i], files[i], overwrite: true);
+            var sheets = output.Separate ? [sources[i]] : sources;
+            if (output.Engine == "mini") { progress.Report(i); ExcelIO.ExportSheetsWithMiniExcel(sheets, files[i], access, cancellation); continue; }
+            using var workbook = new ExcelExporter(files[i]);
+            for (int sheet = 0; sheet < sheets.Length; sheet++)
+            {
+                progress.Report(output.Separate ? i : sheet);
+                using var reader = access.GetDataReader(sheets[sheet].Query, cancellation);
+                workbook.WriteSheet(sheets[sheet].Name, reader, new ExcelExportOptions { Formatted = output.Engine == "formatted" });
+            }
+            workbook.Complete();
         }
-        finally { foreach (var file in temporary) File.Delete(file); }
     }
 
     /// <summary>Opens the file named in the status message, or shows it in its folder. The message stays, so that both can be used.</summary>

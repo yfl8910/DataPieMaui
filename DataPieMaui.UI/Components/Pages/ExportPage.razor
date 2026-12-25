@@ -118,7 +118,7 @@
                 "替换 CSV 文件", "目标文件夹中有同名的 CSV 文件，要替换吗？", "替换")) return;
         }
         watch.Start();
-        await Task.Run(() =>
+        await Context.Operations.ExportAsync(cancellation =>
         {
             using var access = Database.OpenAccess();
             if (mode is "standard" or "formatted")
@@ -126,20 +126,20 @@
                 using var workbook = new ExcelExporter(path);
                 foreach (var source in sources)
                 {
-                    using var reader = access.GetDataReader(source.Query);
+                    using var reader = access.GetDataReader(source.Query, cancellation);
                     workbook.WriteSheet(source.Name, reader, new ExcelExportOptions { Formatted = mode == "formatted" });
                 }
                 workbook.Complete();
             }
-            else if (mode == "mini") ExcelIO.ExportSheetsWithMiniExcel(sources, path, access);
-            else
+            else if (mode == "mini") ExcelIO.ExportSheetsWithMiniExcel(sources, path, access, cancellation);
+            else OutputFile.WriteAll(outputs, temporary =>
             {
                 for (int i = 0; i < sources.Length; i++)
                 {
-                    using var reader = access.GetDataReader(sources[i].Query);
-                    CsvExporter.SaveCsv(reader, outputs[i]);
+                    using var reader = access.GetDataReader(sources[i].Query, cancellation);
+                    CsvExporter.SaveCsv(reader, temporary[i]);
                 }
-            }
+            });
         });
         watch.Stop();
         State.SetExported("Batch export", "批量导出", watch.Elapsed, mode == "csv" ? outputs : [path]);

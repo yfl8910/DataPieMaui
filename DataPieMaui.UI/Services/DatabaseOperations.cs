@@ -84,20 +84,20 @@ internal sealed class DatabaseOperations
         Trace.TraceInformation("Loaded table columns in {0:F2}s; {1} columns.", watch.Elapsed.TotalSeconds, columns.Count);
     }
 
-    public static void Import(string path, string table, IDbAccess access, bool validateFieldLengths = false, string? sourceTableName = null, ImportReadOptions options = default)
+    public static void Import(string path, string table, IDbAccess access, bool validateFieldLengths = false, string? sourceTableName = null, ImportReadOptions options = default, CancellationToken cancellation = default)
     {
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
-            case ".xlsx" when options.UseMiniExcel: ExcelIO.MiniExcelReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
-            case ".xls" or ".xlsx": ExcelIO.ExcelDataReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
-            case ".csv": ExcelIO.CsvImport(path, table, access, validateFieldLengths, options.SampleCsv); break;
+            case ".xlsx" when options.UseMiniExcel: ExcelIO.MiniExcelReaderImport(path, table, access, validateFieldLengths, sourceTableName, cancellation); break;
+            case ".xls" or ".xlsx": ExcelIO.ExcelDataReaderImport(path, table, access, validateFieldLengths, sourceTableName, cancellation); break;
+            case ".csv": ExcelIO.CsvImport(path, table, access, validateFieldLengths, options.SampleCsv, cancellation); break;
             case ".db":
                 using (var source = DbAccessFactory.Create(new DBConfig { ProviderName = DatabaseTypes.SQLite, DataBase = path }.GetConstring(), DatabaseTypes.SQLite))
-                using (var reader = source.GetDataReader(SqlQueryBuilder.BuildSelectAll(sourceTableName ?? table, DatabaseTypes.SQLite)))
+                using (var reader = source.GetDataReader(SqlQueryBuilder.BuildSelectAll(sourceTableName ?? table, DatabaseTypes.SQLite), cancellation))
                     if (validateFieldLengths && access is SqlServerDbAccess sqlServer)
-                        sqlServer.BulkInsert(table, reader, path);
+                        sqlServer.BulkInsert(table, reader, path, cancellation);
                     else
-                        access.BulkInsert(table, reader);
+                        access.BulkInsert(table, reader, cancellation);
                 break;
             default: throw new Shared.UserException("Unsupported file format: " + path, "不支持此文件格式：" + path);
         }

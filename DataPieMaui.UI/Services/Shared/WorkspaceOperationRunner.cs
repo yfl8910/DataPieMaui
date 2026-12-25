@@ -73,6 +73,25 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
         finally { cancellation = null; }
     }
 
+    /// <summary>Writes files that are published only after everything has been written.</summary>
+    internal async Task ExportAsync(Action<CancellationToken> write)
+    {
+        try { await RunCancelableAsync(cancellation => { write(cancellation); return true; }, "Exporting…", "正在导出…", ("Cancel export", "取消导出")); }
+        catch (OperationCanceledException ex) { throw new StoppedException("Export canceled. No file was written.", "已取消导出，没有写入文件。", ex); }
+    }
+
+    /// <summary>Imports in one or more transactions. <paramref name="kept"/> says what stays in the table when the user stops it.</summary>
+    internal async Task ImportAsync(Action<CancellationToken> import, Func<(string English, string Chinese)>? kept = null)
+    {
+        try { await RunCancelableAsync(cancellation => { import(cancellation); return true; }, "Importing…", "正在导入…", ("Cancel import", "取消导入")); }
+        catch (OperationCanceledException ex)
+        {
+            var (english, chinese) = kept?.Invoke() ?? ImportStopped;
+            throw new StoppedException(english, chinese, ex);
+        }
+    }
+    internal static readonly (string English, string Chinese) ImportStopped = ("Import canceled. No data was added.", "已取消导入，没有写入数据。");
+
     // Actions start the watch once the user's choices are made. An action that returns without starting it is reported as canceled.
     public async Task RunReadAsync(string title, Func<Stopwatch, Task> action, Action<Exception>? reportFailure = null)
     {
@@ -89,7 +108,7 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
                 State.SetStatus(title + (watch.IsRunning || watch.ElapsedTicks > 0 ? " completed." : " canceled."),
                     watch.IsRunning || watch.ElapsedTicks > 0 ? "操作已完成。" : "操作已取消。");
         }
-        catch (BackupCanceledException ex) { State.SetStatus(ex.Message, ex.ChineseMessage); }
+        catch (StoppedException ex) { State.SetStatus(ex.Message, ex.ChineseMessage); }
         catch (OperationCanceledException)
         {
             if (State.StatusVersion == initialVersion) State.SetStatus(title + " canceled.", "操作已取消。");
@@ -135,7 +154,7 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
                 State.SetStatus(started ? $"{title} completed in {watch.Elapsed.TotalSeconds:F1} s" : title + " canceled.",
                     started ? $"操作已完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。" : "操作已取消。");
         }
-        catch (BackupCanceledException ex) { State.SetStatus(ex.Message, ex.ChineseMessage); }
+        catch (StoppedException ex) { State.SetStatus(ex.Message, ex.ChineseMessage); }
         catch (OperationCanceledException)
         {
             if (State.Converting) SetConversionCanceled();
@@ -162,7 +181,11 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
         "转换已取消，尚未发布输出。");
 }
 
-internal sealed class BackupCanceledException(Exception inner) : OperationCanceledException("Backup canceled. No backup was kept and nothing else was changed.", inner), ILocalizedError
+/// <summary>The user stopped an operation. The message says what was kept.</summary>
+internal class StoppedException(string message, string chineseMessage, Exception inner) : OperationCanceledException(message, inner), ILocalizedError
 {
-    public string ChineseMessage => "已取消备份，未保留备份文件，也没有执行后续操作。";
+    public string ChineseMessage { get; } = chineseMessage;
 }
+
+internal sealed class BackupCanceledException(Exception inner)
+    : StoppedException("Backup canceled. No backup was kept and nothing else was changed.", "已取消备份，未保留备份文件，也没有执行后续操作。", inner);

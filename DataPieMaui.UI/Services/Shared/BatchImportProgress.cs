@@ -12,6 +12,11 @@ internal sealed class BatchImportProgress(string[] files)
     private int next;
     public int Count => files.Length;
 
+    /// <summary>What to say when the user stops the import.</summary>
+    public (string English, string Chinese) Stopped => next == 0 ? WorkspaceOperationRunner.ImportStopped
+        : ($"Import canceled. {next:N0} of {files.Length:N0} files were imported and are kept. Import this folder again to continue.",
+            $"已取消导入。已完成 {next:N0} / {files.Length:N0} 个文件并保留，再次导入此文件夹可继续。");
+
     public static BatchImportProgress Open(string folder)
     {
         if (!Directory.Exists(folder)) throw new UserException("Select an existing folder.", "请选择已有的文件夹。");
@@ -21,14 +26,14 @@ internal sealed class BatchImportProgress(string[] files)
         return new(paths);
     }
 
-    public async Task RunAsync(Func<string, Task> import, Action<int, int, string>? progress = null)
+    public void Run(Action<string> import, Action<int, int, string>? progress = null)
     {
         while (next < files.Length)
         {
             string path = files[next];
             progress?.Invoke(next + 1, files.Length, Path.GetFileName(path));
-            try { await import(path); }
-            catch (Exception ex)
+            try { import(path); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 static string Names(IEnumerable<string> paths, string empty) => string.Join(", ", paths.Select(Path.GetFileName).DefaultIfEmpty(empty));
                 var imported = files.Take(next);

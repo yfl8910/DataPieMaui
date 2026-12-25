@@ -58,7 +58,7 @@
                 <CascadingValue Value="Controller" IsFixed="true">
                     <LoggedErrorBoundary @ref="boundary">
                         <ChildContent>
-                            <fieldset class="page-fields" disabled="@(Controller.Context.State.Busy && Controller.Context.Section != "Query")">
+                            <fieldset class="page-fields" disabled="@(Controller.Context.State.Busy && Controller.Context.Section != "Query" && !Controller.Context.Exporting.DialogOpen)">
                                 @switch (Controller.Context.Section)
                                 {
                                     case "Connections": <ConnectionsPage /> break;

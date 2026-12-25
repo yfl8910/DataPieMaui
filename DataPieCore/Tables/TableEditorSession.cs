@@ -166,7 +166,7 @@ public sealed class TableEditorSession : IDisposable
     }
 
     // Export every row matching the applied search, independently of the current page.
-    public void ExportExcel(string path, bool formatted = false)
+    public void ExportExcel(string path, bool formatted = false, System.Threading.CancellationToken cancellation = default)
     {
         var predicate = BuildPredicate(Conditions, AdvancedFilters);
         path = System.IO.Path.GetFullPath(path);
@@ -182,8 +182,16 @@ public sealed class TableEditorSession : IDisposable
                 string filter = predicate.Sql.Length == 0 ? "" : " WHERE " + predicate.Sql;
                 string order = keys.Count > 0 ? " ORDER BY " + string.Join(",", keys.Select(Quote)) : "";
                 command.CommandText = $"SELECT * FROM {destination}{filter}{order}";
-                using var reader = SqlServerValueReader.Wrap(command.ExecuteReader());
-                ExcelIO.Save(temporary, reader, "Data", formatted);
+                using var registration = DbCommandCancellation.Register(command, cancellation);
+                try
+                {
+                    using var reader = SqlServerValueReader.Wrap(command.ExecuteReader());
+                    ExcelIO.Save(temporary, new CancelableDataReader(reader, cancellation), "Data", formatted);
+                }
+                catch (Exception ex) when (cancellation.IsCancellationRequested && ex is not OperationCanceledException)
+                {
+                    throw new OperationCanceledException("Export canceled.", ex, cancellation);
+                }
             }
             System.IO.File.Move(temporary, path, true);
         }

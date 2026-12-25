@@ -2,6 +2,7 @@
 @using DataPieMaui.Components.Pages
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
+@implements IDisposable
 @inject IJSRuntime JS
 @{
     var items = Exports.Where(x => x.Selected).ToList();
@@ -205,7 +206,8 @@
                 <button data-save-changes disabled="@(items.Count == 0 || IsOperationRunning)" @onclick="() => Service.SavePlanAsync(plan.Name)">@L("Save changes", "保存修改")</button>
             }
             <span class="muted" role="status">@(IsOperationRunning ? L(State.Status, State.ChineseStatus ?? State.Status) : "")</span>
-            <button data-dismiss disabled="@IsOperationRunning" @onclick="CloseAsync">@L("Close", "关闭")</button>
+            @if (Context.Operations.CanCancel) { <button class="danger" data-cancel-export @onclick="Context.Operations.Cancel">@L(Context.Operations.CancelText.English, Context.Operations.CancelText.Chinese)</button> }
+            else { <button data-dismiss disabled="@IsOperationRunning" @onclick="CloseAsync">@L("Close", "关闭")</button> }
             <button data-export disabled="@(items.Count == 0 || IsOperationRunning)" class="primary" @onclick="Service.ExportAsync">@(items.Count == 0 ? L("Export", "导出") : L($"Export {items.Count:N0} objects", $"导出 {items.Count:N0} 个对象"))</button>
         </div>
     }
@@ -231,7 +233,10 @@
     private string DefaultName => Service.Output.OnePerObject ? L("{name}", "{名称}") : Database.Connection?.DisplayName + L("_{date}", "_{日期}");
     private string EffectiveName => string.IsNullOrWhiteSpace(FileName) ? DefaultName : FileName;
     private bool HasDate => EffectiveName.Contains("{date}") || EffectiveName.Contains("{日期}");
-    protected override Task OnInitializedAsync() { Service.Begin(); return Service.LoadPlansAsync(); }
+    protected override Task OnInitializedAsync() { Context.Changed += Refresh; Service.DialogOpen = true; Service.Begin(); return Service.LoadPlansAsync(); }
+    public void Dispose() { Context.Changed -= Refresh; Service.DialogOpen = false; }
+    // The page does not re-render the dialog while an export reports its progress.
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)

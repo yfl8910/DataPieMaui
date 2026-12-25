@@ -39,7 +39,7 @@ else
 </details>
 @if (!string.IsNullOrEmpty(error)) { <p role="alert">@error</p> }
 <div class="actions dialog-actions">
-    @if (!Embedded) { <button data-dismiss @onclick="() => OnComplete.InvokeAsync(false)" disabled="@Busy">@L("Cancel", "取消")</button> }
+    @if (!Embedded) { <button data-dismiss @onclick="() => CanStop ? OnStop.InvokeAsync() : OnComplete.InvokeAsync(false)" disabled="@(Busy && !CanStop)">@L("Cancel", "取消")</button> }
     @if (OnReview.HasDelegate)
     {
         <button @onclick="OnReview" disabled="@(Busy || !CanImport || !SourceExists)">@L("Review files and fields", "检查文件和字段")</button>
@@ -53,6 +53,9 @@ else
     [Parameter] public bool ResumeBatch { get; set; }
     [Parameter] public EventCallback OnBrowse { get; set; }
     [Parameter] public EventCallback OnReview { get; set; }
+    /// <summary>Whether an import is running that the cancel button stops.</summary>
+    [Parameter] public bool CanStop { get; set; }
+    [Parameter] public EventCallback OnStop { get; set; }
     private bool ReadsXlsx => Form.Batch || System.IO.Path.GetExtension(Form.Path).Equals(".xlsx", StringComparison.OrdinalIgnoreCase);
     private bool ReadsCsv => Form.Batch || System.IO.Path.GetExtension(Form.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase);
     // Keep enabled options visible while the section is collapsed.

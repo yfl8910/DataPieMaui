@@ -243,11 +243,12 @@ public sealed class QueryResultArchive : IDisposable
 
     public void Dispose() { lock (gate) { if (disposed) return; disposed = true; stream.Dispose(); } }
 
-    public void Export(string path, bool csv, bool formatted = false)
+    public void Export(string path, bool csv, bool formatted = false, CancellationToken cancellation = default)
     {
         using var readable = OpenReadStream();
         using var input = new BinaryReader(readable, Encoding.UTF8, true);
-        using var rows = new ArchiveReader(input, columns, types, RowCount, csv);
+        using var archived = new ArchiveReader(input, columns, types, RowCount, csv);
+        var rows = new DBUtil.CancelableDataReader(archived, cancellation);
         if (!csv)
         {
             ExcelExporter.Save(path, rows, "Query", new ExcelExportOptions { Formatted = formatted });

@@ -77,10 +77,10 @@ namespace DBUtil
             }
         }
 
-        public IDataReader GetDataReader(string strSql)
+        public IDataReader GetDataReader(string strSql, System.Threading.CancellationToken cancellation = default)
         {
             ConnectionAccess.EnsureQueryAllowed(ConnectionString, DatabaseTypes.SqlServer, strSql);
-            return OwnedDataReader.Open(this, strSql, 10000);
+            return OwnedDataReader.Open(this, strSql, 10000, cancellation);
         }
 
         public void Dispose() => conn?.Dispose();
@@ -88,14 +88,15 @@ namespace DBUtil
 
         #region 批量插入操作
 
-        public bool BulkInsert(string tableName, IDataReader reader)
-            => BulkInsert(tableName, reader, null, false);
+        public bool BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default)
+            => BulkInsert(tableName, reader, null, false, cancellation);
 
-        public bool BulkInsert(string tableName, IDataReader reader, string sourceFile)
-            => BulkInsert(tableName, reader, sourceFile, true);
+        public bool BulkInsert(string tableName, IDataReader reader, string sourceFile, System.Threading.CancellationToken cancellation = default)
+            => BulkInsert(tableName, reader, sourceFile, true, cancellation);
 
-        private bool BulkInsert(string tableName, IDataReader reader, string sourceFile, bool validateFieldLengths)
+        private bool BulkInsert(string tableName, IDataReader reader, string sourceFile, bool validateFieldLengths, System.Threading.CancellationToken cancellation)
         {
+            cancellation.ThrowIfCancellationRequested();
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
             if (string.IsNullOrWhiteSpace(tableName))
                 throw new ArgumentException(nameof(tableName));
@@ -112,7 +113,8 @@ namespace DBUtil
             var lengthLimits = new Dictionary<string, int>(StringComparer.Ordinal);
             var blankAsNullColumns = new HashSet<string>(StringComparer.Ordinal);
             using (var schemaCmd = new SqlCommand($"SELECT TOP (0) * FROM {destination}", connection))
-            using (var schemaReader = schemaCmd.ExecuteReader(CommandBehavior.KeyInfo))
+            using (DbCommandCancellation.Register(schemaCmd, cancellation))
+            using (var schemaReader = ReadSchema(schemaCmd))
             {
                 using var schema = schemaReader.GetSchemaTable();
                 for (int i = 0; i < schemaReader.FieldCount; i++)
@@ -134,7 +136,7 @@ namespace DBUtil
             {
                 using var transaction = connection.BeginTransaction();
                 using var insert = new SqlCommand($"INSERT INTO {destination} DEFAULT VALUES", connection, transaction);
-                while (reader.Read()) insert.ExecuteNonQuery();
+                while (reader.Read()) { cancellation.ThrowIfCancellationRequested(); insert.ExecuteNonQuery(); }
                 transaction.Commit();
                 return true;
             }
@@ -149,11 +151,44 @@ namespace DBUtil
             // Keep the provider reader visible to SqlBulkCopy when no value transformations are needed.
             if (reader is System.Data.Common.DbDataReader providerReader
                 && lengthLimits.Count == 0 && blankAsNullColumns.Count == 0)
-                bulkCopy.WriteToServer(providerReader);
+                Write(null, providerReader);
             else
-                bulkCopy.WriteToServer(new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns));
+                Write(new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns), null);
+            cancellation.ThrowIfCancellationRequested();
             bulkTransaction.Commit();
             return true;
+
+            // SqlBulkCopy cannot be stopped while it waits for the table. This takes the same lock before, without locking any row.
+            void LockForWriting()
+            {
+                using var command = new SqlCommand($"SELECT 1 FROM {destination} WITH (UPDLOCK) WHERE @never = 1", connection, bulkTransaction) { CommandTimeout = bulkCopy.BulkCopyTimeout };
+                command.Parameters.Add("@never", SqlDbType.Int).Value = 0;
+                using var registration = DbCommandCancellation.Register(command, cancellation);
+                try { command.ExecuteNonQuery(); }
+                catch (SqlException ex) when (cancellation.IsCancellationRequested) { throw new OperationCanceledException("Import canceled.", ex, cancellation); }
+            }
+
+            // Waits when another connection locks the table.
+            SqlDataReader ReadSchema(SqlCommand command)
+            {
+                try { return command.ExecuteReader(CommandBehavior.KeyInfo); }
+                catch (SqlException ex) when (cancellation.IsCancellationRequested) { throw new OperationCanceledException("Import canceled.", ex, cancellation); }
+            }
+
+            void Write(IDataReader rows, System.Data.Common.DbDataReader provider)
+            {
+                if (!cancellation.CanBeCanceled)
+                {
+                    if (provider != null) bulkCopy.WriteToServer(provider); else bulkCopy.WriteToServer(rows);
+                    return;
+                }
+                LockForWriting();
+                try { (provider != null ? bulkCopy.WriteToServerAsync(provider, cancellation) : bulkCopy.WriteToServerAsync(new CancelableDataReader(rows, cancellation), cancellation)).GetAwaiter().GetResult(); }
+                catch (Exception ex) when (cancellation.IsCancellationRequested && ex is not OperationCanceledException)
+                {
+                    throw new OperationCanceledException("Import canceled.", ex, cancellation);
+                }
+            }
         }
 
         internal static bool BlankImportValuesBecomeNull(string type) => type.ToLowerInvariant() is

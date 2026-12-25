@@ -15,10 +15,10 @@ namespace DBUtil
         /// <summary>Runs statements and returns the number of affected rows.</summary>
         int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default);
 
-        /// <summary>Adds all rows of the reader to a table. Nothing is added when a row fails.</summary>
-        bool BulkInsert(string tableName, IDataReader reader);
+        /// <summary>Adds all rows of the reader to a table. Nothing is added when a row fails or the import is canceled.</summary>
+        bool BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default);
 
-        IDataReader GetDataReader(string strSql);
+        IDataReader GetDataReader(string strSql, System.Threading.CancellationToken cancellation = default);
 
         List<TableStruct> ShowTables();
 

@@ -59,7 +59,7 @@ namespace DBUtil
         }
 
     
-        public IDataReader GetDataReader(string strSql) => OwnedDataReader.Open(this, strSql, 30);
+        public IDataReader GetDataReader(string strSql, System.Threading.CancellationToken cancellation = default) => OwnedDataReader.Open(this, strSql, 30, cancellation);
         public void Dispose() => conn?.Dispose();
         public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DatabaseTypes.SQLite);
 
@@ -69,7 +69,7 @@ namespace DBUtil
         }
 
 
-        public bool BulkInsert(string tableName, IDataReader reader)
+        public bool BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default)
         {
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             if (string.IsNullOrWhiteSpace(tableName)) throw new ArgumentException(nameof(tableName));
@@ -135,6 +135,7 @@ namespace DBUtil
             int rowNumber = 0;
             while (reader.Read())
             {
+                cancellation.ThrowIfCancellationRequested();
                 rowNumber++;
                 int column = -1;
                 try
@@ -157,6 +158,7 @@ namespace DBUtil
                     throw new InvalidOperationException($"Import into {tableName} failed at data row {rowNumber}{location}: {ex.Message}", ex);
                 }
             }
+            cancellation.ThrowIfCancellationRequested();
             transaction.Commit();
             return true;
         }

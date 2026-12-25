@@ -16,8 +16,11 @@ namespace DataPieCore
         private Type[] types;
         private bool closed;
 
-        public DeferredDataReader(Func<IDbAccess> createAccess, string sql)
+        private readonly System.Threading.CancellationToken cancellation;
+
+        public DeferredDataReader(Func<IDbAccess> createAccess, string sql, System.Threading.CancellationToken cancellation = default)
         {
+            this.cancellation = cancellation;
             this.createAccess = createAccess;
             this.sql = sql;
         }
@@ -31,7 +34,7 @@ namespace DataPieCore
                 try
                 {
                     access = createAccess();
-                    reader = access.GetDataReader(sql);
+                    reader = access.GetDataReader(sql, cancellation);
                     names = new string[reader.FieldCount];
                     types = new Type[reader.FieldCount];
                     for (int i = 0; i < names.Length; i++)

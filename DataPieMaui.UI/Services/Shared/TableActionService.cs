@@ -30,12 +30,17 @@ public sealed class TableActionService(WorkspaceContext context)
     private string Type => context.Database.Connection!.DatabaseType;
     private TableStruct Resolve(TableStruct table) => TableSelection.Resolve(context.Database.Schema!.Tables, TableSelection.Key(table, Type), Type);
 
-    internal Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions) => Task.Run(() =>
+    internal async Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch)
     {
-        table = Resolve(table);
-        using var access = context.Database.OpenAccess();
-        DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, readOptions);
-    });
+        await context.Operations.ImportAsync(cancellation =>
+        {
+            table = Resolve(table);
+            using var access = context.Database.OpenAccess();
+            DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, readOptions, cancellation);
+        });
+        watch.Stop();
+        context.State.SetStatus($"Import completed · {watch.Elapsed.TotalSeconds:F1} s.", $"数据导入完成 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
+    }
 
     internal bool HasPendingBatch(string folder, string table)
     {
@@ -60,7 +65,7 @@ public sealed class TableActionService(WorkspaceContext context)
         }
         if (!File.Exists(options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
         watch.Start();
-        await ImportIntoAsync(options.Path, table, options.ValidateLengths, options.ReadOptions);
+        await ImportIntoAsync(options.Path, table, options.ValidateLengths, options.ReadOptions, watch);
     });
 
     internal Task ImportDirectoryAsync(string folder, TableStruct table, bool validateLengths, ImportReadOptions readOptions) => context.Operations.RunAsync("Batch import",
@@ -75,9 +80,16 @@ public sealed class TableActionService(WorkspaceContext context)
         if (!batches.TryGetValue(key, out var batch))
             batches.Add(key, batch = BatchImportProgress.Open(folder));
         watch.Start();
-        using var access = DbAccessFactory.CreateBatchImportAccess(key.Connection, Type);
-        await batch.RunAsync(path => Task.Run(() => DatabaseOperations.Import(path, key.Table, access, validateLengths, table.Name, readOptions)),
-            (index, count, name) => context.State.SetStatus($"Importing {index}/{count}: {name}", $"正在导入 {index}/{count} · {name}"));
+        string type = Type;
+        await context.Operations.ImportAsync(cancellation =>
+        {
+            using var access = DbAccessFactory.CreateBatchImportAccess(key.Connection, type);
+            batch.Run(path => DatabaseOperations.Import(path, key.Table, access, validateLengths, table.Name, readOptions, cancellation), (index, count, name) =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                context.State.SetStatus($"Importing {index}/{count}: {name}", $"正在导入 {index}/{count} · {name}");
+            });
+        }, () => batch.Stopped);
         batches.Remove(key);
         watch.Stop();
         context.State.SetStatus($"Batch import completed · {batch.Count:N0} files · {watch.Elapsed.TotalSeconds:F1} s.",
@@ -91,10 +103,10 @@ public sealed class TableActionService(WorkspaceContext context)
         if (path == null) return;
         bool formatted = context.Form.FormattedExcel;
         watch.Start();
-        await Task.Run(() =>
+        await context.Operations.ExportAsync(cancellation =>
         {
             using var access = context.Database.OpenAccess();
-            using var reader = access.GetDataReader(TableSelection.SelectAll(table, Type));
+            using var reader = access.GetDataReader(TableSelection.SelectAll(table, Type), cancellation);
             ExcelIO.Save(path, reader, table.Name, formatted);
         });
         watch.Stop();

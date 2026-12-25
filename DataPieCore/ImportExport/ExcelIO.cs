@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace DataPieCore
 {
@@ -16,26 +17,26 @@ namespace DataPieCore
 
     public static class ExcelIO
     {
-        public static void ExcelDataReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null)
+        public static void ExcelDataReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            ReadExcel(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths));
+            ReadExcel(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
         }
 
-        public static void MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null)
+        public static void MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            ReadXlsx(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths));
+            ReadXlsx(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
         }
 
-        public static void CsvImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, bool sampleCsv = false)
+        public static void CsvImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, bool sampleCsv = false, CancellationToken cancellation = default)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (dbAccess is null) throw new ArgumentNullException(nameof(dbAccess));
 
-            ReadCsv(filePath, sampleCsv, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths));
+            ReadCsv(filePath, sampleCsv, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
         }
 
         internal static string[] ReadImportHeaders(string path, string worksheet, ImportReadOptions options)
@@ -82,15 +83,15 @@ namespace DataPieCore
             read(reader);
         }
 
-        private static void BulkInsertFile(IDbAccess access, string tableName, IDataReader reader, string filePath, bool validateFieldLengths)
+        private static void BulkInsertFile(IDbAccess access, string tableName, IDataReader reader, string filePath, bool validateFieldLengths, CancellationToken cancellation)
         {
             if (validateFieldLengths && access is SqlServerDbAccess sqlServer)
-                sqlServer.BulkInsert(tableName, reader, filePath);
+                sqlServer.BulkInsert(tableName, reader, filePath, cancellation);
             else
-                access.BulkInsert(tableName, reader);
+                access.BulkInsert(tableName, reader, cancellation);
         }
 
-        public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess)
+        public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (sources is null || sources.Count == 0) throw new ArgumentException("A sheet source is required.", nameof(sources));
@@ -106,7 +107,7 @@ namespace DataPieCore
             {
                 foreach (var (name, query) in sources)
                 {
-                    var reader = new DeferredDataReader(dbAccess.CreateNewAccess, query);
+                    var reader = new DeferredDataReader(dbAccess.CreateNewAccess, query, cancellation);
                     readers.Add(reader);
                     sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), new EarlyDateReader(reader));
                 }

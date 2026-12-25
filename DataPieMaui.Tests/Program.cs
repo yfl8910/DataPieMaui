@@ -24,6 +24,7 @@ int passed = 0;
     ("SqlProtection", () => SqlProtectionChecks.Run(root, Test, new TableStructureChecks.NoDesktop())),
     ("Export", () => ExportChecks.Run(root, Test)),
     ("GoScript", () => GoScriptChecks.Run(Test)),
+    ("CancelTransfer", () => CancelTransferChecks.Run(root, Test)),
     ("SqlEditor", () => SqlEditorChecks.Run(root, Test)),
     ("SqlDraft", () => SqlDraftChecks.Run(root, Test)),
     ("MultiResult", () => MultiResultChecks.Run(root, Test)),

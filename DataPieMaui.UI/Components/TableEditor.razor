@@ -48,6 +48,7 @@
                 <button data-open-exported-folder @onclick="() => OpenExportedAsync(true)">@L("Open folder", "打开文件夹")</button>
             </span>
         }
+        @if (CanStop && !importOpen) { <button class="danger" data-cancel-export @onclick="Stop">@L("Cancel export", "取消导出")</button> }
         <div class="pagination">
         <button @onclick="() => LoadAsync(Session.Page - 1, refreshCount: false)" disabled="@(Session.Page == 0 || Session.IsBusy || DialogOpen)">@L("Previous", "上一页")</button>
         <span role="status">@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else if (Session.CountPending) { <text> · @L("Counting…", "正在统计…")</text> }</span>
@@ -70,7 +71,7 @@
             <div class="dialog-header"><h2 id="editor-dialog-title">@L("Import file", "导入文件")</h2><button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="RequestClose" disabled="@Session.IsBusy">×</button></div>
             <div class="dialog-body">
                 <p>@ConnectionLabel</p>
-                <TableImportView Form="importOptions!" Disabled="Session.IsBusy" OnComplete="CompleteImportAsync" />
+                <TableImportView Form="importOptions!" Disabled="Session.IsBusy" OnComplete="CompleteImportAsync" CanStop="CanStop" OnStop="Stop" />
                 @if (!string.IsNullOrEmpty(dialogError)) { <div class="dialog-error" role="alert">@dialogError</div> }
             </div>
         </section>
@@ -168,6 +169,17 @@ else if (DialogOpen)
     public Task ApplyAdvancedAsync(AnalysisFilterConfig config) => SearchTableAsync([], config, true);
     public Task ClearAdvancedSearchAsync() => SearchTableAsync([], null, false);
     private bool importOpen;
+    // The import or export that can be stopped now.
+    private CancellationTokenSource? running;
+    private bool CanStop => running is { IsCancellationRequested: false };
+    private bool rendered;
+    protected override void OnAfterRender(bool firstRender) => rendered = true;
+    public void Stop()
+    {
+        if (!CanStop) return;
+        running!.Cancel();
+        if (!importOpen) message = L("Canceling…", "正在取消…");
+    }
     private TableImportOptions? importOptions;
     public void BeginImport()
     {
@@ -181,36 +193,42 @@ else if (DialogOpen)
         if (!accepted) { importOpen = false; dialogError = ""; return; }
         Session.IsBusy = true; dialogError = "";
         bool attempted = false;
+        BatchImportProgress? batch = null;
+        using var source = new CancellationTokenSource();
         try
         {
             var options = importOptions;
             bool validate = options.ValidateLengths;
             var readOptions = options.ReadOptions;
-            Task ImportFile(string path)
+            void ImportFile(string path)
             {
                 attempted = true;
-                return Task.Run(() => Session.Import((access, target, source) => DatabaseOperations.Import(path, target, access, validate, source, readOptions)));
+                Session.Import((access, target, table) => DatabaseOperations.Import(path, target, access, validate, table, readOptions, source.Token));
             }
             int count = 1;
             if (options.Batch)
             {
                 string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Folder));
-                if (!importBatches.TryGetValue(folder, out var batch))
+                if (!importBatches.TryGetValue(folder, out batch))
                     importBatches.Add(folder, batch = BatchImportProgress.Open(folder));
-                await batch.RunAsync(ImportFile);
+                running = source;
+                await Task.Run(() => batch.Run(ImportFile));
                 count = batch.Count;
                 importBatches.Remove(folder);
             }
             else
             {
                 if (!File.Exists(options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
-                await ImportFile(options.Path);
+                running = source;
+                await Task.Run(() => ImportFile(options.Path));
             }
             importOpen = false; message = L($"Imported {count} file(s). Current search remains applied.", $"已导入 {count} 个文件，当前搜索条件仍有效。");
         }
+        catch (OperationCanceledException) { var (english, chinese) = batch?.Stopped ?? WorkspaceOperationRunner.ImportStopped; dialogError = L(english, chinese); }
         catch (Exception ex) { dialogError = L(ex); }
         finally
         {
+            running = null;
             if (attempted)
             {
                 selected.Clear();
@@ -278,18 +296,22 @@ else if (DialogOpen)
     {
         if (Session.IsBusy || DialogOpen) return;
         Session.IsBusy = true;
+        using var source = new CancellationTokenSource();
         try
         {
             var path = await Desktop.SaveAsync(Session.TableName, ".xlsx");
             if (path == null) return;
             message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
-            await Task.Run(() => Session.ExportExcel(path, FormattedExcel));
+            running = source;
+            if (rendered) StateHasChanged();
+            await Task.Run(() => Session.ExportExcel(path, FormattedExcel, source.Token));
             path = System.IO.Path.GetFullPath(path);
             message = L("Export completed · File: ", "导出完成，文件：") + path;
             exported = (message, path);
         }
+        catch (OperationCanceledException) { message = L("Export canceled. No file was written.", "已取消导出，没有写入文件。"); }
         catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = L("Export failed: ", "导出失败：") + L(ex); }
-        finally { Session.IsBusy = false; }
+        finally { running = null; Session.IsBusy = false; }
     }
     private static string Format(object value) => value switch
     {

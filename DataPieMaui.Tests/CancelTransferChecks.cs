@@ -1,0 +1,194 @@
+using System.Data;
+using System.Text;
+using DataPieCore;
+using DataPieMaui.Services;
+using DataPieMaui.Services.Shared;
+using DataPieMaui.ViewModels;
+using DBUtil;
+using Microsoft.Data.SqlClient;
+
+/// <summary>Stopping imports and exports. Nothing half-finished may stay behind.</summary>
+internal static class CancelTransferChecks
+{
+    private const string Endless = "WITH RECURSIVE n(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM n WHERE Id < 2000000000) SELECT Id, 'text ' || Id AS Word FROM n";
+    private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static async Task Until(Func<bool> reached, string message)
+    {
+        for (int i = 0; i < 2000 && !reached(); i++) await Task.Delay(10);
+        Check(reached(), message);
+    }
+
+    public static async Task Run(string root, Func<string, Func<Task>, Task> test)
+    {
+        root = Path.Combine(root, "cancel"); Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "data.db"), connection = new DBConfig { ProviderName = "SQLITE", DataBase = path }.GetConstring();
+        System.Data.SQLite.SQLiteConnection.CreateFile(path);
+        using (var access = DbAccessFactory.Create(connection, "SQLITE"))
+            access.ExecuteSql($"CREATE TABLE Items(Id INTEGER, Word TEXT); INSERT INTO Items VALUES(1,'a'); CREATE VIEW Endless AS {Endless}; CREATE VIEW Waiting AS SELECT COUNT(*) N FROM ({Endless})");
+        long Count(string where = "") { using var access = DbAccessFactory.Create(connection, "SQLITE"); return Convert.ToInt64(access.Rows("SELECT COUNT(*) FROM Items" + where).Rows[0][0]); }
+        var desktop = new Desktop();
+        async Task<WorkspaceController> Open()
+        {
+            var controller = new WorkspaceController(desktop, Path.Combine(root, "store.db")); var context = controller.Context;
+            await context.Database.ConnectAsync(new("SQLITE", connection, "Data")); context.State.DatabaseType = "SQLITE"; context.LoadExportObjects(false);
+            return controller;
+        }
+        // Stops the operation once it runs for a moment.
+        async Task Stop(WorkspaceContext context, Task run, string what, Func<bool>? ready = null)
+        {
+            await Until(() => context.Operations.CanCancel && ready?.Invoke() != false || run.IsCompleted, what + " cannot be canceled");
+            await Task.Delay(150); Check(!run.IsCompleted, what + " ended early: " + context.State.Status);
+            var watch = System.Diagnostics.Stopwatch.StartNew(); context.Operations.Cancel();
+            await run.WaitAsync(TimeSpan.FromSeconds(20));
+            Check(watch.Elapsed.TotalSeconds < 5 && !context.Operations.CanCancel && context.Dialogs.Current == null && !context.State.Busy, what + " did not stop properly");
+        }
+
+        await test("A canceled export leaves no file and keeps the previous one, for every way to export", async () =>
+        {
+            var controller = await Open(); var context = controller.Context; string folder = Path.Combine(root, "out"); Directory.CreateDirectory(folder); desktop.Folder = folder;
+            string old = Path.Combine(folder, "old.xlsx"), csv = Path.Combine(folder, "Items.csv"); File.WriteAllText(old, "old"); File.WriteAllText(csv, "old");
+            void Clean(string what)
+            {
+                Check(Directory.GetFiles(folder).Order().SequenceEqual(new[] { csv, old }.Order()) && File.ReadAllText(old) == "old" && File.ReadAllText(csv) == "old", what + " left or changed files: " + string.Join(", ", Directory.GetFiles(folder)));
+                Check(context.State.Status == "Export canceled. No file was written." && context.State.StatusFiles.Count == 0, what + " reported: " + context.State.Status);
+            }
+            var page = new DataPieMaui.Components.Pages.ExportPage { Workspace = controller };
+            foreach (string name in new[] { "Endless", "Waiting" })
+            {
+                foreach (var item in context.Exports) item.Selected = item.Name == "Items" || item.Name == name;
+                desktop.Save = old;
+                foreach (string mode in new[] { "standard", "formatted", "mini", "csv" })
+                {
+                    var run = page.ExportBatchAsync(mode);
+                    if (mode == "csv") { await Until(() => context.Dialogs.Current != null, "Replacing was not asked"); context.Dialogs.Complete(true); }
+                    await Stop(context, run, $"Batch {mode} {name}"); Clean($"Batch {mode} {name}");
+
+                    var export = context.Exporting; export.Begin(); export.Output.Folder = folder; export.Output.Csv = mode == "csv"; if (mode != "csv") export.Output.Engine = mode;
+                    export.Output.Separate = mode == "mini"; export.Output.FileName = "old";
+                    foreach (var item in context.Exports) item.Selected = item.Name == "Items" || item.Name == name;
+                    run = export.ExportAsync();
+                    if (mode != "mini") { await Until(() => context.Dialogs.Current != null, "Replacing was not asked"); context.Dialogs.Complete(true); }
+                    await Stop(context, run, $"Custom {mode} {name}"); Clean($"Custom {mode} {name}"); Check(export.Files.Count == 0, "Canceled files can be opened");
+                }
+            }
+            // The same export works afterwards.
+            foreach (var item in context.Exports) item.Selected = item.Name == "Items";
+            await page.ExportBatchAsync("standard"); Check(new FileInfo(old).Length > 1000 && context.State.StatusFiles.Count == 1, "Exporting after a cancellation failed: " + context.State.Status);
+        });
+        await test("A canceled import adds nothing, and a folder keeps its finished files and continues", async () =>
+        {
+            string folder = Path.Combine(root, "in"); Directory.CreateDirectory(folder);
+            string big = Path.Combine(folder, "b.csv"), small = Path.Combine(folder, "a.csv"); File.WriteAllText(small, "Id,Word\n100,small\n");
+            using (var writer = new StreamWriter(big)) { writer.WriteLine("Id,Word"); for (int i = 0; i < 1_500_000; i++) writer.WriteLine($"{i + 1000},some words for row {i}"); }
+            var context = (await Open()).Context; var table = context.Database.Schema!.Tables.Single(t => t.Name == "Items");
+            context.Form.ImportTable = "Items"; context.Form.ImportPath = big;
+            await Stop(context, context.Operations.RunAsync("Import file", async watch => { watch.Start(); await context.TableActions.ImportIntoAsync(big, table, false, default, watch); }), "Import");
+            Check(Count() == 1 && context.State.Status == "Import canceled. No data was added.", "A canceled import changed data: " + context.State.Status);
+            await Stop(context, context.TableActions.ImportDirectoryAsync(folder, table, false, default), "Folder import", () => context.State.Status.Contains("2/2"));
+            Check(Count() == 2 && context.State.Status.StartsWith("Import canceled. 1 of 2 files") && context.TableActions.HasPendingBatch(folder, "Items"), "Finished files were lost: " + context.State.Status);
+            File.WriteAllText(big, "Id,Word\n200,later\n");
+            await context.TableActions.ImportDirectoryAsync(folder, table, false, default);
+            Check(Count() == 3 && Count(" WHERE Id=100") == 1 && context.State.Status.StartsWith("Batch import completed"), "The import did not continue with the canceled file: " + context.State.Status);
+
+            // The table editor has its own button.
+            using (var access = DbAccessFactory.Create(connection, "SQLITE")) access.ExecuteSql("CREATE TABLE Many(Id INTEGER PRIMARY KEY, Word TEXT); INSERT INTO Many SELECT * FROM Endless LIMIT 1000000");
+            using var session = TableEditorSession.Open(connection, "SQLITE", "", "Many");
+            string output = Path.Combine(root, "editor.xlsx"); File.WriteAllText(output, "old"); desktop.Save = output;
+            using var editor = new DataPieMaui.Components.TableEditor { Session = session, Desktop = desktop };
+            var export = editor.ExportExcelAsync(); await Task.Delay(300); Check(!export.IsCompleted, "The editor export was too short"); editor.Stop(); await export.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(File.ReadAllText(output) == "old" && Directory.GetFiles(root, "editor*").Length == 1 && !session.IsBusy, "The editor export left files or stayed busy");
+        });
+        await test("Canceling between rows rolls back the import in plain and encrypted databases", () =>
+        {
+            foreach (string password in new[] { "", "pw" })
+            {
+                string file = Path.Combine(root, $"rows{password}.db"), value = "Data Source=" + file;
+                if (password != "") value = ConnectionCredentials.WithSqlitePassword(value, password);
+                using (var access = DbAccessFactory.Create(value + ";FailIfMissing=False", "SQLITE")) access.ExecuteSql("CREATE TABLE Items(Id INTEGER, Word TEXT)");
+                using (var access = DbAccessFactory.Create(value, "SQLITE")) Rows(access, 700, "Items");
+                using (var access = DbAccessFactory.Create(value, "SQLITE")) Check(Convert.ToInt64(access.Rows("SELECT COUNT(*) FROM Items").Rows[0][0]) == 0, "Canceled rows were kept");
+            }
+            return Task.CompletedTask;
+        });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Canceling SQL Server imports and exports rolls back and leaves no locks", async () =>
+        {
+            string name = "DataPieCancel_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
+            using var master = new SqlConnection(server); master.Open();
+            void Master(string sql) { using var command = new SqlCommand(sql, master); command.ExecuteNonQuery(); }
+            Master($"CREATE DATABASE [{name}]");
+            try
+            {
+                using (var access = DbAccessFactory.Create(cs, "SQLSERVER")) access.ExecuteSql("CREATE TABLE Items(Id int, Word nvarchar(50))\nGO\nCREATE TABLE Numbers(Id int, Word float)\nGO\nCREATE VIEW Large AS SELECT a.object_id Id, a.name Word FROM sys.all_columns a CROSS JOIN sys.all_columns b CROSS JOIN sys.all_columns c");
+                int Rows0(string table) { using var access = DbAccessFactory.Create(cs, "SQLSERVER"); return Convert.ToInt32(access.Rows("SET LOCK_TIMEOUT 3000; SELECT COUNT(*) FROM " + table).Rows[0][0]); }
+                foreach (string table in new[] { "Items", "Numbers" })
+                    foreach (int rows in new[] { 0, 700, 60_000 })
+                    {
+                        using (var access = DbAccessFactory.Create(cs, "SQLSERVER")) Rows(access, rows, table);
+                        Check(Rows0(table) == 0, "Canceled rows were kept in " + table);
+                    }
+                // Another connection locks the table.
+                using (var other = new SqlConnection(cs))
+                {
+                    other.Open();
+                    // The first lock already stops reading the columns, the second one only the rows.
+                    foreach (string hint in new[] { "TABLOCKX", "TABLOCK, HOLDLOCK" })
+                    {
+                        using var hold = other.BeginTransaction(); using (var command = new SqlCommand($"SELECT COUNT(*) FROM Items WITH ({hint})", other, hold)) command.ExecuteNonQuery();
+                        using var access = DbAccessFactory.Create(cs, "SQLSERVER"); using var stop = new CancellationTokenSource(1500); var watch = System.Diagnostics.Stopwatch.StartNew();
+                        try { access.BulkInsert("Items", new CountingReader(5000, -1, null!), stop.Token); throw new Exception("Not canceled"); } catch (OperationCanceledException) { }
+                        Check(watch.Elapsed.TotalSeconds is > 1 and < 10, $"Canceling waited for a lock ({hint}): " + watch.Elapsed);
+                    }
+                }
+                using (var access = DbAccessFactory.Create(cs, "SQLSERVER")) { access.BulkInsert("Items", new CountingReader(5000, -1, null!), new CancellationTokenSource().Token); }
+                Check(Rows0("Items") == 5000, "Rows were lost by an import that can be canceled");
+                // A plain file database is copied without a wrapper.
+                using (var source = DbAccessFactory.Create(connection, "SQLITE")) using (var target = DbAccessFactory.Create(cs, "SQLSERVER")) using (var stop = new CancellationTokenSource(700))
+                {
+                    try { using var reader = source.GetDataReader("SELECT Id, Word FROM Endless", stop.Token); target.BulkInsert("Items", reader, stop.Token); throw new Exception("Not canceled"); } catch (OperationCanceledException) { }
+                }
+                Check(Rows0("Items") == 5000, "A canceled copy was kept");
+                foreach (string sql in new[] { "SELECT * FROM Large", "SELECT COUNT(*) N FROM Large", "SELECT Id, Word FROM Large ORDER BY Word" })
+                {
+                    string output = Path.Combine(root, "server.csv"); using var stop = new CancellationTokenSource(800); var watch = System.Diagnostics.Stopwatch.StartNew();
+                    try { using var access = DbAccessFactory.Create(cs, "SQLSERVER"); using var reader = access.GetDataReader(sql, stop.Token); CsvExporter.SaveCsv(reader, output); throw new Exception("Not canceled: " + sql); } catch (OperationCanceledException) { }
+                    Check(watch.Elapsed.TotalSeconds < 10 && Directory.GetFiles(root, "server*").Length == 0, "The canceled export was slow or left a file: " + sql);
+                }
+            }
+            finally { SqlConnection.ClearAllPools(); Master($"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+            await Task.CompletedTask;
+        });
+    }
+
+    /// <summary>Imports rows and cancels after some of them.</summary>
+    private static void Rows(IDbAccess access, int cancelAfter, string table)
+    {
+        using var source = new CancellationTokenSource();
+        try { access.BulkInsert(table, new CountingReader(200_000, cancelAfter, source.Cancel), source.Token); }
+        catch (OperationCanceledException) { return; }
+        throw new Exception($"The import into {table} was not canceled after {cancelAfter} rows");
+    }
+
+    private sealed class CountingReader(int rows, int stopAfter, Action stop) : ForwardingDataReader
+    {
+        private readonly DataTableReader shape = Shape();
+        private int row;
+        private static DataTableReader Shape() { var table = new DataTable(); table.Columns.Add("Id", typeof(int)); table.Columns.Add("Word", typeof(string)); return table.CreateDataReader(); }
+        protected override IDataReader Reader => shape;
+        public override bool Read() { if (row == stopAfter) stop(); return row++ < rows; }
+        public override object GetValue(int i) => i == 0 ? row : row.ToString();
+        public override bool IsDBNull(int i) => false;
+        public override void Dispose() => shape.Dispose();
+    }
+
+    private sealed class Desktop : IDesktopServices
+    {
+        public string? Save, Folder;
+        public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
+        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult(Save);
+        public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
+        public Task<string?> FolderAsync() => Task.FromResult(Folder);
+        public Task CopyTextAsync(string text) => Task.CompletedTask;
+        public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
+        public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;
+    }
+}

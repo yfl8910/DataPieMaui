@@ -57,7 +57,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         if (path == null) return;
         watch.Start();
         bool formatted = Context.Form.FormattedExcel;
-        await Task.Run(() => snapshot.Export(path, csv, formatted));
+        await Context.Operations.ExportAsync(cancellation => snapshot.Export(path, csv, formatted, cancellation));
         State.SetStatus($"Exported to {path}", $"已导出到 {path}", [Path.GetFullPath(path)]);
     });
 

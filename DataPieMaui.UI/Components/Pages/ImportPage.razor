@@ -84,7 +84,7 @@
         string path = Form.ImportPath;
         if (!File.Exists(path)) throw new FileNotFoundException(L("Select an existing file.", "请选择已有的文件。"));
         watch.Start();
-        await ImportIntoTableAsync(path, table, validateFieldLengths);
+        await Context.TableActions.ImportIntoAsync(path, table, validateFieldLengths, Form.ImportOptions.ReadOptions, watch);
     });
     public Task ImportDirectoryAsync() => Context.TableActions.ImportDirectoryAsync(Form.ImportFolder, SelectedImportTable(), Form.ImportOptions.ValidateLengths, Form.ImportOptions.ReadOptions);
     public Task ExportTemplateAsync() => RunAsync("Export template", async watch =>
@@ -106,7 +106,4 @@
     public Task ClearTableAsync() => Context.TableActions.ClearAsync(SelectedImportTable());
 
     private DBUtil.TableStruct SelectedImportTable() => TableSelection.Resolve(Database.Schema!.Tables, Required(Form.ImportTable, L("Select a table.", "请选择表。")), Type);
-
-    private Task ImportIntoTableAsync(string path, DBUtil.TableStruct table, bool validateFieldLengths)
-        => Context.TableActions.ImportIntoAsync(path, table, validateFieldLengths, Form.ImportOptions.ReadOptions);
 }
