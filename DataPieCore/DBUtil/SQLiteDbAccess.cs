@@ -12,7 +12,6 @@ namespace DBUtil
     {
         public string ConnectionString { get; }
         public IDbConnection conn { get; }
-        public DataBaseType DataBaseType => DataBaseType.SQLITE;
 
         private readonly bool reuseBulkConnection;
 
@@ -33,7 +32,7 @@ namespace DBUtil
         /// <returns>受影响的行数</returns>
         public int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default)
         {
-            ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
+            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             try
             {
                 using var cmd = SQLiteConnections.Command(strSql, (DbConnection)conn);
@@ -52,7 +51,7 @@ namespace DBUtil
     
         public IDataReader GetDataReader(string strSql) => OwnedDataReader.Open(this, strSql, 30);
         public void Dispose() => conn?.Dispose();
-        public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DataBaseType);
+        public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DatabaseTypes.SQLite);
 
         public int TruncateTable(string tableName)
         {
@@ -62,7 +61,7 @@ namespace DBUtil
 
         public bool BulkInsert(string tableName, IDataReader reader)
         {
-            ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
+            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             if (string.IsNullOrWhiteSpace(tableName)) throw new ArgumentException(nameof(tableName));
             if (reader == null) throw new ArgumentNullException(nameof(reader));
             var names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
@@ -166,7 +165,7 @@ namespace DBUtil
 
         internal int RunProcedure(string storedProcName, IDataParameter[] parameters, out int rowsAffected)
         {
-            ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
+            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             var script = SQLiteProcedureScripts.Load(ConnectionString, storedProcName);
             var bound = SQLiteProcedureScripts.Bind(script, parameters);
             try

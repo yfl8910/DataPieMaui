@@ -8,6 +8,14 @@ internal static class DialogLifecycleChecks
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("Every dialog form has a component that shows it", () =>
+        {
+            var views = DataPieMaui.Components.Shared.WorkspaceDialogView.Views;
+            foreach (var form in typeof(IDialogForm).Assembly.GetTypes().Where(type => type is { IsClass: true, IsAbstract: false }
+                && (type.IsAssignableTo(typeof(IDialogForm)) || type.IsAssignableTo(typeof(IDialogTask)))))
+                Check(views.TryGetValue(form, out var view) && view.Component.GetProperty("Form")?.PropertyType == form && view.Component.GetProperty("OnComplete") != null, "No component shows " + form.Name);
+            return Task.CompletedTask;
+        });
         await test("Unavailable confirmations cancel without dismissing a newer dialog", async () =>
         {
             var dialogs = new WorkspaceDialogs();
@@ -25,7 +33,7 @@ internal static class DialogLifecycleChecks
             var runner = new WorkspaceOperationRunner(state, dialogs);
             var command = new TaskCompletionSource<ProcedureExecutionResult>();
             var session = new ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [], _ => command.Task);
-            var operation = runner.RunAsync("Procedure", async _ => { await dialogs.ShowProcedureAsync(session); });
+            var operation = runner.RunAsync("Procedure", async _ => { await dialogs.ShowAsync(session); });
             session.Review(); var execution = session.ConfirmAsync();
             Check(!dialogs.TryCancelUnavailable(dialogs.Current!) && runner.IsRunning && !operation.IsCompleted, "Gate released during execution");
             command.SetResult(new(1, 0, new Dictionary<string, object>()));

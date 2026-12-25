@@ -1,37 +1,35 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<DefinitionEditorSession>
 @using DataPieMaui.Services.Shared
 
-<p class="definition-target">@L("Database:", "数据库：") <strong>@Session.Database</strong> · @(ObjectKind(Session.Target.Kind)): <strong>@Session.TargetName</strong></p>
-@if (!string.IsNullOrEmpty(Session.Error)) { <p class="callout danger" role="alert">@L(Session.Error, Session.ChineseError)</p> }
-@if (!string.IsNullOrEmpty(Session.Message)) { <p role="status">@L(Session.Message, Session.ChineseMessage)</p> }
-@if (Session.DiscardAction is not null)
+<p class="definition-target">@L("Database:", "数据库：") <strong>@Form.Database</strong> · @(ObjectKind(Form.Target.Kind)): <strong>@Form.TargetName</strong></p>
+@if (!string.IsNullOrEmpty(Form.Error)) { <p class="callout danger" role="alert">@L(Form.Error, Form.ChineseError)</p> }
+@if (!string.IsNullOrEmpty(Form.Message)) { <p role="status">@L(Form.Message, Form.ChineseMessage)</p> }
+@if (Form.DiscardAction is not null)
 {
     <p role="alert">@L("Discard your unsaved changes?", "放弃未保存的更改吗？")</p>
-    <div class="actions"><button @onclick="Discard">@L("Discard changes", "放弃更改")</button><button @onclick="Session.KeepEditing">@L("Keep editing", "继续编辑")</button></div>
+    <div class="actions"><button @onclick="Discard">@L("Discard changes", "放弃更改")</button><button @onclick="Form.KeepEditing">@L("Keep editing", "继续编辑")</button></div>
 }
-else if (Session.ReviewSql is not null)
+else if (Form.ReviewSql is not null)
 {
     <p>@L("Review the changes below. Confirm save updates the definition. Procedure scripts are not executed.", "请检查下方的更改。确认保存后只会更新定义。")</p>
-    <pre class="definition-diff" tabindex="0" aria-label="@L("Definition changes", "定义更改")">@foreach (var line in Session.Difference()) { <span class="@line.Kind">@line.Text@("\n")</span> }</pre>
-    <details><summary>@L("Full SQL to be saved", "将保存的完整 SQL")</summary><SqlDefinitionView Sql="@Session.ReviewSql" /></details>
-    <div class="actions"><button class="primary" disabled="@Session.Saving" @onclick="Session.ConfirmSaveAsync">@(Session.Saving ? L("Saving…", "正在保存…") : L("Confirm save", "确认保存"))</button><button disabled="@Session.Saving" @onclick="Session.BackToEdit">@L("Back to editing", "返回编辑")</button></div>
+    <pre class="definition-diff" tabindex="0" aria-label="@L("Definition changes", "定义更改")">@foreach (var line in Form.Difference()) { <span class="@line.Kind">@line.Text@("\n")</span> }</pre>
+    <details><summary>@L("Full SQL to be saved", "将保存的完整 SQL")</summary><SqlDefinitionView Sql="@Form.ReviewSql" /></details>
+    <div class="actions"><button class="primary" disabled="@Form.Saving" @onclick="Form.ConfirmSaveAsync">@(Form.Saving ? L("Saving…", "正在保存…") : L("Confirm save", "确认保存"))</button><button disabled="@Form.Saving" @onclick="Form.BackToEdit">@L("Back to editing", "返回编辑")</button></div>
 }
-else if (Session.Editing)
+else if (Form.Editing)
 {
-    <label>@L("SQL definition", "SQL 定义")<textarea class="definition-editor" @bind="Session.Draft" @bind:event="oninput" spellcheck="false" disabled="@Session.Saving"></textarea></label>
-    <div class="actions"><button disabled="@(Session.Saving || string.IsNullOrWhiteSpace(Session.Draft))" @onclick="Session.FormatDraft">@L("Format SQL", "格式化 SQL")</button><button class="primary" disabled="@(!Session.Dirty || Session.Saving)" @onclick="Session.Review">@L("Save changes…", "保存更改…")</button><button disabled="@Session.Saving" @onclick="Session.CancelEditing">@L("Cancel editing", "取消编辑")</button></div>
+    <label>@L("SQL definition", "SQL 定义")<textarea class="definition-editor" @bind="Form.Draft" @bind:event="oninput" spellcheck="false" disabled="@Form.Saving"></textarea></label>
+    <div class="actions"><button disabled="@(Form.Saving || string.IsNullOrWhiteSpace(Form.Draft))" @onclick="Form.FormatDraft">@L("Format SQL", "格式化 SQL")</button><button class="primary" disabled="@(!Form.Dirty || Form.Saving)" @onclick="Form.Review">@L("Save changes…", "保存更改…")</button><button disabled="@Form.Saving" @onclick="Form.CancelEditing">@L("Cancel editing", "取消编辑")</button></div>
 }
 else
 {
-    <SqlDefinitionView Sql="@Session.Original.Sql" />
-    @if (Session.Original.CanEdit) { <button @onclick="Session.BeginEdit">@L("Edit", "编辑")</button> }
-    else if (!string.IsNullOrEmpty(Session.Original.EditRestriction)) { <p class="muted">@L(Session.Original.EditRestriction, Session.Original.ChineseEditRestriction)</p> }
+    <SqlDefinitionView Sql="@Form.Original.Sql" />
+    @if (Form.Original.CanEdit) { <button @onclick="Form.BeginEdit">@L("Edit", "编辑")</button> }
+    else if (!string.IsNullOrEmpty(Form.Original.EditRestriction)) { <p class="muted">@L(Form.Original.EditRestriction, Form.Original.ChineseEditRestriction)</p> }
 }
-<div class="actions dialog-actions"><button data-dismiss disabled="@Session.Saving" @onclick="Close">@L("Close", "关闭")</button></div>
+<div class="actions dialog-actions"><button data-dismiss disabled="@Form.Saving" @onclick="Close">@L("Close", "关闭")</button></div>
 
 @code {
-    [Parameter, EditorRequired] public DefinitionEditorSession Session { get; set; } = default!;
-    [Parameter] public EventCallback OnClose { get; set; }
-    private async Task Close() { if (Session.RequestClose()) await OnClose.InvokeAsync(); }
-    private async Task Discard() { if (Session.Discard()) await OnClose.InvokeAsync(); }
+    private async Task Close() { if (Form.RequestClose()) await OnComplete.InvokeAsync(true); }
+    private async Task Discard() { if (Form.Discard()) await OnComplete.InvokeAsync(true); }
 }

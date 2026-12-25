@@ -11,7 +11,7 @@ internal sealed class ConnectionDraft
     private readonly (string Server, string Database, string Authentication, string UserName, string Path, bool ReadOnly) loaded;
 
     public int Id => original.Id;
-    public bool IsSqlite => original.Dbtype == "SQLITE";
+    public bool IsSqlite => original.Dbtype == DatabaseTypes.SQLite;
     public string Name { get; set; }
     public string Server { get; set; } = "";
     public string Database { get; set; } = "";
@@ -67,7 +67,7 @@ internal sealed class ConnectionDraft
         if (IsSqlite)
             return new SQLiteConnectionStringBuilder(damaged ? "" : original.ConnectionStrings) { DataSource = Path.Trim(), FailIfMissing = true }.ToString();
         if (damaged)
-            return new DBConfig { ProviderName = "SQLSERVER", ServerName = Server.Trim(), DataBase = Database.Trim(), ValidataType = Authentication, UserName = UserName.Trim(), UserPwd = Password }.GetConstring();
+            return new DBConfig { ProviderName = DatabaseTypes.SqlServer, ServerName = Server.Trim(), DataBase = Database.Trim(), ValidataType = Authentication, UserName = UserName.Trim(), UserPwd = Password }.GetConstring();
         var builder = new SqlConnectionStringBuilder(original.ConnectionStrings) { DataSource = Server.Trim(), InitialCatalog = Database.Trim() };
         if (Authentication == "Windows")
         {

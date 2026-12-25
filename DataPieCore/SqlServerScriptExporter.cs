@@ -56,7 +56,7 @@ public static class SqlServerScriptExporter
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
-    private static string Q(string name) => SqlQueryBuilder.QuoteIdentifier(name, "SQLSERVER");
+    private static string Q(string name) => SqlQueryBuilder.QuoteIdentifier(name, DatabaseTypes.SqlServer);
     private static string Qualified(string schema, string name) => Q(schema) + "." + Q(name);
     private static string Comment(string text) => text.Replace("\r", " ").Replace("\n", " ");
     internal static SqlServerScriptResult Generate(Snapshot snapshot)
@@ -128,7 +128,7 @@ public static class SqlServerScriptExporter
         foreach (string schema in snapshot.Schemas.Where(s => s != "dbo" && s != "sys" && s != "INFORMATION_SCHEMA").Distinct().OrderBy(s => s, StringComparer.Ordinal))
         {
             string statement = "CREATE SCHEMA " + Q(schema) + " AUTHORIZATION [dbo]";
-            header.AppendLine("IF SCHEMA_ID(N'" + schema.Replace("'", "''") + "') IS NULL EXEC(N'" + statement.Replace("'", "''") + "');\nGO\n");
+            header.AppendLine("IF SCHEMA_ID(N" + SqlQueryBuilder.TextValue(schema) + ") IS NULL EXEC(N" + SqlQueryBuilder.TextValue(statement) + ");\nGO\n");
         }
         return new(header.Append(output).ToString(), tableCount, viewCount, procedureCount, warnings);
     }
@@ -139,7 +139,7 @@ public static class SqlServerScriptExporter
         if (string.IsNullOrEmpty(column.Type)) throw new InvalidOperationException("column type unavailable: " + column.Name);
         string type = column.Type.ToLowerInvariant();
         var info = new Column { Type = type, MaxLength = column.Length, Precision = column.Precision, Scale = column.Scale };
-        sql += " " + info.DisplayType("SQLSERVER");
+        sql += " " + info.DisplayType(DatabaseTypes.SqlServer);
         if (column.Collation != null && !string.Equals(column.Collation, databaseCollation, StringComparison.OrdinalIgnoreCase)
             && type is "char" or "varchar" or "nchar" or "nvarchar" or "text" or "ntext" or "sysname") sql += " COLLATE " + Q(column.Collation);
         if (column.IdentitySeed != null)

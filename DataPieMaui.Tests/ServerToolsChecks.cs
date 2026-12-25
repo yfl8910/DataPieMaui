@@ -71,9 +71,9 @@ internal static class ServerToolsChecks
                 context.Dialogs.Changed += () =>
                 {
                     if (context.Dialogs.Current is not { } dialog) return;
-                    if (dialog.ServerBackup is { Result: null } form) { form.Path = "x"; Check(!form.Valid, "Invalid path was accepted"); form.Path = path; edit?.Invoke(form); context.Dialogs.Complete(accept); }
-                    else if (dialog.ServerBackup is { } finished) { result = finished.Result; context.Dialogs.Complete(true); }
-                    else if (dialog.TableSpace is { } space) { space.Chosen = accept ? space.Space.Tables.Single(t => t.Schema == "s.x") : null; context.Dialogs.Complete(accept); }
+                    if (dialog.Form is ServerBackupForm { Result: null } form) { form.Path = "x"; Check(!form.Valid, "Invalid path was accepted"); form.Path = path; edit?.Invoke(form); context.Dialogs.Complete(accept); }
+                    else if (dialog.Form is ServerBackupForm finished) { result = finished.Result; context.Dialogs.Complete(true); }
+                    else if (dialog.Form is TableSpaceForm space) { space.Chosen = accept ? space.Space.Tables.Single(t => t.Schema == "s.x") : null; context.Dialogs.Complete(accept); }
                     else { shown = dialog.ChineseMessage!; context.Dialogs.Complete(true); }
                 };
                 static Task Within(Task task) => task.WaitAsync(TimeSpan.FromSeconds(30));

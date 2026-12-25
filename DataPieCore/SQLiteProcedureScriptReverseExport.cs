@@ -62,7 +62,7 @@ internal static partial class SQLiteProcedureScripts
                     declarations.Add("IF "+SQLiteToTSql.Expression(assignment.Left)+" "+assignment.Operator+" "+SQLiteToTSql.Expression(assignment.Right)+" SET "+assignment.Target+" = "+SQLiteToTSql.Expression(assignment.Expression)+";");
                 }
                 string parameters=string.Join(",\n",metadata.Parameters.Select(p=>p.Name+" "+ReverseType(p.Type)+(p.HasDefault?" = "+DefaultLiteral(p):"")));
-                result.Add("CREATE OR ALTER PROCEDURE [dbo].["+name.Replace("]","]]")+"]\n"+parameters+"\nAS\nBEGIN\nSET NOCOUNT ON;\n"+string.Join("\n",declarations)+"\n"+body+";\nEND;");
+                result.Add("CREATE OR ALTER PROCEDURE [dbo]."+SqlQueryBuilder.SqlServerName(name)+"\n"+parameters+"\nAS\nBEGIN\nSET NOCOUNT ON;\n"+string.Join("\n",declarations)+"\n"+body+";\nEND;");
                 warnings.Add(name+": translated from current SQLite script; review SQL Server type, collation and NULL semantics before execution.");
             }
             catch(Exception ex) when(ex is NotSupportedException || ex is IOException || ex is JsonException || ex is FormatException || ex is InvalidOperationException)
@@ -83,6 +83,6 @@ internal static partial class SQLiteProcedureScripts
             return p.DefaultValue;
         }
         if(p.Type==DbType.Binary)throw new NotSupportedException("Binary defaults require manual conversion.");
-        return "N'"+p.DefaultValue.Replace("'","''")+"'";
+        return "N"+SqlQueryBuilder.TextValue(p.DefaultValue);
     }
 }

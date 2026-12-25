@@ -17,7 +17,7 @@ public sealed record SqlServerBackupPlan(string Database, long UsedMb, bool Hist
     }
 
     /// <summary>A copy-only backup does not disturb scheduled differential or log backups.</summary>
-    public string Sql(string path) => $"BACKUP DATABASE [{Database.Replace("]", "]]")}]\nTO DISK = N'{path.Replace("'", "''")}'\nWITH COPY_ONLY, CHECKSUM,{(Compress ? " COMPRESSION," : "")} STATS = 5;";
+    public string Sql(string path) => $"BACKUP DATABASE {SqlQueryBuilder.SqlServerName(Database)}\nTO DISK = N{SqlQueryBuilder.TextValue(path)}\nWITH COPY_ONLY, CHECKSUM,{(Compress ? " COMPRESSION," : "")} STATS = 5;";
 
     public static bool ValidPath(string? path) => path is { Length: > 4 and <= 259 } && !path.Any(char.IsControl) && path.Trim() == path && path.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)
         && (path.StartsWith(@"\\") || path[0] == '/' || char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/');
@@ -85,7 +85,7 @@ public static class SqlServerBackup
         progress?.Invoke(100);
 
         bool verified = true;
-        command.CommandText = $"RESTORE VERIFYONLY FROM DISK = N'{path.Replace("'", "''")}' WITH CHECKSUM";
+        command.CommandText = $"RESTORE VERIFYONLY FROM DISK = N{SqlQueryBuilder.TextValue(path)} WITH CHECKSUM";
         try { DbCommandCancellation.ExecuteNonQuery(command, cancellation); }
         // Checking needs the right to create databases, which the backup itself does not.
         catch (SqlException ex) when (ex.Errors.Cast<SqlError>().Any(error => error.Number is 262 or 3110)) { verified = false; }

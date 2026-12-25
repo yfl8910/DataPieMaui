@@ -49,7 +49,7 @@ public static class SqlCompletion
         Func<SqlObjectName, Task<IReadOnlyList<string>>> readColumns)
     {
         if (caret < 0 || caret > sql.Length) return null;
-        bool sqlServer = databaseType == "SQLSERVER";
+        bool sqlServer = databaseType == DatabaseTypes.SqlServer;
         var all = Scan(sql);
         // Text, comments, quoted names and the middle of a word are left alone.
         if (all.Any(t => t.Start < caret && (caret < t.End || caret == t.End && t.Open) && t.Kind != Kind.Symbol)) return null;

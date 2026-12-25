@@ -17,7 +17,7 @@
         <div id="object-browser-list-panel" hidden="@sidebarHidden">
             <div class="object-browser-source-row">
                 <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
-                @if (Type == "SQLITE") { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button>
+                @if (Type == DatabaseTypes.SQLite) { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button>
                     <details class="object-browser-more">
                         <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
                         <div>
@@ -123,7 +123,7 @@
                 @if (selected.Kind == "Procedure") { <button @onclick="RunSelectedProcedureAsync">@L("Run", "运行")</button> }
                 <button @onclick="ShowDefinitionAsync">@L("View definition", "查看定义")</button>
             </div>
-            @if (selected.Kind == "Procedure" && Type == "SQLSERVER") { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
+            @if (selected.Kind == "Procedure" && Type == DatabaseTypes.SqlServer) { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
         }
         @if (awaitingPreview)
         {
@@ -219,7 +219,7 @@
         if (indexedObjects == null || !ReferenceEquals(indexedSchema, schema) || indexedTableCount != tableCount
             || !ReferenceEquals(indexedDefinitions, definitions))
         {
-            indexedObjects = (schema?.Tables.Select(t => new DefinitionObject("Table", Type == "SQLSERVER" ? t.TableSchemaName : "main", t.Name)) ?? [])
+            indexedObjects = (schema?.Tables.Select(t => new DefinitionObject("Table", Type == DatabaseTypes.SqlServer ? t.TableSchemaName : "main", t.Name)) ?? [])
                 .Concat(definitions).OrderBy(o => o.Schema).ThenBy(o => o.Name).ToLookup(o => o.Kind);
             indexedSchema = schema;
             indexedTableCount = tableCount;
@@ -249,7 +249,7 @@
     private TableStruct SelectedTable()
     {
         if (selected is not { Kind: "Table" } item) throw new InvalidOperationException(L("Select a table.", "请选择表。"));
-        return Database.Schema!.Tables.SingleOrDefault(t => t.Name == item.Name && (Type != "SQLSERVER" || t.TableSchemaName == item.Schema))
+        return Database.Schema!.Tables.SingleOrDefault(t => t.Name == item.Name && (Type != DatabaseTypes.SqlServer || t.TableSchemaName == item.Schema))
             ?? throw new InvalidOperationException(L("The table is no longer available. Refresh the schema.", "此表已不可用，请刷新数据库结构。"));
     }
     public Task ImportSelectedTableAsync() => AfterPreviewAsync(async table =>
@@ -289,13 +289,13 @@
     {
         var table = SelectedTable();
         await Context.TableActions.DropAsync(table);
-        if (!Database.Schema!.Tables.Any(t => t.Name == table.Name && (Type != "SQLSERVER" || t.TableSchemaName == table.TableSchemaName)))
+        if (!Database.Schema!.Tables.Any(t => t.Name == table.Name && (Type != DatabaseTypes.SqlServer || t.TableSchemaName == table.TableSchemaName)))
         { selected = null; columns = []; showStructure = false; objectPreview = null; previewError = null; }
     }
     public Task EditSelectedTableAsync() => Context.Operations.RunReadAsync("Open table editor", async watch =>
     {
         if (selected is not { Kind: "Table" } item) return;
-        var table = Database.Schema!.Tables.SingleOrDefault(t => t.Name == item.Name && (Type != "SQLSERVER" || t.TableSchemaName == item.Schema))
+        var table = Database.Schema!.Tables.SingleOrDefault(t => t.Name == item.Name && (Type != DatabaseTypes.SqlServer || t.TableSchemaName == item.Schema))
             ?? throw new InvalidOperationException(L("The table is no longer available. Refresh the schema.", "此表已不可用，请刷新数据库结构。"));
         await OpenTableEditorAsync(table, watch);
     });
@@ -335,7 +335,7 @@
                     var result = await Task.Run(() =>
                     {
                         string name = ObjectSqlName(item, connection.DatabaseType);
-                        string sql = connection.DatabaseType == "SQLSERVER" ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
+                        string sql = connection.DatabaseType == DatabaseTypes.SqlServer ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
                         return QueryPreview.Load(connection.ConnectionString, connection.DatabaseType,
                             sql, 100, cancellation.Token, commandTimeout: 30);
                     });
@@ -360,7 +360,7 @@
         disposed = true;
         previewCancellation?.Cancel();
     }
-    private static string ObjectSqlName(DefinitionObject item, string type) => type == "SQLSERVER"
+    private static string ObjectSqlName(DefinitionObject item, string type) => type == DatabaseTypes.SqlServer
         ? SqlQueryBuilder.QuoteIdentifier(item.Schema, type) + "." + SqlQueryBuilder.QuoteIdentifier(item.Name, type)
         : SqlQueryBuilder.QuoteIdentifier(item.Name, type);
     public void OpenSql()
@@ -387,7 +387,7 @@
         int version = selectionVersion;
         var structure = Context.Structure.Open(table);
         IReadOnlyList<Column> loaded;
-        if (Type == "SQLITE") loaded = await Task.Run(() => { using var access = (SQLiteDbAccess)Database.OpenAccess(); return access.ReadSchemaColumns(item.Name); });
+        if (Type == DatabaseTypes.SQLite) loaded = await Task.Run(() => { using var access = (SQLiteDbAccess)Database.OpenAccess(); return access.ReadSchemaColumns(item.Name); });
         else
         {
             await Database.EnsureColumnsAsync(table);

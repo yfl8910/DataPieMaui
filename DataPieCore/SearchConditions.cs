@@ -56,7 +56,7 @@ public static class SearchConditions
     public static string ContainsValue(string text, string provider)
     {
         string literal = text.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_");
-        if (provider == "SQLSERVER") literal = literal.Replace("[", "![");
+        if (provider == DatabaseTypes.SqlServer) literal = literal.Replace("[", "![");
         return "%" + literal + "%";
     }
     public static void Bind(IDbCommand command, IEnumerable<SearchParameter> parameters)

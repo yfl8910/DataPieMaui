@@ -1,3 +1,4 @@
+using DataPieCore;
 using Microsoft.Data.SqlClient;
 using System.Data.SQLite;
 
@@ -15,8 +16,8 @@ namespace DataPieMaui.Services
         public string GetSQLmasterConstring() => BuildSqlServerConnection("master", false);
         public string GetConstring() => ProviderName switch
         {
-            "SQLSERVER" => BuildSqlServerConnection(DataBase, true),
-            "SQLITE" => Shared.ConnectionCredentials.WithSqlitePassword(new SQLiteConnectionStringBuilder { DataSource = DataBase }.ToString(), UserPwd),
+            DatabaseTypes.SqlServer => BuildSqlServerConnection(DataBase, true),
+            DatabaseTypes.SQLite => Shared.ConnectionCredentials.WithSqlitePassword(new SQLiteConnectionStringBuilder { DataSource = DataBase }.ToString(), UserPwd),
             _ => throw new NotSupportedException("Unsupported database type.")
         };
 

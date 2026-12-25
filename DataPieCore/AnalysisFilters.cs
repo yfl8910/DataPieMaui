@@ -39,7 +39,7 @@ public static class AnalysisFilters
         IReadOnlyList<SearchColumn> allText, out IReadOnlyCollection<string> matchColumns)
     {
         // Reuse the database compiler for validation and type checking before changing the active preview.
-        Build(config, "SQLITE", resolve, allText);
+        Build(config, DatabaseTypes.SQLite, resolve, allText);
         var usedColumns = new HashSet<string>(StringComparer.Ordinal);
         Func<AnalysisFilterRule, Func<Func<string, object>, bool>> compile = rule =>
         {
@@ -85,7 +85,7 @@ public static class AnalysisFilters
         var parameters = new List<SearchParameter>(); var groups = new List<string>();
         string Add(object value)
         {
-            int limit = provider == "SQLITE" ? 900 : 1800;
+            int limit = provider == DatabaseTypes.SQLite ? 900 : 1800;
             if (parameters.Count >= limit) throw new ArgumentException("Too many filter values. Bound-value limit: " + limit);
             string id = "@af" + parameters.Count; parameters.Add(new(id, value)); return id;
         }

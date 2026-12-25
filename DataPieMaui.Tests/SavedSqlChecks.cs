@@ -49,13 +49,13 @@ internal static class SavedSqlChecks
             var steps = new Queue<Func<WorkspaceDialog, bool>>();
             context.Dialogs.Changed += () => { if (context.Dialogs.Current is { } dialog) context.Dialogs.Complete(steps.Dequeue()(dialog)); };
             async Task Use(params Func<WorkspaceDialog, bool>[] next) { foreach (var step in next) steps.Enqueue(step); await page.UseSavedSqlAsync(null).WaitAsync(TimeSpan.FromSeconds(20)); Check(steps.Count == 0 && !context.State.Busy, $"{steps.Count} dialogs did not open"); }
-            Func<WorkspaceDialog, bool> Pick(SavedSqlAction action, Action<SavedSqlForm>? change = null) => dialog => { var form = dialog.SavedSql!; change?.Invoke(form); form.Action = action; return true; };
-            Func<WorkspaceDialog, bool> Edit(string name, Action<SavedSqlEditForm>? change = null) => dialog => { dialog.SavedSqlEdit!.Name = name; change?.Invoke(dialog.SavedSqlEdit); return true; };
+            Func<WorkspaceDialog, bool> Pick(SavedSqlAction action, Action<SavedSqlForm>? change = null) => dialog => { var form = (SavedSqlForm)dialog.Form!; change?.Invoke(form); form.Action = action; return true; };
+            Func<WorkspaceDialog, bool> Edit(string name, Action<SavedSqlEditForm>? change = null) => dialog => { var form = (SavedSqlEditForm)dialog.Form!; form.Name = name; change?.Invoke(form); return true; };
             static bool Close(WorkspaceDialog dialog) => false;
 
             context.Form.Sql = "SELECT * FROM T WHERE Name='{{name}}' OR Id IN ({{ids}})";
             await Use(Pick(SavedSqlAction.Add, f => Check(f.HasEditorSql && f.Items.Count == 0 && !f.Ready, "Empty list is wrong")), Edit("find"),
-                dialog => { Check(dialog.SavedSql is { Selected.Name: "find", Ready: false } f && f.Missing.SequenceEqual(["name", "ids"]), "Saved entry is not selected"); return false; });
+                dialog => { Check(dialog.Form is SavedSqlForm { Selected.Name: "find", Ready: false } f && f.Missing.SequenceEqual(["name", "ids"]), "Saved entry is not selected"); return false; });
             // Running shows the result and keeps the editor.
             string editor = context.Form.Sql;
             await Use(Pick(SavedSqlAction.Run, f => { f.Values["name"] = "O'Neil"; f.Values["ids"] = "3"; }));
@@ -66,7 +66,7 @@ internal static class SavedSqlChecks
 
             // Changes ask first, as they do in the editor.
             context.Form.Sql = "DELETE FROM T WHERE Id={{id}}"; int asked = 0; long Rows() { using var db = new SQLiteConnection("Data Source=" + file); db.Open(); using var count = new SQLiteCommand("SELECT COUNT(*) FROM T", db); return (long)count.ExecuteScalar()!; }
-            await Use(Pick(SavedSqlAction.Add), Edit("FIND"), dialog => { Check(dialog.SavedSqlEdit!.NameTaken, "Used name was not reported"); dialog.SavedSqlEdit.Name = "remove"; return !dialog.SavedSqlEdit.NameTaken; },
+            await Use(Pick(SavedSqlAction.Add), Edit("FIND"), dialog => { var form = (SavedSqlEditForm)dialog.Form!; Check(form.NameTaken, "Used name was not reported"); form.Name = "remove"; return !form.NameTaken; },
                 Pick(SavedSqlAction.Run, f => f.Values["id"] = "1"), dialog => { asked++; Check(dialog.Sql == "DELETE FROM T WHERE Id=1", "Confirmation shows other SQL: " + dialog.Sql); return false; });
             Check(asked == 1 && Rows() == 3, "A declined change ran");
             await Use(Pick(SavedSqlAction.Run), _ => true); Check(Rows() == 2, "An accepted change did not run: " + queries.Active.Error);
@@ -79,10 +79,10 @@ internal static class SavedSqlChecks
             // Editing keeps the other values, and deleting asks.
             await Use(Pick(SavedSqlAction.Edit, f => { Check(f.Selected!.Name == "remove", "Last choice was not kept"); f.Select(f.Items.Single(i => i.Name == "find")); f.Values["name"] = "typed"; }), Edit("find 2", f => f.Sql += " AND {{more}}"),
                 Pick(SavedSqlAction.Delete, f => Check(f.Selected!.Name == "find 2" && f.Values["name"] == "typed" && f.Missing.SequenceEqual(["more"]), "Editing lost values")), Close,
-                Pick(SavedSqlAction.Delete), dialog => dialog.Danger, dialog => { Check(dialog.SavedSql!.Items.Single().Name == "remove", "Delete is wrong"); return false; });
+                Pick(SavedSqlAction.Delete), dialog => dialog.Danger, dialog => { Check(((SavedSqlForm)dialog.Form!).Items.Single().Name == "remove", "Delete is wrong"); return false; });
 
             var again = new WorkspaceController(new TableStructureChecks.NoDesktop(), path).Context; await again.Database.ConnectAsync(new DatabaseConnectionInfo("SQLITE", "Data Source=" + file, "page"));
-            again.Dialogs.Changed += () => { if (again.Dialogs.Current?.SavedSql is { } form) { Check(form.Selected is { Name: "remove" } && form.Values["id"] == "1", "A restart lost the statement"); again.Dialogs.Complete(false); } };
+            again.Dialogs.Changed += () => { if (again.Dialogs.Current?.Form is SavedSqlForm form) { Check(form.Selected is { Name: "remove" } && form.Values["id"] == "1", "A restart lost the statement"); again.Dialogs.Complete(false); } };
             Check(await again.SavedSql.ChooseAsync("") == null, "Closing chose a statement");
         });
     }

@@ -45,7 +45,7 @@ public static class SqlRisk
 
     public static IReadOnlyList<SqlWarning> Analyze(string sql, string databaseType)
     {
-        bool sqlServer = databaseType == "SQLSERVER";
+        bool sqlServer = databaseType == DatabaseTypes.SqlServer;
         List<SQLiteTableSql.Token> tokens;
         try { tokens = SQLiteTableSql.Tokenize(sql ?? "", sqlServer); }
         // The database rejects unterminated text.
@@ -119,7 +119,7 @@ public static class SqlRisk
     /// <summary>Whether running the SQL may change the database. Unknown statements count as changes; SQL that cannot run does not.</summary>
     public static bool MayChange(string sql, string databaseType)
     {
-        bool sqlServer = databaseType == "SQLSERVER";
+        bool sqlServer = databaseType == DatabaseTypes.SqlServer;
         List<SQLiteTableSql.Token> tokens;
         try { tokens = SQLiteTableSql.Tokenize(sql ?? "", sqlServer); }
         catch (FormatException) { return false; }

@@ -1,3 +1,4 @@
+using DataPieCore;
 using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
 using System.Collections.Generic;
@@ -15,7 +16,7 @@ namespace DBUtil
             if (item.Kind == "Procedure")
             {
                 var script = DataPieCore.SQLiteProcedureScripts.ReadDefinition(ConnectionString, item.Name);
-                return DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, "SQLITE") ? script with { CanEdit = false, EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" } : script;
+                return DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SQLite) ? script with { CanEdit = false, EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" } : script;
             }
             if (item.Kind != "View" || item.Schema != "main") throw new ArgumentException("Unsupported definition object.");
             if (conn.State != ConnectionState.Open) conn.Open();
@@ -31,7 +32,7 @@ namespace DBUtil
 
         public ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft)
         {
-            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, "SQLITE");
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             DataPieCore.SQLiteDefinitionValidator.Prepare(item, draft);
             if (item.Kind == "Procedure") return DataPieCore.SQLiteProcedureScripts.SaveDefinition(ConnectionString, item.Name, original, draft);
             if (conn.State != ConnectionState.Open) conn.Open();
@@ -187,7 +188,7 @@ namespace DBUtil
 
         private static List<Column> ReadSchemaColumns(DbConnection connection, string tableName)
         {
-            string quoted = DataPieCore.SqlQueryBuilder.QuoteIdentifier(tableName, "SQLITE");
+            string quoted = DataPieCore.SqlQueryBuilder.QuoteIdentifier(tableName, DatabaseTypes.SQLite);
             var columns = new List<Column>();
             using (var command = SQLiteConnections.Command("PRAGMA main.table_xinfo(" + quoted + ")", connection))
             using (var reader = command.ExecuteReader())

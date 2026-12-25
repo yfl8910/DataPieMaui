@@ -7,7 +7,7 @@ namespace DataPieMaui.Services.Shared;
 public sealed class DefinitionEditorSession(
     DefinitionObject target, ObjectDefinition original, string database,
     Func<ObjectDefinition, string, Task<ObjectDefinition>> save,
-    Func<string, string>? prepare = null)
+    Func<string, string>? prepare = null) : IDialogTask
 {
     public DefinitionObject Target { get; } = target;
     // Only SQLite supplies its own validator; its schema is always "main".
@@ -22,6 +22,8 @@ public sealed class DefinitionEditorSession(
     }
     public bool Editing { get; private set; }
     public bool Saving { get; private set; }
+    bool IDialogTask.Running => Saving;
+    bool IDialogTask.CanClose => !Saving && !Dirty;
     public event Action? BecameIdle;
     public bool Dirty => Draft != Original.Sql;
     public string? ReviewSql { get; private set; }

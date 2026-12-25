@@ -6,7 +6,7 @@ namespace DataPieMaui.Services.Shared;
 /// <summary>Database backups and confirmed column and index changes.</summary>
 public sealed class TableStructureService(WorkspaceContext context)
 {
-    private bool SQLite => context.Database.Connection?.DatabaseType == "SQLITE";
+    private bool SQLite => context.Database.Connection?.DatabaseType == DatabaseTypes.SQLite;
     internal Func<TableStruct, bool> IsEditing { get; set; } = _ => false;
 
     /// <summary>Whether a table editor is open. Its drafts refer to the current rows of the file.</summary>
@@ -47,7 +47,7 @@ public sealed class TableStructureService(WorkspaceContext context)
         string connection = context.Database.Connection!.ConnectionString;
         option.Enabled = true;
         var form = new RestoreForm(await Task.Run(() => SQLiteBackup.List(connection)), option, () => context.Desktop.OpenAsync(".db", ".sqlite", ".sqlite3"));
-        if (!await context.Dialogs.ShowRestoreAsync(form) || form.Path is not { } path) return;
+        if (!await context.Dialogs.ShowAsync(form) || form.Path is not { } path) return;
         watch.Start();
         string? saved = await BackupAsync(option);
         string kept = saved == null ? "" : " Backup of the previous content: " + saved, chineseKept = saved == null ? "" : "恢复前的备份：" + saved;
@@ -122,7 +122,7 @@ public sealed class TableStructureService(WorkspaceContext context)
             RejectOpenEditor(table);
             var structure = Open(table);
             string? backup = null;
-            while (await context.Dialogs.ShowStructureAsync(form))
+            while (await context.Dialogs.ShowAsync(form))
             {
                 form.Error = form.ChineseError = null;
                 try

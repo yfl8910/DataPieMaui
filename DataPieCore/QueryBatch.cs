@@ -24,7 +24,7 @@ internal static class QueryBatch
     {
         cancellation.ThrowIfCancellationRequested();
         ConnectionAccess.EnsureQueryAllowed(connectionString, databaseType, sql);
-        bool sqlServer = databaseType == "SQLSERVER";
+        bool sqlServer = databaseType == DatabaseTypes.SqlServer;
         var items = new List<QueryBatchItem>();
         int omitted = 0;
         long? affected = null;

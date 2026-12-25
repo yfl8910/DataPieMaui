@@ -62,7 +62,7 @@
             <div class="dialog-header"><h2 id="editor-dialog-title">@L("Import file", "导入文件")</h2><button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="RequestClose" disabled="@Session.IsBusy">×</button></div>
             <div class="dialog-body">
                 <p>@ConnectionLabel</p>
-                <TableImportView Options="importOptions!" Disabled="Session.IsBusy" OnComplete="CompleteImportAsync" />
+                <TableImportView Form="importOptions!" Disabled="Session.IsBusy" OnComplete="CompleteImportAsync" />
                 @if (!string.IsNullOrEmpty(dialogError)) { <div class="dialog-error" role="alert">@dialogError</div> }
             </div>
         </section>

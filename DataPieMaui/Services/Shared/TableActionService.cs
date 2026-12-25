@@ -4,8 +4,10 @@ using System.Diagnostics;
 
 namespace DataPieMaui.Services.Shared;
 
-public sealed class TableImportOptions(string table, Func<Task<string?>> browse, Func<Task<string?>> browseFolder)
+public sealed class TableImportOptions(string table, Func<Task<string?>> browse, Func<Task<string?>> browseFolder) : IDialogForm
 {
+    public string Title => "Import file";
+    public string ChineseTitle => "导入文件";
     public string Table { get; } = table;
     public string Path { get; set; } = "";
     public string Folder { get; set; } = "";
@@ -50,7 +52,7 @@ public sealed class TableActionService(WorkspaceContext context)
         context.Database.EnsureWritable();
         table = Resolve(table);
         var options = new TableImportOptions(TableSelection.Label(table, Type), () => context.Desktop.OpenAsync(".xlsx", ".xls", ".csv", ".db"), () => context.Desktop.FolderAsync());
-        if (!await context.Dialogs.ShowTableImportAsync(options)) return;
+        if (!await context.Dialogs.ShowAsync(options)) return;
         if (options.Batch)
         {
             await ImportFolderIntoAsync(options.Folder, table, options.ValidateLengths, options.ReadOptions, watch);

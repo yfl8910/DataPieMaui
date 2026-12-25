@@ -344,6 +344,8 @@ The test project is a console-based regression runner. Run it with:
 dotnet run --project DataPieMaui.Tests\DataPieMaui.Tests.csproj -c Release
 ```
 
+Add a group name from `Program.cs`, or part of a check's name, to run only those checks: `-- SavedSql` or `-- "Failed exports"`.
+
 Checks cover SQL Server script generation from metadata fixtures (types, defaults, primary keys, declaration normalization, dependency ordering, warnings and atomic file replacement), SQLite access, connection management, schema browsing and type formatting, table-editor insertion/defaults, editing, page selection, confirmed deletion and conflict rollback, query previews, import/export and length validation, Excel-based table creation and Id identity defaults, table deletion and foreign-key protection, procedure parameters, definition editing, conversion, cancellation, result snapshots, typed sorting, result-component updates, and desktop clipboard delegation. Workspace checks also exercise confirmation and cancellation, concurrent-operation protection, state retention, and rendering of the actual Razor pages. These checks use a test desktop adapter; they do not automate native window/file-picker interactions or require a live SQL Server instance. Set `DATAPIE_TEST_SQLSERVER` to the connection string of a disposable server, such as a private LocalDB instance, to also check SQL Server structure changes in a temporary database.
 
 To also write static page previews to the ignored `tmp/ui-review/` directory, run:

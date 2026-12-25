@@ -51,7 +51,7 @@ public sealed class SqlDraftService
     /// <summary>Shows the queries of the database that was just connected.</summary>
     public async Task OpenAsync()
     {
-        string next = ExportPlanStore.DatabaseKey(context.Database.Connection!);
+        string next = context.Database.Connection!.Key;
         var stored = await Task.Run(() =>
         {
             Flush();

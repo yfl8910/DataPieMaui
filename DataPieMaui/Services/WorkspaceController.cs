@@ -9,9 +9,7 @@ public sealed class WorkspaceController
     internal WorkspaceTabs Tabs { get; }
     public DatabaseConversionService Conversion { get; }
     public bool IsOperationRunning => Context.Operations.IsRunning;
-    public bool CanClose => Context.Dialogs.Current?.Procedure is { } procedure ? !procedure.Running : Context.Dialogs.Current?.Batched is { } batched ? !batched.Running : Context.Dialogs.Current?.Editor is { } editor
-        ? !editor.Saving && !editor.Dirty
-        : !IsOperationRunning || Context.Dialogs.Current != null;
+    public bool CanClose => Context.Dialogs.Current is { } dialog ? dialog.Form is not IDialogTask task || task.CanClose : !IsOperationRunning;
     public event Action? Changed
     {
         add => Context.Changed += value;
@@ -41,7 +39,7 @@ public sealed class WorkspaceController
 
     public void NotifyCloseBlocked()
     {
-        if (Context.Dialogs.Current?.Editor is { } editor)
+        if (Context.Dialogs.Current?.Form is DefinitionEditorSession editor)
         {
             editor.RequestClose();
             Context.Notify();

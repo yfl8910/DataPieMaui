@@ -1,3 +1,4 @@
+@using DataPieCore
 @using DBUtil
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
@@ -18,7 +19,7 @@ else if (Form.ConnectionTab == "Saved")
             <div class="connection-row" data-connection-id="@item.Id" @key="item.Id">
                 <Icon Name="DatabaseSchema" />
                 <div class="connection-summary">
-                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == "SQLITE" ? "SQLite" : "SQL Server")@(item.LastUsed is { } used ? L($" · Last used {used:yyyy-MM-dd HH:mm}", $" · 上次使用 {used:yyyy-MM-dd HH:mm}") : "")</span>@if (IsReadOnly(item)) { <span class="read-only-badge">@L("Read-only", "只读")</span> }</div>
+                    <div><strong>@item.Dbname</strong> <span class="muted">@(item.Dbtype == DatabaseTypes.SQLite ? "SQLite" : "SQL Server")@(item.LastUsed is { } used ? L($" · Last used {used:yyyy-MM-dd HH:mm}", $" · 上次使用 {used:yyyy-MM-dd HH:mm}") : "")</span>@if (IsReadOnly(item)) { <span class="read-only-badge">@L("Read-only", "只读")</span> }</div>
                     <div class="connection-location" title="@location">@location</div>
                 </div>
                 @if (draft?.Id != item.Id)
@@ -61,7 +62,7 @@ else if (Form.ConnectionTab == "Saved")
                 @if (detailsId == item.Id)
                 {
                     <div class="connection-details">
-                        @if (item.Dbtype == "SQLITE")
+                        @if (item.Dbtype == DatabaseTypes.SQLite)
                         {
                             <label>@L("SQLite password (optional, not saved)", "SQLite 密码（可选，仅用于当前会话）")<input type="password" @bind="Form.SqlitePassword" @bind:event="oninput" autocomplete="off" /></label>
                         }
@@ -226,7 +227,7 @@ else
         // Selecting another row clears the password typed for the previous one.
         if (Form.SelectedConnectionId != id) SelectConnection(id);
         await ConnectSavedAsync();
-        if (Section == "Connections" && Connections.FirstOrDefault(x => x.Id == id)?.Dbtype == "SQLITE") detailsId = id;
+        if (Section == "Connections" && Connections.FirstOrDefault(x => x.Id == id)?.Dbtype == DatabaseTypes.SQLite) detailsId = id;
     }
     private Task DeleteRowAsync(int id)
     {
@@ -243,7 +244,7 @@ else
     {
         try
         {
-            if (record.Dbtype == "SQLITE") return new System.Data.SQLite.SQLiteConnectionStringBuilder(record.ConnectionStrings).DataSource;
+            if (record.Dbtype == DatabaseTypes.SQLite) return new System.Data.SQLite.SQLiteConnectionStringBuilder(record.ConnectionStrings).DataSource;
             var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(record.ConnectionStrings);
             return builder.DataSource + " · " + builder.InitialCatalog;
         }
@@ -267,7 +268,7 @@ else
                 });
         });
         try { await Database.ConnectAsync(Info(record), progress); }
-        catch (Exception) when (record.Dbtype == "SQLITE")
+        catch (Exception) when (record.Dbtype == DatabaseTypes.SQLite)
         {
             throw new InvalidOperationException(L("Unable to open the SQLite database. Check the file, permissions and password. Encrypted files must use SQLCipher 4 with default encryption settings.", "无法打开 SQLite 数据库。请检查文件、权限和密码。加密文件须使用 SQLCipher 4 的默认加密设置。"));
         }
@@ -289,7 +290,7 @@ else
         Procedures.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => new SelectableObject(o.Name, o.Kind) { DefinitionObject = o }));
         State.Connection = record.Dbname + " · " + record.Dbtype;
         if (save) { await Task.Run(() => Store.Save(record, true, used: true)); await ReloadConnectionsAsync(); }
-        if (record.Dbtype == "SQLITE") Form.SqliteEncrypted = false;
+        if (record.Dbtype == DatabaseTypes.SQLite) Form.SqliteEncrypted = false;
         Form.ConnectionTab = "";
         Section = "Query";
         setupWatch.Stop();
@@ -302,7 +303,7 @@ else
         var original = SelectedConnection();
         var record = new Dbinfo { Id = original.Id, Dbname = original.Dbname, Dbtype = original.Dbtype,
             ConnectionStrings = Info(original).ConnectionString };
-        if (record.Dbtype == "SQLITE") record.ConnectionStrings = DataPieMaui.Services.Shared.ConnectionCredentials.WithSqlitePassword(record.ConnectionStrings, Form.SqlitePassword);
+        if (record.Dbtype == DatabaseTypes.SQLite) record.ConnectionStrings = DataPieMaui.Services.Shared.ConnectionCredentials.WithSqlitePassword(record.ConnectionStrings, Form.SqlitePassword);
         watch.Start();
         await ConnectAsync(record, false);
         await Task.Run(() => Store.Save(record, used: true));
@@ -321,13 +322,13 @@ else
     });
     private DBConfig SqlConfig(string name) => new()
     {
-        ProviderName = "SQLSERVER", ServerName = Required(Form.Server, L("Enter a server address.", "请输入服务器地址。")).Trim(), DataBase = name,
+        ProviderName = DatabaseTypes.SqlServer, ServerName = Required(Form.Server, L("Enter a server address.", "请输入服务器地址。")).Trim(), DataBase = name,
         ValidataType = Form.Authentication, UserName = Form.UserName, UserPwd = Form.Password
     };
     public Task LoadDatabasesAsync() => RunAsync("Load databases", async watch =>
     {
         var connection = SqlConfig("master").GetSQLmasterConstring(); watch.Start();
-        Databases = await Task.Run(() => { using var access = DbAccessFactory.Create(connection, "SQLSERVER"); return access.GetDataBaseInfo().ToArray(); });
+        Databases = await Task.Run(() => { using var access = DbAccessFactory.Create(connection, DatabaseTypes.SqlServer); return access.GetDataBaseInfo().ToArray(); });
         Form.DatabaseName = Databases.FirstOrDefault() ?? "";
     });
     private string NewConnectionString(string value, string type) => Form.NewReadOnly ? DataPieCore.ConnectionAccess.WithReadOnly(value, type, true) : value;
@@ -337,7 +338,7 @@ else
     private Task ConnectServerAsync(bool save) => RunAsync("Connect to SQL Server", async watch =>
     {
         var name = Required(Form.DatabaseName, L("Select a database.", "请选择数据库。")); watch.Start();
-        await ConnectAsync(new Dbinfo { Dbname = name, Dbtype = "SQLSERVER", ConnectionStrings = NewConnectionString(SqlConfig(name).GetConstring(), "SQLSERVER") }, save);
+        await ConnectAsync(new Dbinfo { Dbname = name, Dbtype = DatabaseTypes.SqlServer, ConnectionStrings = NewConnectionString(SqlConfig(name).GetConstring(), DatabaseTypes.SqlServer) }, save);
         Form.NewReadOnly = false;
     });
     public Task BrowseSqliteAsync() => RunAsync("Select SQLite file", async watch =>
@@ -363,7 +364,7 @@ else
     {
         if (!File.Exists(Form.SqlitePath)) throw new UserException("Select an existing SQLite database.", "请选择已有的 SQLite 数据库文件。");
         var path = Path.GetFullPath(Form.SqlitePath); watch.Start();
-        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = "SQLITE", ConnectionStrings = NewConnectionString(new DBConfig { ProviderName = "SQLITE", DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring(), "SQLITE") }, save);
+        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = DatabaseTypes.SQLite, ConnectionStrings = NewConnectionString(new DBConfig { ProviderName = DatabaseTypes.SQLite, DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring(), DatabaseTypes.SQLite) }, save);
         Form.NewReadOnly = false;
     });
 
@@ -402,7 +403,7 @@ else
             return;
         }
         Form.SqlitePath = path;
-        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = "SQLITE", ConnectionStrings = new DBConfig { ProviderName = "SQLITE", DataBase = path }.GetConstring() }, false);
+        await ConnectAsync(new Dbinfo { Dbname = Path.GetFileNameWithoutExtension(path), Dbtype = DatabaseTypes.SQLite, ConnectionStrings = new DBConfig { ProviderName = DatabaseTypes.SQLite, DataBase = path }.GetConstring() }, false);
         watch.Stop();
         State.SetStatus($"Blank SQLite database created and connected in {watch.Elapsed.TotalSeconds:F1} s · File: {path}",
             $"已创建并连接空 SQLite 数据库，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。文件：{path}");

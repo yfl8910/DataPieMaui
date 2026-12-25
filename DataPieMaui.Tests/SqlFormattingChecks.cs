@@ -76,10 +76,10 @@ internal static class SqlFormattingChecks
                 Check(!root.ToHtmlString().Contains("<script>unsafe</script>"), "Unsafe SQL rendering");
                 var session = new DataPieMaui.Services.Shared.DefinitionEditorSession(new DBUtil.DefinitionObject("View","dbo","Report"), new DBUtil.ObjectDefinition(original) { CanEdit = true }, "test", (_,sql) => Task.FromResult(new DBUtil.ObjectDefinition(sql) { CanEdit = true }));
                 session.BeginEdit();
-                var edit = await renderer.RenderComponentAsync<DefinitionEditorView>(ParameterView.FromDictionary(new Dictionary<string,object?> { ["Session"] = session }));
+                var edit = await renderer.RenderComponentAsync<DefinitionEditorView>(ParameterView.FromDictionary(new Dictionary<string,object?> { ["Form"] = session }));
                 Check(edit.ToHtmlString().Contains("Format SQL"), "Editing has no formatting button");
                 session.FormatDraft(); session.Review();
-                var review = await renderer.RenderComponentAsync<DefinitionEditorView>(ParameterView.FromDictionary(new Dictionary<string,object?> { ["Session"] = session }));
+                var review = await renderer.RenderComponentAsync<DefinitionEditorView>(ParameterView.FromDictionary(new Dictionary<string,object?> { ["Form"] = session }));
                 Check(!review.ToHtmlString().Contains("Format SQL"), "Save review has formatting controls");
             });
         });

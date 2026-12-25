@@ -1,4 +1,4 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<SavedSqlForm>
 @using DataPieMaui.Services
 @using DataPieMaui.Services.Shared
 <div class="saved-sql-head"><button type="button" data-saved-add @onclick="() => Act(SavedSqlAction.Add)">+ @(Form.HasEditorSql ? L("Save the current SQL…", "保存当前 SQL…") : L("Add…", "新增…"))</button></div>
@@ -48,8 +48,6 @@ else
     }
 </div>
 @code {
-    [Parameter, EditorRequired] public SavedSqlForm Form { get; set; } = default!;
-    [Parameter] public EventCallback<bool> OnComplete { get; set; }
     private SavedSql[] shown => Form.Items.Where(item => item.Name.Contains(Form.Search.Trim(), StringComparison.CurrentCultureIgnoreCase) || item.Sql.Contains(Form.Search.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
     private Task Act(SavedSqlAction action) { Form.Action = action; return OnComplete.InvokeAsync(true); }
 }

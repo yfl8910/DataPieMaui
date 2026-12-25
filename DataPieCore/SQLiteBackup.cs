@@ -72,7 +72,7 @@ public static class SQLiteBackup
     public static void Restore(string connectionString, string backup, Action<int>? progress = null, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        ConnectionAccess.EnsureWritable(connectionString, "SQLITE");
+        ConnectionAccess.EnsureWritable(connectionString, DatabaseTypes.SQLite);
         backup = Path.GetFullPath(backup);
         if (!File.Exists(backup)) throw new RefusedOperationException("The backup file was not found: " + backup, "找不到备份文件：" + backup);
         if (string.Equals(backup, SourcePath(connectionString), StringComparison.OrdinalIgnoreCase))
@@ -201,7 +201,7 @@ public static class SQLiteCompaction
 
     public static void Run(string connectionString, CancellationToken cancellation = default)
     {
-        ConnectionAccess.EnsureWritable(connectionString, "SQLITE");
+        ConnectionAccess.EnsureWritable(connectionString, DatabaseTypes.SQLite);
         using var connection = SQLiteConnections.Create(connectionString);
         connection.Open();
         using var command = SQLiteConnections.Command("VACUUM", connection);

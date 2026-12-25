@@ -1,3 +1,4 @@
+using DataPieCore;
 using System;
 
 namespace DBUtil
@@ -7,9 +8,6 @@ namespace DBUtil
         public static IDbAccess Create(string connStr, string DBType)
             => Create(connStr, DBType, reuseBulkConnection: false);
 
-        public static IDbAccess Create(string connStr, DataBaseType DBType)
-            => Create(connStr, DBType.ToString());
-
         // Reuse the connection, but keep a separate transaction for each file.
         public static IDbAccess CreateBatchImportAccess(string connectionString, string databaseType)
             => Create(connectionString, databaseType, reuseBulkConnection: true);
@@ -17,8 +15,8 @@ namespace DBUtil
         private static IDbAccess Create(string connStr, string databaseType, bool reuseBulkConnection)
             => (databaseType ?? "").ToUpperInvariant() switch
             {
-                "SQLSERVER" => new SqlServerDbAccess(connStr, reuseBulkConnection),
-                "SQLITE" => new SQLiteDbAccess(connStr, reuseBulkConnection),
+                DatabaseTypes.SqlServer => new SqlServerDbAccess(connStr, reuseBulkConnection),
+                DatabaseTypes.SQLite => new SQLiteDbAccess(connStr, reuseBulkConnection),
                 var type => throw new Exception($"暂不支持这种({type})数据库!")
             };
     }

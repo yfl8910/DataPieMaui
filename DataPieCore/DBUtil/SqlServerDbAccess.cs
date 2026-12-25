@@ -22,11 +22,6 @@ namespace DBUtil
         /// </summary>
         public IDbConnection conn { get; }
 
-        /// <summary>
-        /// 数据库类型
-        /// </summary>
-        public DataBaseType DataBaseType => DataBaseType.SQLSERVER;
-
         private readonly bool reuseBulkConnection;
 
         internal SqlServerDbAccess(string connectionString, bool reuseBulkConnection)
@@ -44,7 +39,7 @@ namespace DBUtil
         /// <returns>受影响的行数</returns>
         public int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default)
         {
-            ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
+            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
             try
             {
                 using SqlCommand cmd = new SqlCommand(strSql, (SqlConnection)conn)
@@ -71,12 +66,12 @@ namespace DBUtil
 
         public IDataReader GetDataReader(string strSql)
         {
-            ConnectionAccess.EnsureQueryAllowed(ConnectionString, "SQLSERVER", strSql);
+            ConnectionAccess.EnsureQueryAllowed(ConnectionString, DatabaseTypes.SqlServer, strSql);
             return OwnedDataReader.Open(this, strSql, 10000);
         }
 
         public void Dispose() => conn?.Dispose();
-        public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DataBaseType);
+        public IDbAccess CreateNewAccess() => DbAccessFactory.Create(ConnectionString, DatabaseTypes.SqlServer);
 
         #region 批量插入操作
 
@@ -88,7 +83,7 @@ namespace DBUtil
 
         private bool BulkInsert(string tableName, IDataReader reader, string sourceFile, bool validateFieldLengths)
         {
-            ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
+            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
             if (string.IsNullOrWhiteSpace(tableName))
                 throw new ArgumentException(nameof(tableName));
             if (reader == null)
@@ -177,7 +172,7 @@ namespace DBUtil
         /// </summary>
         public int RunProcedure(string storedProcName)
         {
-            ConnectionAccess.EnsureWritable(ConnectionString, "SQLSERVER");
+            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
             using var connection = new SqlConnection(ConnectionString);
             using var command = new SqlCommand(storedProcName, connection)
             {

@@ -38,8 +38,8 @@ internal static class SqlDraftChecks
             var restarted = new WorkspaceController(new TableStructureChecks.NoDesktop(), store); var context = restarted.Context;
             await Connect(restarted, first); Check(context.Form.Sql == "SELECT 'closing'" && context.Results.Current == null, "Draft was not restored after a restart, or it ran");
             await Connect(restarted, second); Check(context.Form.Sql == "SELECT 'two'", "Second draft was not restored");
-            context.Form.Sql = "SELECT 'typed'"; for (int i = 0; i < 400 && new SqlHistoryStore(store).LoadDrafts(ExportPlanStore.DatabaseKey(context.Database.Connection!)).FirstOrDefault()?.Sql != "SELECT 'typed'"; i++) await Task.Delay(10);
-            Check(new SqlHistoryStore(store).LoadDrafts(ExportPlanStore.DatabaseKey(context.Database.Connection!)).FirstOrDefault()?.Sql == "SELECT 'typed'", "Typing was not saved after a pause");
+            context.Form.Sql = "SELECT 'typed'"; for (int i = 0; i < 400 && new SqlHistoryStore(store).LoadDrafts(context.Database.Connection!.Key).FirstOrDefault()?.Sql != "SELECT 'typed'"; i++) await Task.Delay(10);
+            Check(new SqlHistoryStore(store).LoadDrafts(context.Database.Connection!.Key).FirstOrDefault()?.Sql == "SELECT 'typed'", "Typing was not saved after a pause");
             context.Form.Sql = ""; context.SqlDrafts.Flush(); Check(Drafts() == 1, "Clearing kept the draft");
 
             await context.SqlHistory.LoadAsync(); context.Form.Sql = "SELECT 'private'";
@@ -60,7 +60,7 @@ internal static class SqlDraftChecks
             string key = ""; void Store(string sql) { using var db = new SQLiteConnection("Data Source=" + path + ";Pooling=False"); db.Open(); using var command = new SQLiteCommand(sql, db); command.Parameters.AddWithValue("@key", key); command.ExecuteNonQuery(); }
             async Task Connect(WorkspaceController workspace, string file) { workspace.Context.Form.SqlitePath = file; await Within(new ConnectionsPage { Workspace = workspace }.ConnectSqliteAsync()); Check(workspace.Context.Dialogs.Current == null, "Connection failed"); }
             var app = new WorkspaceController(new TableStructureChecks.NoDesktop(), path); var context = app.Context; var queries = context.SqlWorkbench.Queries; var page = new QueryPage { Workspace = app };
-            await Connect(app, first); key = ExportPlanStore.DatabaseKey(context.Database.Connection!);
+            await Connect(app, first); key = context.Database.Connection!.Key;
             var one = queries.Active; context.Form.Sql = "SELECT 1 A"; await Within(page.PreviewTextAsync(null));
             page.NewQuery(); var two = queries.Active; Check(two.Number == 2 && context.Form.Sql == "" && context.Results.Current == null && one.Results.Current != null, "New query shared its content");
             context.Form.Sql = "SELECT Missing"; await Within(page.PreviewTextAsync(null));

@@ -16,7 +16,7 @@
             </details>
         </div>
     </div>
-    <TableImportView Options="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnReview="ReviewImportAsync" OnComplete="ImportAsync" />
+    <TableImportView Form="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnReview="ReviewImportAsync" OnComplete="ImportAsync" />
 </section>
 
 @code {
@@ -48,7 +48,7 @@
         var report = await Task.Run(() =>
         {
             var files = batch ? ImportFiles.GetFiles(source).Select(file => file.FullName).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray() : new[] { source };
-            var comparer = provider == "SQLITE" ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var comparer = provider == DatabaseTypes.SQLite ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var target = table.Columns.Select(column => column.Name).ToHashSet(comparer);
             var lines = files.Select(file =>
             {
@@ -59,8 +59,8 @@
                     {
                         if (!File.Exists(file)) throw new UserException("Select an existing SQLite file.", "请选择已有的 SQLite 文件。");
                         var connection = new System.Data.SQLite.SQLiteConnectionStringBuilder { DataSource = file, ReadOnly = true, FailIfMissing = true };
-                        using var access = DbAccessFactory.Create(connection.ToString(), "SQLITE");
-                        using var reader = access.GetDataReader(SqlQueryBuilder.BuildSelectAll(table.Name, "SQLITE") + " LIMIT 0");
+                        using var access = DbAccessFactory.Create(connection.ToString(), DatabaseTypes.SQLite);
+                        using var reader = access.GetDataReader(SqlQueryBuilder.BuildSelectAll(table.Name, DatabaseTypes.SQLite) + " LIMIT 0");
                         names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
                     }
                     else names = ExcelIO.ReadImportHeaders(file, table.Name, readOptions);

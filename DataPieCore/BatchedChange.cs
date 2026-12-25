@@ -111,7 +111,6 @@ public sealed record BatchedPlan(BatchedStatement Statement, IReadOnlyList<strin
     public bool ByKey => Key.Count > 0;
     // A subquery may read the table that is being changed, so its result is only taken once.
     private bool ChecksAgain => Statement.Condition != "" && !Statement.HasSubquery;
-    private static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
     // A comment inside the condition may run to the end of its line.
     internal string Condition => "(" + Statement.Condition + (Statement.Condition.Contains("--") ? "\n)" : ")");
 
@@ -129,7 +128,7 @@ public sealed record BatchedPlan(BatchedStatement Statement, IReadOnlyList<strin
         }
     }
     internal static string KeyAt(long number) => $"SELECT CONVERT(nvarchar(400), datapie_k0, 121) FROM {Keys} WHERE {Number}={number}";
-    private string Column(string name) => Statement.Table + "." + Quote(name);
+    private string Column(string name) => Statement.Table + "." + SqlQueryBuilder.SqlServerName(name);
 
     public string Script => ByKey ? Capture() + "\n" + Index + "\n\n" + Batch : Batch;
 }
@@ -156,7 +155,7 @@ public static class BatchedChange
     /// <summary>Checks the statement against the database and counts its rows. Nothing is changed.</summary>
     public static BatchedPlan Prepare(string connectionString, string sql, CancellationToken cancellation = default)
     {
-        ConnectionAccess.EnsureWritable(connectionString, "SQLSERVER");
+        ConnectionAccess.EnsureWritable(connectionString, DatabaseTypes.SqlServer);
         var statement = BatchedStatement.Parse(sql);
         if (BatchedStatement.NameParts(statement.Table).Count > 2)
             throw new RefusedOperationException("Connect to the database that contains the table, and write only its schema and name.", "请先连接到这张表所在的数据库，表名只写架构和名称。");
@@ -214,7 +213,7 @@ public static class BatchedChange
     public static BatchedOutcome Run(string connectionString, BatchedPlan plan, int rows, int pauseSeconds, Action<BatchedProgress>? report = null, CancellationToken cancellation = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
-        ConnectionAccess.EnsureWritable(connectionString, "SQLSERVER");
+        ConnectionAccess.EnsureWritable(connectionString, DatabaseTypes.SqlServer);
         var watch = Stopwatch.StartNew();
         long Batches(long total) => (total + rows - 1) / rows;
         var progress = new BatchedProgress(plan.Rows, 0, 0, 0, Batches(plan.Rows), TimeSpan.Zero, 0, 0);

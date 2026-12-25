@@ -12,8 +12,10 @@ public sealed class ProcedureParameterInput(ProcedureParameter parameter)
 }
 
 public sealed class ProcedureExecutionSession(string database, DefinitionObject target, IReadOnlyList<ProcedureParameter> parameters,
-    Func<IReadOnlyList<SqlParameter>, Task<ProcedureExecutionResult>> execute)
+    Func<IReadOnlyList<SqlParameter>, Task<ProcedureExecutionResult>> execute) : IDialogForm, IDialogTask
 {
+    public string Title => "Run with parameters";
+    public string ChineseTitle => "带参数运行";
     public string Database { get; } = database;
     public DefinitionObject Target { get; } = target;
     public List<ProcedureParameterInput> Inputs { get; } = parameters.Select(p => new ProcedureParameterInput(p)).ToList();

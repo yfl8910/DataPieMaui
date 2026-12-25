@@ -1,4 +1,4 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<ServerBackupForm>
 @inject IJSRuntime JS
 @using DataPieCore
 @using DataPieMaui.Services.Shared
@@ -26,8 +26,6 @@ else
     </div>
 }
 @code {
-    [Parameter, EditorRequired] public ServerBackupForm Form { get; set; } = default!;
-    [Parameter] public EventCallback<bool> OnComplete { get; set; }
     private bool showSql, copied;
     private async Task CopyAsync()
     {

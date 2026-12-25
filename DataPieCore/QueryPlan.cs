@@ -25,7 +25,7 @@ public static class QueryPlan
     public static IReadOnlyList<QueryPlanStatement> Explain(string connectionString, string databaseType, string sql, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
-        return databaseType == "SQLSERVER" ? ExplainSqlServer(connectionString, sql, cancellation) : ExplainSQLite(connectionString, sql, cancellation);
+        return databaseType == DatabaseTypes.SqlServer ? ExplainSqlServer(connectionString, sql, cancellation) : ExplainSQLite(connectionString, sql, cancellation);
     }
 
     private static readonly HashSet<string> SQLiteStatements = new("SELECT WITH VALUES INSERT REPLACE UPDATE DELETE".Split(' '), StringComparer.OrdinalIgnoreCase);

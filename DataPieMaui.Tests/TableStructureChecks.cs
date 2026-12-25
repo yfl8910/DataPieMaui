@@ -182,14 +182,14 @@ internal static class TableStructureChecks
                 await page.ToggleStructureAsync();
                 int before = Backups();
                 var edit = page.EditColumnAsync(Read("Ui", "Code"));
-                var form = (await Dialog()).Structure!;
+                var form = (StructureForm)(await Dialog()).Form!;
                 form.Type = "INTEGER"; context.Dialogs.Complete(true);
                 var confirm = await Dialog();
                 Check(confirm.Sql!.Contains("CREATE TABLE") && confirm.Backup is { Enabled: false }, "SQL or an unselected backup was not offered");
                 confirm.Backup!.Enabled = true;
                 context.Dialogs.Complete(true);
                 var again = await Dialog();
-                Check(ReferenceEquals(again.Structure, form) && form.Error!.Contains("not numbers") && form.ChineseError!.Contains("不是数字") && Backups() == before + 1, "Rejected input was lost or the backup was skipped");
+                Check(ReferenceEquals(again.Form, form) && form.Error!.Contains("not numbers") && form.ChineseError!.Contains("不是数字") && Backups() == before + 1, "Rejected input was lost or the backup was skipped");
                 form.Type = "VARCHAR(9)"; context.Dialogs.Complete(true);
                 Check((await Dialog()).Backup == null, "A retry offered a second backup");
                 context.Dialogs.Complete(true);
@@ -197,11 +197,11 @@ internal static class TableStructureChecks
                 Check(Read("Ui", "Code").Type == "VARCHAR(9)" && context.ObjectBrowser.Selected == item && context.State.Status.Contains("completed. Backup:"), "Edit, selection or status is wrong: " + context.State.Status);
 
                 var add = page.AddIndexAsync();
-                form = (await Dialog()).Structure!;
+                form = (StructureForm)(await Dialog()).Form!;
                 form.IndexColumns[0].Name = "Code"; context.Dialogs.Complete(true);
                 Check((await Dialog()) is { Backup: null, Sql: var sql } && sql!.Contains("\"IX_Ui_Code\""), "Index name was not suggested");
                 context.Dialogs.Complete(false);
-                Check((await Dialog()).Structure == form, "Going back did not return to the form");
+                Check((await Dialog()).Form == form, "Going back did not return to the form");
                 context.Dialogs.Complete(false); await add.WaitAsync(TimeSpan.FromSeconds(10));
                 Check(context.State.Status.EndsWith("canceled."), "Cancellation was not reported");
 

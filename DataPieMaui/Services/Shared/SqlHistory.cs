@@ -11,7 +11,7 @@ public sealed class SqlHistoryService(WorkspaceContext context)
     /// <summary>Why the history could not be read or saved. Queries work without it.</summary>
     public string? Error { get; private set; }
     private SqlHistoryStore Store => new(context.StorePath);
-    private string Key => context.Database.Connection is { } connection ? ExportPlanStore.DatabaseKey(connection) : "";
+    private string Key => context.Database.Connection is { } connection ? connection.Key : "";
     private List<SqlHistoryEntry> All => context.SqlWorkbench.History;
     public IReadOnlyList<SqlHistoryEntry> Items { get { string key = Key; return All.Where(item => item.Connection == key).ToArray(); } }
 
@@ -81,27 +81,10 @@ public sealed class SqlHistoryService(WorkspaceContext context)
     });
 }
 
-internal sealed class SqlHistoryStore(string path)
+internal sealed class SqlHistoryStore(string path) : LocalStore(path, SecureDelete + "CREATE TABLE IF NOT EXISTS SqlHistory(Id INTEGER PRIMARY KEY AUTOINCREMENT, DatabaseKey TEXT NOT NULL, Sql TEXT NOT NULL, Outcome TEXT NOT NULL, "
+    + "RowTotal INTEGER NOT NULL, Milliseconds INTEGER NOT NULL, ExecutedAt TEXT NOT NULL, UNIQUE(DatabaseKey, Sql)); CREATE TABLE IF NOT EXISTS SqlDraft(DatabaseKey TEXT PRIMARY KEY, Sql TEXT NOT NULL); "
+    + "CREATE TABLE IF NOT EXISTS SqlDraftTab(DatabaseKey TEXT NOT NULL, Number INTEGER NOT NULL, Position INTEGER NOT NULL, FileName TEXT NOT NULL, Sql TEXT NOT NULL, Active INTEGER NOT NULL, PRIMARY KEY(DatabaseKey, Number)); CREATE TABLE IF NOT EXISTS WorkspaceSetting(Name TEXT PRIMARY KEY, Value TEXT NOT NULL)")
 {
-    private readonly string connectionString = new SQLiteConnectionStringBuilder { DataSource = path }.ToString();
-
-    private T Use<T>(Func<SQLiteConnection, T> action)
-    {
-        using var connection = new SQLiteConnection(connectionString);
-        connection.Open();
-        // Deleted SQL must not stay readable in the file.
-        Run(connection, "PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS SqlHistory(Id INTEGER PRIMARY KEY AUTOINCREMENT, DatabaseKey TEXT NOT NULL, Sql TEXT NOT NULL, Outcome TEXT NOT NULL, "
-            + "RowTotal INTEGER NOT NULL, Milliseconds INTEGER NOT NULL, ExecutedAt TEXT NOT NULL, UNIQUE(DatabaseKey, Sql)); CREATE TABLE IF NOT EXISTS SqlDraft(DatabaseKey TEXT PRIMARY KEY, Sql TEXT NOT NULL); "
-            + "CREATE TABLE IF NOT EXISTS SqlDraftTab(DatabaseKey TEXT NOT NULL, Number INTEGER NOT NULL, Position INTEGER NOT NULL, FileName TEXT NOT NULL, Sql TEXT NOT NULL, Active INTEGER NOT NULL, PRIMARY KEY(DatabaseKey, Number)); CREATE TABLE IF NOT EXISTS WorkspaceSetting(Name TEXT PRIMARY KEY, Value TEXT NOT NULL)");
-        return action(connection);
-    }
-    private static object? Run(SQLiteConnection connection, string sql, params (string Name, object Value)[] parameters)
-    {
-        using var command = new SQLiteCommand(sql, connection);
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
-        return command.ExecuteScalar();
-    }
-
     public bool IsSaved() => Use(connection => Run(connection, "SELECT Value FROM WorkspaceSetting WHERE Name='SaveSqlHistory'") as string != "0");
 
     public List<SqlHistoryEntry> Load(string database) => Use(connection =>

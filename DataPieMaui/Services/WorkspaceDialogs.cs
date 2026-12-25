@@ -1,6 +1,23 @@
 namespace DataPieMaui.Services;
 
-public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? Sql = null, Shared.DefinitionEditorSession? Editor = null, Shared.ProcedureExecutionSession? Procedure = null, Shared.TableImportOptions? TableImport = null, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null, Shared.BackupOption? Backup = null, Shared.StructureForm? Structure = null, bool Danger = false, string Cancel = "Cancel", string ChineseCancel = "取消", Shared.RestoreForm? Restore = null, Shared.LogShrinkForm? LogShrink = null, Shared.BatchedChangeSession? Batched = null, Shared.ServerBackupForm? ServerBackup = null, Shared.TableSpaceForm? TableSpace = null, Shared.SavedSqlForm? SavedSql = null, Shared.SavedSqlEditForm? SavedSqlEdit = null);
+/// <summary>A form shown in its own dialog. WorkspaceDialogView lists the component that shows each form.</summary>
+public interface IDialogForm
+{
+    string Title { get; }
+    string ChineseTitle { get; }
+}
+
+/// <summary>Dialog content that runs a database command. The dialog stays open until the command ends.</summary>
+public interface IDialogTask
+{
+    bool Running { get; }
+    /// <summary>Whether the window can close now without losing anything.</summary>
+    bool CanClose => !Running;
+    event Action? BecameIdle;
+}
+
+public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null,
+    string? Sql = null, Shared.BackupOption? Backup = null, bool Danger = false, string Cancel = "Cancel", string ChineseCancel = "取消", object? Form = null);
 
 public sealed class WorkspaceDialogs
 {
@@ -10,31 +27,22 @@ public sealed class WorkspaceDialogs
     public event Action? Changed;
 
     public Task<bool> ConfirmAsync(string title, string message, string accept, string? chineseTitle = null, string? chineseMessage = null, string? chineseAccept = null, string? sql = null, Shared.BackupOption? backup = null, bool danger = false, string cancel = "Cancel", string chineseCancel = "取消")
-        => ShowAsync(new(title, message, accept, true, Sql: sql, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: chineseAccept, Backup: backup, Danger: danger, Cancel: cancel, ChineseCancel: chineseCancel));
-    public Task<bool> ShowTableImportAsync(Shared.TableImportOptions options) => ShowAsync(new("Import file", "", "Import file", true, TableImport: options, ChineseTitle: "导入文件"));
-    public Task<bool> ShowStructureAsync(Shared.StructureForm form) => ShowAsync(new(form.Title, "", "Review SQL", true, Structure: form, ChineseTitle: form.ChineseTitle));
-    public Task<bool> ShowRestoreAsync(Shared.RestoreForm form) => ShowAsync(new("Restore from backup", "", "Restore", true, Restore: form, ChineseTitle: "从备份恢复"));
-    public Task<bool> ShowLogShrinkAsync(Shared.LogShrinkForm form) => ShowAsync(new("Shrink log · " + form.Status.Database, "", "Start", true, LogShrink: form, ChineseTitle: "收缩日志 · " + form.Status.Database));
+        => OpenAsync(new(title, message, accept, true, Sql: sql, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: chineseAccept, Backup: backup, Danger: danger, Cancel: cancel, ChineseCancel: chineseCancel));
     public Task<bool> AlertAsync(string title, string message, string? chineseTitle = null, string? chineseMessage = null)
-        => ShowAsync(new(title, message, "OK", false, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: "确定"));
-    public Task<bool> ShowServerBackupAsync(Shared.ServerBackupForm form) => ShowAsync(new(form.Result == null ? "Back up database · " + form.Plan.Database : "Backup completed", "", "Back up", true, ServerBackup: form, ChineseTitle: form.Result == null ? "备份数据库 · " + form.Plan.Database : "备份完成"));
-    public Task<bool> ShowTableSpaceAsync(Shared.TableSpaceForm form) => ShowAsync(new("Table sizes · " + form.Space.Database, "", "Close", true, TableSpace: form, ChineseTitle: "表空间 · " + form.Space.Database));
-    public Task<bool> ShowSavedSqlAsync(Shared.SavedSqlForm form) => ShowAsync(new("Saved SQL", "", "Run", true, SavedSql: form, ChineseTitle: "常用 SQL"));
-    public Task<bool> ShowSavedSqlEditAsync(Shared.SavedSqlEditForm form) => ShowAsync(new(form.Item == null ? "Save SQL" : "Edit saved SQL", "", "Save", true, SavedSqlEdit: form, ChineseTitle: form.Item == null ? "保存为常用 SQL" : "修改常用 SQL"));
-    public Task<bool> ShowBatchedAsync(Shared.BatchedChangeSession session) => ShowAsync(new("Run in batches · " + session.Database, "", "Close", false, Batched: session, ChineseTitle: "分批执行 · " + session.Database));
-    public Task<bool> ShowProcedureAsync(Shared.ProcedureExecutionSession session) => ShowAsync(new("Run with parameters", "", "Close", false, Procedure: session, ChineseTitle: "带参数运行"));
+        => OpenAsync(new(title, message, "OK", false, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: "确定"));
 
-    public Task<bool> ShowDefinitionAsync(string title, string sql, string notice, Shared.DefinitionEditorSession? editor = null, string? chineseNotice = null) => ShowAsync(new(title, notice, "Close", false, sql, editor, ChineseMessage: chineseNotice, ChineseAccept: "关闭"));
+    public Task<bool> ShowDefinitionAsync(string title, string sql, string notice, Shared.DefinitionEditorSession? editor = null, string? chineseNotice = null) => OpenAsync(new(title, notice, "Close", false, Sql: sql, Form: editor, ChineseMessage: chineseNotice, ChineseAccept: "关闭"));
 
-    private Task<bool> ShowAsync(WorkspaceDialog dialog)
+    /// <summary>Shows a form. The result is true when the user accepts it.</summary>
+    public Task<bool> ShowAsync(IDialogForm form) => OpenAsync(new(form.Title, "", "", true, ChineseTitle: form.ChineseTitle, Form: form));
+
+    private Task<bool> OpenAsync(WorkspaceDialog dialog)
     {
         if (completion != null) throw new InvalidOperationException("Another dialog is already open.");
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         completion = pending;
         Current = dialog;
-        if (dialog.Editor is { } editor) editor.BecameIdle += CompleteUnavailable;
-        if (dialog.Procedure is { } procedure) procedure.BecameIdle += CompleteUnavailable;
-        if (dialog.Batched is { } batched) batched.BecameIdle += CompleteUnavailable;
+        if (dialog.Form is IDialogTask task) task.BecameIdle += CompleteUnavailable;
         Changed?.Invoke();
         return pending.Task;
     }
@@ -42,9 +50,7 @@ public sealed class WorkspaceDialogs
     public void Complete(bool accepted)
     {
         var pending = completion;
-        if (Current?.Editor is { } editor) editor.BecameIdle -= CompleteUnavailable;
-        if (Current?.Procedure is { } procedure) procedure.BecameIdle -= CompleteUnavailable;
-        if (Current?.Batched is { } batched) batched.BecameIdle -= CompleteUnavailable;
+        if (Current?.Form is IDialogTask task) task.BecameIdle -= CompleteUnavailable;
         unavailable = null;
         completion = null;
         Current = null;
@@ -57,7 +63,7 @@ public sealed class WorkspaceDialogs
     public bool TryCancelUnavailable(WorkspaceDialog expected)
     {
         if (!ReferenceEquals(Current, expected)) return false;
-        if (expected.Editor?.Saving == true || expected.Procedure?.Running == true || expected.Batched?.Running == true)
+        if (expected.Form is IDialogTask { Running: true })
         {
             unavailable = expected;
             return false;

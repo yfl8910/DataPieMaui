@@ -37,7 +37,7 @@ public static class ExcelTableSql
     }
     public static string Generate(string path, string sheet, string databaseType)
     {
-        if (databaseType != "SQLSERVER" && databaseType != "SQLITE") throw new NotSupportedException("Unsupported database type.");
+        if (databaseType != DatabaseTypes.SqlServer && databaseType != DatabaseTypes.SQLite) throw new NotSupportedException("Unsupported database type.");
         using var reader = Open(path, out var stream);
         using (stream)
         {
@@ -82,7 +82,7 @@ public static class ExcelTableSql
                         kinds[i] = (kinds[i] is "integer" or "number") && (kind is "integer" or "number") ? "number" : "text";
                 }
             }
-            bool sqlite = databaseType == "SQLITE";
+            bool sqlite = databaseType == DatabaseTypes.SQLite;
             string Quote(string name) => sqlite ? SQLiteName(name) : SqlServerName(name);
             string Type(int column) => sqlite ? kinds[column] switch { "integer" or "bool" => "INTEGER", "number" => "REAL", _ => "TEXT" }
                 : kinds[column] switch { "integer" => needsBigInt[column] ? "BIGINT" : "INT", "number" => "FLOAT", "bool" => "BIT", "date" => hasTime[column] ? "DATETIME2" : "DATE", _ => maxLengths[column] <= 255 ? "NVARCHAR(255)" : "NVARCHAR(MAX)" };

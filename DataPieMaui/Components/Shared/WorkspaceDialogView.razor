@@ -5,53 +5,14 @@
 
 @if (Dialogs.Current is { } dialog)
 {
-    <dialog id="workspace-dialog" open="@fallback" class="app-dialog @(dialog.Sql is not null ? "definition-dialog" : dialog.TableSpace is not null ? "space-dialog" : dialog.SavedSql is not null || dialog.SavedSqlEdit is not null ? "saved-sql-dialog" : "")" aria-labelledby="dialog-title" aria-describedby="dialog-message">
+    var view = dialog.Form == null ? default : Views[dialog.Form.GetType()];
+    <dialog id="workspace-dialog" open="@fallback" class="app-dialog @(dialog.Sql != null ? "definition-dialog" : view.Class)" aria-labelledby="dialog-title" aria-describedby="dialog-message">
         <h2 id="dialog-title">@L(dialog.Title, dialog.ChineseTitle ?? dialog.Title)</h2>
         <p id="dialog-message" style="white-space: pre-line">@L(dialog.Message, dialog.ChineseMessage ?? dialog.Message)</p>
         @if (fallback) { <p role="alert">@L("The modal window could not open. You can use the controls below to continue or close it.", "无法打开模态窗口。可以使用下方按钮继续或关闭。")</p> }
-        @if (dialog.Editor is { } editor)
+        @if (dialog.Form is { } form)
         {
-            <DefinitionEditorView Session="editor" OnClose="() => Dialogs.Complete(true)" />
-        }
-        else if (dialog.Procedure is { } procedure)
-        {
-            <ProcedureExecutionView Session="procedure" OnClose="() => Dialogs.Complete(true)" />
-        }
-        else if (dialog.TableImport is { } tableImport)
-        {
-            <TableImportView Options="tableImport" OnComplete="Dialogs.Complete" />
-        }
-        else if (dialog.Structure is { } structure)
-        {
-            <TableStructureForm Form="structure" OnComplete="Dialogs.Complete" />
-        }
-        else if (dialog.Restore is { } restore)
-        {
-            <RestoreView Form="restore" OnComplete="Dialogs.Complete" />
-        }
-        else if (dialog.Batched is { } batched)
-        {
-            <BatchedChangeView Session="batched" OnClose="() => Dialogs.Complete(true)" />
-        }
-        else if (dialog.ServerBackup is { } serverBackup)
-        {
-            <ServerBackupView @key="serverBackup" Form="serverBackup" OnComplete="Dialogs.Complete" />
-        }
-        else if (dialog.SavedSql is { } savedSql)
-        {
-            <SavedSqlView Form="savedSql" OnComplete="Dialogs.Complete" />
-        }
-        else if (dialog.SavedSqlEdit is { } savedSqlEdit)
-        {
-            <SavedSqlEditView Form="savedSqlEdit" OnComplete="Dialogs.Complete" />
-        }
-        else if (dialog.TableSpace is { } tableSpace)
-        {
-            <TableSpaceView Form="tableSpace" OnComplete="Dialogs.Complete" />
-        }
-        else if (dialog.LogShrink is { } logShrink)
-        {
-            <LogShrinkView Form="logShrink" OnComplete="Dialogs.Complete" />
+            <DynamicComponent @key="form" Type="view.Component" Parameters="Parameters(form)" />
         }
         else
         {
@@ -69,6 +30,26 @@
 }
 
 @code {
+    // The component that shows each form, and its style if it needs one.
+    internal static readonly Dictionary<Type, (Type Component, string Class)> Views = new()
+    {
+        [typeof(Services.Shared.DefinitionEditorSession)] = (typeof(DefinitionEditorView), ""),
+        [typeof(Services.Shared.ProcedureExecutionSession)] = (typeof(ProcedureExecutionView), ""),
+        [typeof(Services.Shared.TableImportOptions)] = (typeof(TableImportView), ""),
+        [typeof(Services.Shared.StructureForm)] = (typeof(TableStructureForm), ""),
+        [typeof(Services.Shared.RestoreForm)] = (typeof(RestoreView), ""),
+        [typeof(Services.Shared.LogShrinkForm)] = (typeof(LogShrinkView), ""),
+        [typeof(Services.Shared.BatchedChangeSession)] = (typeof(BatchedChangeView), ""),
+        [typeof(Services.Shared.ServerBackupForm)] = (typeof(ServerBackupView), ""),
+        [typeof(Services.Shared.TableSpaceForm)] = (typeof(TableSpaceView), "space-dialog"),
+        [typeof(Services.Shared.SavedSqlForm)] = (typeof(SavedSqlView), "saved-sql-dialog"),
+        [typeof(Services.Shared.SavedSqlEditForm)] = (typeof(SavedSqlEditView), "saved-sql-dialog")
+    };
+    private Dictionary<string, object> Parameters(object form) => new()
+    {
+        ["Form"] = form,
+        ["OnComplete"] = EventCallback.Factory.Create<bool>(this, Dialogs.Complete)
+    };
     [Parameter, EditorRequired] public WorkspaceDialogs Dialogs { get; set; } = default!;
     private bool disposed;
     private bool fallback;

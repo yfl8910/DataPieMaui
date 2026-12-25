@@ -9,7 +9,7 @@ namespace DataPieCore
         public static string WriteSelect(TableStruct table, string databaseType, int? rowLimit = null)
         {
             if (rowLimit < 0) throw new ArgumentOutOfRangeException(nameof(rowLimit));
-            if (databaseType == "SQLSERVER" && !string.IsNullOrEmpty(table.TableSchemaName))
+            if (databaseType == DatabaseTypes.SqlServer && !string.IsNullOrEmpty(table.TableSchemaName))
                 return $"SELECT {(rowLimit.HasValue ? $"TOP {rowLimit.Value} " : "")}{string.Join(", ", table.Columns.Select(c => SqlQueryBuilder.QuoteIdentifier(c.Name, databaseType)))} FROM {QuoteTable(table, databaseType)}";
             return SqlQueryBuilder.BuildQuery(table.Columns.Select(column => column.Name).ToArray(),
                 table.Name, databaseType, rowLimit);
@@ -27,7 +27,7 @@ namespace DataPieCore
             => $"DELETE FROM {QuoteTable(table, databaseType)}{Environment.NewLine}WHERE{Environment.NewLine}{BuildKeyPredicate(table, databaseType)}";
 
         private static string QuoteTable(TableStruct table, string databaseType)
-            => databaseType == "SQLSERVER" && !string.IsNullOrEmpty(table.TableSchemaName)
+            => databaseType == DatabaseTypes.SqlServer && !string.IsNullOrEmpty(table.TableSchemaName)
                 ? SqlQueryBuilder.QuoteIdentifier(table.TableSchemaName, databaseType) + "." + SqlQueryBuilder.QuoteIdentifier(table.Name, databaseType)
                 : SqlQueryBuilder.QuoteIdentifier(table.Name, databaseType);
 

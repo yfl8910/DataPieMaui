@@ -3,8 +3,10 @@ using DataPieCore;
 namespace DataPieMaui.Services.Shared;
 
 /// <summary>The choices for shrinking a SQL Server log.</summary>
-public sealed class LogShrinkForm(SqlServerLogStatus status)
+public sealed class LogShrinkForm(SqlServerLogStatus status) : IDialogForm
 {
+    public string Title => "Shrink log · " + Status.Database;
+    public string ChineseTitle => "收缩日志 · " + Status.Database;
     public SqlServerLogStatus Status { get; } = status;
     public bool SetSimple { get; set; } = status.CanSetSimple && !status.LogShipping;
     public bool Shrink { get; set; } = status.CanShrink;
@@ -21,7 +23,7 @@ public sealed class LogShrinkService(WorkspaceContext context)
 {
     public Task RunAsync() => context.Operations.RunAsync("Shrink log", async watch =>
     {
-        if (context.Database.Connection is not { DatabaseType: "SQLSERVER" } connection) return;
+        if (context.Database.Connection is not { DatabaseType: DatabaseTypes.SqlServer } connection) return;
         context.Database.EnsureWritable();
         var before = await Task.Run(() => SqlServerLog.Read(connection.ConnectionString));
         if (!before.CanShrink && !before.CanSetSimple && !before.GrowthNeedsChange)
@@ -30,7 +32,7 @@ public sealed class LogShrinkService(WorkspaceContext context)
             return;
         }
         var form = new LogShrinkForm(before);
-        if (!await context.Dialogs.ShowLogShrinkAsync(form) || !form.CanRun) return;
+        if (!await context.Dialogs.ShowAsync(form) || !form.CanRun) return;
         watch.Start();
         try
         {

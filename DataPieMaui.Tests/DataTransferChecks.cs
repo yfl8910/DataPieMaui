@@ -1,0 +1,200 @@
+using System.Data;
+using System.Data.SQLite;
+using System.Text;
+using DataPieCore;
+using DataPieMaui.Services;
+using DBUtil;
+using static TestDatabase;
+
+/// <summary>Reading, importing and exporting with one SQLite database. Later checks use the data of earlier ones.</summary>
+internal static class DataTransferChecks
+{
+    public static async Task Run(string root, Func<string, Func<Task>, Task> test)
+    {
+        await test("SQL Server import normalizes numeric/date blanks without changing text", () =>
+        {
+            using var data = new DataTable();
+            foreach (var name in new[] { "Additional Expense", "Created", "Label", "Mixed", "Optional" }) data.Columns.Add(name, typeof(object));
+            data.Rows.Add(12.5, new DateTime(2026,10,12), "", 1, DBNull.Value);
+            data.Rows.Add("", "  ", "  ", "text", DBNull.Value);
+            data.Rows.Add(" \t", "", "", "", DBNull.Value);
+            data.Rows.Add(2, new DateTime(2026,10,13), "end", 3, DBNull.Value);
+            foreach (bool validate in new[] { false, true })
+            {
+                using var source = data.CreateDataReader();
+                using var reader = new ImportLengthDataReader(source, validate ? new Dictionary<string,int> { ["Label"] = 255 } : new Dictionary<string,int>(), "test.xlsx", new[] { "Additional Expense", "Created" });
+                Check(reader.Read() && Convert.ToDouble(reader.GetValue(0)) == 12.5 && reader.GetValue(1) is DateTime, "Nonblank typed values changed");
+                Check(reader.Read() && reader.IsDBNull(0) && reader.IsDBNull(1) && reader[0] == DBNull.Value && reader["Created"] == DBNull.Value, "Blank numeric/date values were not NULL");
+                var values = new object[5]; Check(reader.GetValues(values) == 5 && values[0] == DBNull.Value && values[1] == DBNull.Value, "GetValues bypassed normalization");
+                Check((string)values[2] == "  " && (string)values[3] == "text" && reader.IsDBNull(4), "Text or null content changed");
+                Check(reader.Read() && reader.IsDBNull(0) && reader.IsDBNull(1) && (string)reader.GetValue(2) == "", "Whitespace handling failed");
+                Check(reader.Read() && Convert.ToInt32(reader[0]) == 2 && reader[1] is DateTime && !reader.IsDBNull(0), "Null leaked into next row");
+            }
+            foreach (var type in new[] { "int", "decimal", "float", "date", "datetime2", "bit", "time" }) Check(SqlServerDbAccess.BlankImportValuesBecomeNull(type), "Missing target type " + type);
+            foreach (var type in new[] { "nvarchar", "varchar", "text", "xml", "varbinary", "sql_variant" }) Check(!SqlServerDbAccess.BlankImportValuesBecomeNull(type), "Unexpected blank conversion for " + type);
+            return Task.CompletedTask;
+        });
+        await test("Import length validation reports file, data row, column and lengths", () =>
+        {
+            using var data = new DataTable();
+            data.Columns.Add("Name"); data.Columns.Add("Unmapped"); data.Columns.Add("Notes");
+            data.Rows.Add(DBNull.Value, "ignored long value", new string('x', 100));
+            data.Rows.Add("中文", "", "");
+            data.Rows.Add("😀", "", "");
+            data.Rows.Add("中文😀", "", "");
+            using var source = data.CreateDataReader();
+            using var reader = new ImportLengthDataReader(source, new Dictionary<string, int> { ["Name"] = 2 }, "source.xlsx");
+            Check(reader.Read() && reader.IsDBNull(0), "NULL or unmapped/MAX column rejected");
+            Check(reader.Read() && reader.GetString(0) == "中文", "Exact boundary rejected");
+            Check(reader.Read(), "Emoji UTF-16 boundary rejected");
+            try { reader.Read(); throw new Exception("Expected length failure"); }
+            catch (InvalidOperationException ex)
+            {
+                Check(ex.Message.Contains("source.xlsx") && ex.Message.Contains("数据行号：4")
+                    && ex.Message.Contains("列名：Name") && ex.Message.Contains("实际长度：4")
+                    && ex.Message.Contains("允许长度：2"), "Missing error context");
+            }
+            return Task.CompletedTask;
+        });
+        var path = Path.Combine(root, "source.db"); SQLiteConnection.CreateFile(path);
+        Sql(path, "CREATE TABLE Items (Id INTEGER PRIMARY KEY, Name TEXT); INSERT INTO Items VALUES (1, '中文,quote'); INSERT INTO Items VALUES (2, 'second'); CREATE VIEW ItemNames AS SELECT Name FROM Items;");
+        var operations = new DatabaseOperations();
+        var info = new DatabaseConnectionInfo("SQLITE", Connection(path), "Fixture");
+        await test("SQLite native driver, connection and schema", async () =>
+        {
+            await operations.ConnectAsync(info);
+            Check(operations.Schema!.Tables.Any(t => t.Name == "Items"), "Missing table");
+            Check(operations.Schema.ViewNames.Contains("ItemNames"), "Missing view");
+        });
+        await test("Failed connection preserves current session", async () =>
+        {
+            try { await operations.ConnectAsync(new("SQLITE", Connection(Path.Combine(root, "missing.db")), "Missing")); throw new Exception("Expected failure"); }
+            catch (SQLiteException) { }
+            Check(operations.Connection == info, "Failed switch replaced active session");
+        });
+        await test("Bounded query preview and dynamic column names", () =>
+        {
+            using var access = operations.OpenAccess();
+            var data = QueryPreview.Load(access, "SELECT Id AS duplicate, Name AS duplicate FROM Items ORDER BY Id", 1);
+            Check(data.Truncated && data.RowCount == 1 && data.GetColumnName(0) != data.GetColumnName(1), "Preview contract failed");
+            return Task.CompletedTask;
+        });
+        await test("Direct preview preserves blobs after disposal and handles row boundaries", () =>
+        {
+            Sql(path, "CREATE TABLE Blobs (Id INTEGER, Payload BLOB); INSERT INTO Blobs VALUES (1, X'0102'), (2, X''), (3, NULL), (4, X'FF');");
+            QueryPreviewResult result;
+            using (var access = operations.OpenAccess())
+            {
+                result = QueryPreview.Load(access, "SELECT * FROM Blobs ORDER BY Id", 4);
+                Check(!result.Truncated && result.RowCount == 4, "Exact limit marked truncated");
+                var empty = QueryPreview.Load(access, "SELECT * FROM Blobs WHERE 1=0", 1);
+                Check(empty.RowCount == 0 && empty.ColumnCount == 2 && !empty.Truncated, "Empty schema lost");
+                var limited = QueryPreview.Load(access, "SELECT * FROM Blobs ORDER BY Id", 3);
+                Check(limited.Truncated && limited.RowCount == 3, "Limit-plus-one failed");
+            }
+            Check(result.FormatCell(0, 1) == "0102" && result.FormatCell(3, 1) == "FF", "Binary changed after reader disposal");
+            Check(result.FormatCell(1, 1) == "" && result.IsNull(2, 1), "Empty binary confused with NULL");
+            var external = (byte[])result.GetValue(0, 1);
+            external[0] = 99;
+            Check(result.FormatCell(0, 1) == "0102", "Mutable binary backing storage escaped");
+            return Task.CompletedTask;
+        });
+        await test("Query capture preserves scalar NULL, empty and multi-block binary values", () =>
+        {
+            using var access = operations.OpenAccess();
+            using var reader = access.GetDataReader("SELECT Missing, Payload FROM (SELECT Id, NULL AS Missing, Payload FROM Blobs UNION ALL SELECT 5, 7, zeroblob(131073)) ORDER BY Id");
+            QueryPreviewResult? preview = null;
+            using var archive = QueryResultArchive.Capture(reader, 3, result => preview = result, default, out _);
+            Check(preview != null && preview.IsNull(0, 0) && preview.IsNull(2, 1) && preview.FormatCell(1, 1) == "", "Preview lost NULL or empty values");
+            var rows = archive.Search(null);
+            Check(rows.RowCount == 5 && rows.IsNull(0, 0) && rows.IsNull(2, 1) && rows.FormatCell(1, 1) == "", "Archive lost NULL or empty values");
+            Check(Convert.ToInt32(rows.GetValue(4, 0)) == 7 && ((byte[])rows.GetValue(4, 1)).Length == 131073, "Archive truncated a multi-block value");
+            return Task.CompletedTask;
+        });
+        var csv = Path.Combine(root, "items.csv"); var excel = Path.Combine(root, "items.xlsx");
+        await test("File import keeps source worksheet and table names independent of destination names", () =>
+        {
+            string workbook = Path.Combine(root, "source-mapping.xlsx");
+            using (var source = operations.OpenAccess()) ExcelIO.ExportSheetsWithMiniExcel([("Items", "SELECT * FROM Items"), ("Blobs", "SELECT * FROM Blobs")], workbook, source);
+            string destination = Path.Combine(root, "mapped-import.db"); SQLiteConnection.CreateFile(destination);
+            Sql(destination, "CREATE TABLE Destination(Id INTEGER, Name TEXT)");
+            using var target = DbAccessFactory.Create(Connection(destination), "SQLITE");
+            DatabaseOperations.Import(workbook, "Destination", target, sourceTableName: "Items");
+            Check(Count(destination, "Destination") == 2, "ExcelDataReader used destination name as source worksheet");
+            var options = new ImportReadOptions(SampleCsv: false, UseMiniExcel: true);
+            Check(ExcelIO.ReadImportHeaders(workbook, "Items", default).SequenceEqual(new[] { "Id", "Name" }), "Low-memory review selected the wrong worksheet");
+            DatabaseOperations.Import(workbook, "Destination", target, sourceTableName: "Items", options: options);
+            Check(Count(destination, "Destination") == 4, "MiniExcel used destination name as source worksheet");
+            DatabaseOperations.Import(path, "Destination", target, sourceTableName: "Items");
+            Check(Count(destination, "Destination") == 6, "SQLite source table mapping failed");
+            return Task.CompletedTask;
+        });
+        await test("Full CSV export is independent of preview limit", () =>
+        {
+            using var access = operations.OpenAccess(); using var reader = access.GetDataReader("SELECT * FROM Items ORDER BY Id");
+            CsvExporter.SaveCsv(reader, csv);
+            var text = File.ReadAllText(csv, Encoding.GetEncoding("GB2312"));
+            Check(text.Contains("中文,quote") && text.Contains("second") && text.Contains("\"中文,quote\""), "CSV export lost data");
+            return Task.CompletedTask;
+        });
+        await test("Excel export and CSV/XLSX imports", () =>
+        {
+            using (var access = operations.OpenAccess())
+            using (var reader = access.GetDataReader("SELECT * FROM Items")) ExcelIO.SaveMiniExcel(excel, reader, "Items");
+            var destination = Path.Combine(root, "destination.db"); SQLiteConnection.CreateFile(destination);
+            Sql(destination, "CREATE TABLE Items (Id INTEGER, Name TEXT)");
+            using var target = DbAccessFactory.Create(Connection(destination), "SQLITE");
+            DatabaseOperations.Import(csv, "Items", target);
+            DatabaseOperations.Import(excel, "Items", target);
+            Check(Count(destination, "Items") == 4, "Import row count mismatch");
+            DatabaseOperations.Import(path, "Items", target);
+            Check(Count(destination, "Items") == 6, "SQLite file import failed");
+            return Task.CompletedTask;
+        });
+        await test("Failed exports keep the previous file and leave nothing behind", () =>
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "failed 导出")).FullName;
+            string FailingRows() => "SELECT Id, CASE WHEN Id = (SELECT MAX(Id) FROM Items) THEN abs(-9223372036854775808) ELSE 1 END AS V FROM Items ORDER BY Id";
+            foreach (string extension in new[] { ".xlsx", ".csv", ".sheets.xlsx" })
+            {
+                string output = Path.Combine(folder, "旧文件" + extension);
+                File.WriteAllText(output, "previous");
+                bool failed = false;
+                try
+                {
+                    using var access = operations.OpenAccess();
+                    if (extension == ".sheets.xlsx") ExcelIO.ExportSheetsWithMiniExcel([("Items", FailingRows())], output, access);
+                    else
+                    {
+                        using var reader = access.GetDataReader(FailingRows());
+                        if (extension == ".csv") CsvExporter.SaveCsv(reader, output); else ExcelIO.SaveMiniExcel(output, reader, "Items");
+                    }
+                }
+                catch (Exception ex) when (ex.ToString().Contains("overflow")) { failed = true; }
+                Check(failed && File.ReadAllText(output) == "previous", "A failed export changed the previous file: " + extension);
+            }
+            Check(Directory.GetFiles(folder).Length == 3, "A failed export left a temporary file");
+            string empty = Path.Combine(folder, "empty.xlsx"), used = Path.Combine(folder, "旧文件.csv");
+            File.WriteAllText(empty, "");
+            OutputFile.DiscardEmpty(empty); OutputFile.DiscardEmpty(used); OutputFile.DiscardEmpty(Path.Combine(folder, "missing.xlsx"));
+            Check(!File.Exists(empty) && File.Exists(used), "Only the empty file of the save dialog should be removed");
+            return Task.CompletedTask;
+        });
+        await test("Multi-sheet MiniExcel export", () =>
+        {
+            using var access = operations.OpenAccess();
+            var output = Path.Combine(root, "multi.xlsx");
+            ExcelIO.ExportSheetsWithMiniExcel([("Items", "SELECT * FROM Items"), ("ItemNames", "SELECT * FROM ItemNames")], output, access);
+            var sheets = MiniExcelLibs.MiniExcel.GetSheetNames(output);
+            Check(sheets.SequenceEqual(new[] { "Items", "ItemNames" }), "Missing worksheet");
+            return Task.CompletedTask;
+        });
+        await test("Folder import includes only supported batch formats", () =>
+        {
+            File.WriteAllText(Path.Combine(root, "ignored.txt"), "ignore");
+            var files = ImportFiles.GetFiles(root);
+            Check(files.Any(f => f.Name == "items.csv") && files.All(f => f.Extension is ".csv" or ".xlsx"), "Batch filter changed");
+            return Task.CompletedTask;
+        });
+    }
+}

@@ -380,8 +380,8 @@ namespace DataPieCore
             foreach (string column in columns)
             {
                 string pattern = @"SUM\s*\(\s*(?:ISNULL|IFNULL)\s*\(\s*" + Regex.Escape(column) + @"\s*,\s*0\s*\)\s*\)";
-                string expression = "IFNULL ( SUM ( CASE WHEN " + pivot.Groups["key"].Value + " = '" +
-                    Unquote(column).Replace("'", "''") + "' THEN " + pivot.Groups["value"].Value + " END ) , 0 )";
+                string expression = "IFNULL ( SUM ( CASE WHEN " + pivot.Groups["key"].Value + " = " +
+                    SqlQueryBuilder.TextValue(Unquote(column)) + " THEN " + pivot.Groups["value"].Value + " END ) , 0 )";
                 string marker = "__datapie_pivot_" + expressions.Count + "__";
                 if (sql.Contains(marker, StringComparison.Ordinal)) throw new NotSupportedException("Reserved PIVOT conversion identifier.");
                 projection = Regex.Replace(projection, pattern, _ => marker, RegexOptions.IgnoreCase);

@@ -38,7 +38,7 @@ public sealed class StructurePlan
 /// <summary>Reads indexes and changes columns or indexes of one table.</summary>
 public sealed class TableStructure(string connectionString, string databaseType, string? schema, string table)
 {
-    private bool SqlServer { get; } = databaseType == "SQLSERVER";
+    private bool SqlServer { get; } = databaseType == DatabaseTypes.SqlServer;
     private string Target => SqlServer ? QuoteIdentifier(schema!, databaseType) + "." + QuoteIdentifier(table, databaseType) : SQLiteName(table);
     private string Quote(string name) => SqlServer ? QuoteIdentifier(name, databaseType) : SQLiteName(name);
 
@@ -260,7 +260,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
         if (kept.Length > 0 && (value != null || alter && current.DefaultName != null))
             statements.Add("ALTER TABLE " + Target + " ADD " + (current.DefaultName == null ? "" : "CONSTRAINT " + Quote(current.DefaultName) + " ") + "DEFAULT " + kept + " FOR " + Quote(original.Name));
         if (name != original.Name)
-            statements.Add("EXEC sys.sp_rename N'" + (Target + "." + Quote(original.Name)).Replace("'", "''") + "', N'" + name.Replace("'", "''") + "', N'COLUMN'");
+            statements.Add("EXEC sys.sp_rename N" + TextValue(Target + "." + Quote(original.Name)) + ", N" + TextValue(name) + ", N'COLUMN'");
         return new(statements)
         {
             Destructive = alter || name != original.Name,

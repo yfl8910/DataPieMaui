@@ -1,34 +1,12 @@
-using System.Data.SQLite;
 using System.Text.Json;
 using DataPieMaui.Services.Shared;
 
 namespace DataPieMaui.Services;
 
 /// <summary>Export plans, kept beside the saved connections. A plan belongs to one database.</summary>
-internal sealed class ExportPlanStore(string path)
+internal sealed class ExportPlanStore(string path) : LocalStore(path,
+    "CREATE TABLE IF NOT EXISTS ExportPlan(Id INTEGER PRIMARY KEY AUTOINCREMENT, DatabaseKey TEXT NOT NULL, Name TEXT NOT NULL COLLATE NOCASE, Content TEXT NOT NULL, UNIQUE(DatabaseKey, Name))")
 {
-    private readonly string connectionString = new SQLiteConnectionStringBuilder { DataSource = path }.ToString();
-
-    /// <summary>Identifies a database without credentials or connection options.</summary>
-    internal static string DatabaseKey(DatabaseConnectionInfo connection)
-    {
-        if (connection.DatabaseType == "SQLITE")
-            return "SQLITE|" + Path.GetFullPath(new SQLiteConnectionStringBuilder(connection.ConnectionString).DataSource).ToLowerInvariant();
-        var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection.ConnectionString);
-        return ("SQLSERVER|" + builder.DataSource + "|" + builder.InitialCatalog).ToLowerInvariant();
-    }
-
-    private T Use<T>(string sql, Func<SQLiteCommand, T> action, params (string Name, object Value)[] parameters)
-    {
-        using var connection = new SQLiteConnection(connectionString);
-        connection.Open();
-        using (var create = new SQLiteCommand("CREATE TABLE IF NOT EXISTS ExportPlan(Id INTEGER PRIMARY KEY AUTOINCREMENT, DatabaseKey TEXT NOT NULL, Name TEXT NOT NULL COLLATE NOCASE, Content TEXT NOT NULL, UNIQUE(DatabaseKey, Name))", connection))
-            create.ExecuteNonQuery();
-        using var command = new SQLiteCommand(sql, connection);
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
-        return action(command);
-    }
-
     public IReadOnlyList<SavedExportPlan> Load(string database) => Use("SELECT Id, Name, Content FROM ExportPlan WHERE DatabaseKey=@database ORDER BY Name", command =>
     {
         using var reader = command.ExecuteReader();

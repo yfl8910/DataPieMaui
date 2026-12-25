@@ -87,22 +87,22 @@ public static class SqlServerLog
     /// <summary>The statements for the chosen changes, in order.</summary>
     public static IReadOnlyList<string> Statements(SqlServerLogStatus status, bool setSimple, bool setGrowth, long? targetMb)
     {
-        string database = Quote(status.Database), file = status.File.Replace("'", "''");
+        string database = SqlQueryBuilder.SqlServerName(status.Database), file = "N" + SqlQueryBuilder.TextValue(status.File);
         var result = new List<string>();
         if (setSimple) result.Add($"ALTER DATABASE {database} SET RECOVERY SIMPLE;");
         if (targetMb is { } target)
         {
             // Clears what is no longer needed; only empty space at the end of the file can be removed.
             result.Add("CHECKPOINT;");
-            result.Add($"DBCC SHRINKFILE (N'{file}', {target}) WITH NO_INFOMSGS;");
+            result.Add($"DBCC SHRINKFILE ({file}, {target}) WITH NO_INFOMSGS;");
         }
-        if (setGrowth) result.Add($"ALTER DATABASE {database} MODIFY FILE (NAME = N'{file}', FILEGROWTH = {GrowthMb}MB);");
+        if (setGrowth) result.Add($"ALTER DATABASE {database} MODIFY FILE (NAME = {file}, FILEGROWTH = {GrowthMb}MB);");
         return result;
     }
 
     public static void Run(string connectionString, SqlServerLogStatus status, bool setSimple, bool setGrowth, long? targetMb, CancellationToken cancellation = default)
     {
-        ConnectionAccess.EnsureWritable(connectionString, "SQLSERVER");
+        ConnectionAccess.EnsureWritable(connectionString, DatabaseTypes.SqlServer);
         using var connection = new SqlConnection(connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
@@ -121,5 +121,4 @@ public static class SqlServerLog
         }
     }
 
-    private static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
 }

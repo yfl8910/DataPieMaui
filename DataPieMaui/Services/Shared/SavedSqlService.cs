@@ -6,8 +6,10 @@ namespace DataPieMaui.Services.Shared;
 public enum SavedSqlAction { None, Run, Insert, Add, Edit, Delete }
 
 /// <summary>The choice of a saved statement and its parameter values.</summary>
-public sealed class SavedSqlForm(bool hasEditorSql)
+public sealed class SavedSqlForm(bool hasEditorSql) : IDialogForm
 {
+    public string Title => "Saved SQL";
+    public string ChineseTitle => "常用 SQL";
     // Typed values stay when another statement is looked at.
     private readonly Dictionary<int, Dictionary<string, string>> typed = [];
     public bool HasEditorSql { get; } = hasEditorSql;
@@ -38,8 +40,10 @@ public sealed class SavedSqlForm(bool hasEditorSql)
 }
 
 /// <summary>A statement that is being saved or changed.</summary>
-public sealed class SavedSqlEditForm(string databaseType, SavedSql? item, string sql)
+public sealed class SavedSqlEditForm(string databaseType, SavedSql? item, string sql) : IDialogForm
 {
+    public string Title => Item == null ? "Save SQL" : "Edit saved SQL";
+    public string ChineseTitle => Item == null ? "保存为常用 SQL" : "修改常用 SQL";
     public string DatabaseType { get; } = databaseType;
     public SavedSql? Item { get; } = item;
     public string Name { get; set { field = value; NameTaken = false; } } = item?.Name ?? "";
@@ -62,13 +66,13 @@ public sealed class SavedSqlService(WorkspaceContext context)
         await context.Operations.RunAsync("Saved SQL", async watch =>
         {
             var connection = context.Database.Connection!;
-            string key = ExportPlanStore.DatabaseKey(connection);
+            string key = connection.Key;
             var form = new SavedSqlForm(!string.IsNullOrWhiteSpace(editorSql));
             while (true)
             {
                 form.Load(await Task.Run(() => Store.Load(key)), last);
                 form.Action = SavedSqlAction.None;
-                if (!await context.Dialogs.ShowSavedSqlAsync(form)) return;
+                if (!await context.Dialogs.ShowAsync(form)) return;
                 last = form.Selected?.Id;
                 switch (form.Action)
                 {
@@ -92,7 +96,7 @@ public sealed class SavedSqlService(WorkspaceContext context)
 
     private async Task EditAsync(string key, SavedSqlEditForm form)
     {
-        while (await context.Dialogs.ShowSavedSqlEditAsync(form))
+        while (await context.Dialogs.ShowAsync(form))
         {
             if (!form.Valid) continue;
             string name = form.Name.Trim();

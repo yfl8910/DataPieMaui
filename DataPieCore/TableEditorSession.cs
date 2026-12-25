@@ -38,14 +38,14 @@ public sealed class TableEditorSession : IDisposable
     private readonly string sourceSchema;
     public bool MatchesSource(string connection, string provider, string schema, string name)
         => connectionString == connection && databaseType == provider && sourceTableName == name
-            && (provider == "SQLITE" || sourceSchema == schema);
+            && (provider == DatabaseTypes.SQLite || sourceSchema == schema);
     public bool MatchesSource(TableEditorSession other)
         => MatchesSource(other.connectionString, other.databaseType, other.sourceSchema, other.sourceTableName);
     // Keep imports bound to the editor's original database and qualified table.
     public void Import(Action<DBUtil.IDbAccess, string, string> importer)
     {
         using var access = DbAccessFactory.Create(connectionString, databaseType);
-        importer(access, databaseType == "SQLSERVER" ? destination : sourceTableName, sourceTableName);
+        importer(access, databaseType == DatabaseTypes.SqlServer ? destination : sourceTableName, sourceTableName);
     }
     public const int PageSize = 100;
     public DataTable Data { get; private set; } = new();
@@ -84,8 +84,8 @@ public sealed class TableEditorSession : IDisposable
         this.databaseType = databaseType;
         keys = table.Columns.Where(c => c.IsPrimaryKey).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         defaults = table.Columns.Where(c => !string.IsNullOrEmpty(c.Default)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        TableName = databaseType == "SQLSERVER" ? table.TableSchemaName + "." + table.Name : table.Name;
-        destination = databaseType == "SQLSERVER" ? Quote(table.TableSchemaName) + "." + Quote(table.Name) : Quote(table.Name);
+        TableName = databaseType == DatabaseTypes.SqlServer ? table.TableSchemaName + "." + table.Name : table.Name;
+        destination = databaseType == DatabaseTypes.SqlServer ? Quote(table.TableSchemaName) + "." + Quote(table.Name) : Quote(table.Name);
     }
 
     public static TableEditorSession Open(string connectionString, string databaseType, string schema, string name,
@@ -108,7 +108,7 @@ public sealed class TableEditorSession : IDisposable
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         access.conn.Open();
         using var command = access.conn.CreateCommand();
-        if (databaseType == "SQLITE")
+        if (databaseType == DatabaseTypes.SQLite)
         {
             var names = table.Columns.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             string candidate = new[] { "rowid", "_rowid_", "oid" }.FirstOrDefault(n => !names.Contains(n));
@@ -117,7 +117,7 @@ public sealed class TableEditorSession : IDisposable
             try { using var reader = command.ExecuteReader(); sqliteRowId = candidate; }
             catch (System.Data.Common.DbException) { /* WITHOUT ROWID tables use their declared key/original values. */ }
         }
-        else if (databaseType == "SQLSERVER")
+        else if (databaseType == DatabaseTypes.SqlServer)
         {
             command.CommandText = """
                 SELECT i.index_id,c.name FROM sys.indexes i
@@ -154,7 +154,7 @@ public sealed class TableEditorSession : IDisposable
     private SearchColumn ResolveSearchColumn(string name)
     {
         if (string.IsNullOrEmpty(name) || !IsSearchable(name)) throw new ArgumentException("Select a searchable column: " + name);
-        string expression = databaseType == "SQLSERVER" && metadata.TryGetValue(name, out var field) && field.SqlType is "text" or "ntext"
+        string expression = databaseType == DatabaseTypes.SqlServer && metadata.TryGetValue(name, out var field) && field.SqlType is "text" or "ntext"
             ? "CONVERT(nvarchar(max)," + Quote(name) + ")" : Quote(name);
         return new SearchColumn(name, Data.Columns[name].DataType, expression);
     }
@@ -193,7 +193,7 @@ public sealed class TableEditorSession : IDisposable
     private void LoadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount = true)
     {
         try { ReadPage(page, conditions, advanced, refreshCount); }
-        catch (OverflowException) when (databaseType == "SQLSERVER" && !wideDecimalsAsText)
+        catch (OverflowException) when (databaseType == DatabaseTypes.SqlServer && !wideDecimalsAsText)
         {
             // A table column holds one type, so decimals beyond System.Decimal are shown as read-only text.
             wideDecimalsAsText = true;
@@ -210,7 +210,7 @@ public sealed class TableEditorSession : IDisposable
         access.conn.Open();
         using var command = access.conn.CreateCommand();
         command.CommandTimeout = 30;
-        bool sqlite = databaseType == "SQLITE";
+        bool sqlite = databaseType == DatabaseTypes.SQLite;
         long? schemaVersion = null;
         if (sqlite)
         {
@@ -227,7 +227,7 @@ public sealed class TableEditorSession : IDisposable
         long totalRows = TotalRows;
         if (refreshCount && !deferCount)
         {
-            command.CommandText = $"SELECT {(databaseType == "SQLSERVER" ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}{filter}";
+            command.CommandText = $"SELECT {(databaseType == DatabaseTypes.SqlServer ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}{filter}";
             totalRows = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
         bool backwards = false;
@@ -270,7 +270,7 @@ public sealed class TableEditorSession : IDisposable
                 offset = 0;
             }
         }
-        command.CommandText = databaseType == "SQLSERVER"
+        command.CommandText = databaseType == DatabaseTypes.SqlServer
             ? $"SELECT * FROM {destination}{filter} ORDER BY {order} OFFSET {offset} ROWS FETCH NEXT {PageSize + 1} ROWS ONLY"
             : $"SELECT {projection} FROM {destination}{filter} ORDER BY {order} LIMIT {PageSize + 1} OFFSET {offset}";
         using var reader = SqlServerValueReader.Wrap(command.ExecuteReader(CommandBehavior.KeyInfo), wideDecimalsAsText: wideDecimalsAsText);
@@ -448,7 +448,7 @@ public sealed class TableEditorSession : IDisposable
                 access.conn.Open();
                 using var command = access.conn.CreateCommand();
                 command.CommandTimeout = 30;
-                command.CommandText = $"SELECT {(databaseType == "SQLSERVER" ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}"
+                command.CommandText = $"SELECT {(databaseType == DatabaseTypes.SqlServer ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}"
                     + (predicate.Length == 0 ? "" : " WHERE " + predicate);
                 SearchConditions.Bind(command, parameters);
                 using var registration = DbCommandCancellation.Register(command, cancellation.Token);
@@ -539,7 +539,7 @@ public sealed class TableEditorSession : IDisposable
                 throw new RefusedOperationException($"{column.ColumnName} is required.", $"请填写 {column.ColumnName}。");
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         access.conn.Open();
-        if (databaseType == "SQLITE")
+        if (databaseType == DatabaseTypes.SQLite)
         {
             using var enable = access.conn.CreateCommand(); enable.CommandText = "PRAGMA foreign_keys=ON"; enable.ExecuteNonQuery();
         }
@@ -573,7 +573,7 @@ public sealed class TableEditorSession : IDisposable
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         access.conn.Open();
         // SQLite's default connection may leave FK enforcement disabled.
-        if (databaseType == "SQLITE")
+        if (databaseType == DatabaseTypes.SQLite)
         {
             using var enable = access.conn.CreateCommand();
             enable.CommandText = "PRAGMA foreign_keys=ON"; enable.ExecuteNonQuery();
@@ -597,11 +597,11 @@ public sealed class TableEditorSession : IDisposable
                 if (original.IsNull(c)) return Quote(c.ColumnName) + " IS NULL";
                 string value = Parameter(c.ColumnName, original[c]);
                 // SQL Server cannot compare the old text, ntext and image types directly.
-                string legacy = databaseType != "SQLSERVER" ? null : metadata[c.ColumnName].SqlType switch
+                string legacy = databaseType != DatabaseTypes.SqlServer ? null : metadata[c.ColumnName].SqlType switch
                     { "text" => "varchar(max)", "ntext" => "nvarchar(max)", "image" => "varbinary(max)", _ => null };
                 string field = legacy == null ? Quote(c.ColumnName) : $"CONVERT({legacy},{Quote(c.ColumnName)})";
                 if (c.DataType == typeof(string))
-                    return databaseType == "SQLSERVER"
+                    return databaseType == DatabaseTypes.SqlServer
                         ? $"CONVERT(varbinary(max),{field})=CONVERT(varbinary(max),{value})"
                         : $"{Quote(c.ColumnName)} COLLATE BINARY={value}";
                 return field + "=" + value;

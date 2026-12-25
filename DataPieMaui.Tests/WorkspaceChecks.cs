@@ -903,7 +903,7 @@ internal static class WorkspaceChecks
             var pending = workspace.Context.Definitions.ShowAsync(item);
             for (int i = 0; i < 200 && workspace.Context.Dialogs.Current is null && !pending.IsCompleted; i++) await Task.Delay(10);
             Check(workspace.Context.Dialogs.Current?.Sql?.Contains("SELECT Name") == true, "View definition missing");
-            Check(workspace.Context.Dialogs.Current?.Editor?.Original.CanEdit == true, "SQLite view editor was not connected");
+            Check(workspace.Context.Dialogs.Current?.Form is DataPieMaui.Services.Shared.DefinitionEditorSession { Original.CanEdit: true }, "SQLite view editor was not connected");
             Check(item.Selected, "Viewing a definition changed selection");
             workspace.Context.Dialogs.Complete(true); await pending;
             Check(workspace.Context.Dialogs.Current is null && !workspace.IsOperationRunning, "Definition or operation retained after close");
@@ -1143,7 +1143,7 @@ internal static class WorkspaceChecks
                 [new("@Text", System.Data.SqlDbType.NVarChar, 100, 0, 0, System.Data.ParameterDirection.Input)], _ => procedureCompletion.Task);
             procedureSession.Inputs[0].Text = "<script>bad</script>";
             procedureSession.Review();
-            var procedureDialog = workspace.Context.Dialogs.ShowProcedureAsync(procedureSession);
+            var procedureDialog = workspace.Context.Dialogs.ShowAsync(procedureSession);
             await using (var procedureRenderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
             {
                 string html = await procedureRenderer.Dispatcher.InvokeAsync(async () =>
@@ -1315,13 +1315,13 @@ internal static class WorkspaceChecks
                 Check(!import.IsCompleted && workspace.Context.Dialogs.Current == null, "Import did not wait for preview");
                 await preview.WaitAsync(TimeSpan.FromSeconds(10));
                 await WaitForImportDialogAsync();
-                var options = workspace.Context.Dialogs.Current?.TableImport;
+                var options = workspace.Context.Dialogs.Current?.Form as DataPieMaui.Services.Shared.TableImportOptions;
                 Check(options != null && options.Table == "SchemaActions" && !options.ValidateLengths, "Wrong target or length validation enabled by default");
                 workspace.Context.Dialogs.Complete(false);
                 await import.WaitAsync(TimeSpan.FromSeconds(10));
             });
             var pending = page.ImportSelectedTableAsync();
-            workspace.Context.Dialogs.Current!.TableImport!.Path = input;
+            ((DataPieMaui.Services.Shared.TableImportOptions)workspace.Context.Dialogs.Current!.Form!).Path = input;
             workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.Dialogs.Current == null, "Schema import failed");
             string output = Path.Combine(root, "schema-export.xlsx");
@@ -1347,7 +1347,7 @@ internal static class WorkspaceChecks
             Directory.CreateDirectory(batchFolder);
             File.Copy(input, Path.Combine(batchFolder, "rows.csv"));
             pending = page.ImportSelectedTableAsync();
-            var batchOptions = workspace.Context.Dialogs.Current!.TableImport!;
+            var batchOptions = (DataPieMaui.Services.Shared.TableImportOptions)workspace.Context.Dialogs.Current!.Form!;
             batchOptions.Path = input;
             batchOptions.Batch = true;
             var previousFolder = desktop.Folder;
@@ -1447,12 +1447,9 @@ internal static class WorkspaceChecks
         });
         await test("Workspace procedure execution waits for confirmation", async () =>
         {
-            string converted = Path.Combine(root, "converted.db");
+            string converted = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "workspace-converted")).FullName, "converted.db");
             var convertedConnection = new SQLiteConnectionStringBuilder { DataSource = converted }.ToString();
-            using (var access = new SQLiteConnection(convertedConnection))
-            {
-                access.Open(); using var command = new SQLiteCommand("DELETE FROM Items", access); command.ExecuteNonQuery();
-            }
+            ConversionChecks.CreateConverted(converted);
             workspace.Context.Form.SqlitePath = converted;
             await connectionsPage.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Check(workspace.Context.Procedures.Count == 1 && workspace.Context.Results.Current == null

@@ -102,7 +102,7 @@ public static partial class SqlDesignBuilder
         SqlDesignColumn Column(Guid table, string field) => design.Tables.FirstOrDefault(t => t.Id == table)?.Columns.FirstOrDefault(c => c.Name == field)
             ?? throw new InvalidOperationException("Select valid fields for each join and condition.");
         string Field(Guid table, string field) { Column(table, field); return aliases[table] + "." + Quote(field); }
-        string Table(SqlDesignTable table) => (provider == "SQLSERVER" ? Quote(table.Schema) + "." : "") + Quote(table.Name) + " AS " + aliases[table.Id];
+        string Table(SqlDesignTable table) => (provider == DatabaseTypes.SqlServer ? Quote(table.Schema) + "." : "") + Quote(table.Name) + " AS " + aliases[table.Id];
         string OutputName(SqlDesignOutput output) => string.IsNullOrWhiteSpace(output.Alias) ? output.Field : output.Alias.Trim();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var output in design.Outputs)
@@ -136,7 +136,7 @@ public static partial class SqlDesignBuilder
                 value = value.Trim().ToLowerInvariant() switch { "true" or "1" => "1", "false" or "0" => "0", _ => throw new InvalidOperationException("Enter true, false, 1 or 0 for a boolean filter.") };
             }
             else if (column.Type == typeof(byte[])) throw new InvalidOperationException("Binary fields cannot be used in filters.");
-            else value = (provider == "SQLSERVER" ? "N" : "") + "'" + value.Replace("'", "''") + "'";
+            else value = (provider == DatabaseTypes.SqlServer ? "N" : "") + SqlQueryBuilder.TextValue(value);
             conditions.Add(left + " " + value);
         }
         if (conditions.Count > 0) lines.Add("WHERE " + string.Join("\n  AND ", conditions));

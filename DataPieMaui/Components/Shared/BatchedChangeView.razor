@@ -1,9 +1,9 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<BatchedChangeSession>
 @using DataPieCore
 @using DataPieMaui.Services.Shared
 @implements IDisposable
 <div class="batched">
-    @if (Session.Outcome is { } outcome)
+    @if (Form.Outcome is { } outcome)
     {
         <p class="batched-state" role="status">@(outcome.Error != null ? L("Failed", "执行出错") : outcome.Stopped ? L("Stopped", "已停止") : L("Completed", "执行完成"))</p>
         @if (outcome.Error is { } error) { <p class="callout danger" role="alert">@L(error)</p> }
@@ -19,15 +19,15 @@
             else if (outcome.Progress.Processed > 0)
             {
                 <p class="log-note" data-batched-again>@L("Running the same SQL again also updates the finished rows again, unless the condition excludes them.", "再次执行同一条 SQL，会重复更新已处理的行，除非条件能排除它们。")
-                    @if (Session.RemainingCondition is { } remaining) { @L(" To continue with the remaining rows, add this condition: ", "如需继续处理剩下的行，请加上条件：")<strong>@remaining</strong> }</p>
+                    @if (Form.RemainingCondition is { } remaining) { @L(" To continue with the remaining rows, add this condition: ", "如需继续处理剩下的行，请加上条件：")<strong>@remaining</strong> }</p>
             }
         }
-        <div class="actions dialog-actions"><button type="button" class="primary" data-dismiss data-accept @onclick="OnClose">@L("OK", "确定")</button></div>
+        <div class="actions dialog-actions"><button type="button" class="primary" data-dismiss data-accept @onclick="() => OnComplete.InvokeAsync(true)">@L("OK", "确定")</button></div>
     }
-    else if (Session.Running)
+    else if (Form.Running)
     {
-        var progress = Session.Progress;
-        <p class="batched-state" role="status">@(Session.Stopping ? L("Stopping…", "正在停止…") : progress == null ? L("Preparing…", "正在准备…") : Delete ? L("Deleting in batches…", "正在分批删除…") : L("Updating in batches…", "正在分批更新…"))</p>
+        var progress = Form.Progress;
+        <p class="batched-state" role="status">@(Form.Stopping ? L("Stopping…", "正在停止…") : progress == null ? L("Preparing…", "正在准备…") : Delete ? L("Deleting in batches…", "正在分批删除…") : L("Updating in batches…", "正在分批更新…"))</p>
         @Bar(progress)
         @if (progress != null)
         {
@@ -36,42 +36,40 @@
                 <span class="muted">@(progress.Remaining is { } left ? L($"About {Duration(left)} left", $"约剩 {Duration(left)}") : "")</span></div>
             @if (progress.LogSizeMb > 0) { <div class="batched-row"><span>@L("Log in use", "日志已使用")</span><span class="muted">@LogShrinkService.Size(progress.LogUsedMb) / @LogShrinkService.Size(progress.LogSizeMb)</span></div> }
         }
-        <div class="actions dialog-actions"><button type="button" data-batched-stop disabled="@Session.Stopping" @onclick="Session.Stop">@L("Stop", "停止")</button></div>
+        <div class="actions dialog-actions"><button type="button" data-batched-stop disabled="@Form.Stopping" @onclick="Form.Stop">@L("Stop", "停止")</button></div>
     }
     else
     {
         <pre class="log-sql">@Statement</pre>
-        <div class="batched-row"><span>@(Delete ? L("Will be deleted", "将删除") : L("Will be updated", "将更新"))</span><strong data-batched-total>@L($"{Session.Plan.Rows:N0} rows", $"{Session.Plan.Rows:N0} 行")</strong></div>
-        <label class="batched-row"><span>@L("Rows per batch", "每批行数")</span><span><input type="number" data-batched-rows min="1" max="@BatchedChange.MaximumRows" @bind="Session.Rows" @bind:event="oninput" /> <span class="muted">@(Session.Rows > 0 ? L($"{Batches:N0} batches", $"共 {Batches:N0} 批") : "")</span></span></label>
-        <label class="batched-row"><span>@L("Pause between batches", "每批之间暂停")</span><span><input type="number" data-batched-pause min="0" max="@BatchedChange.MaximumPause" @bind="Session.Pause" @bind:event="oninput" /> <span class="muted">@L("s", "秒")</span></span></label>
-        @if (!Session.Valid) { <p class="callout danger" role="alert">@L($"Enter 1 to {BatchedChange.MaximumRows:N0} rows and a pause of 0 to {BatchedChange.MaximumPause} seconds.", $"每批行数请输入 1 到 {BatchedChange.MaximumRows:N0}，暂停请输入 0 到 {BatchedChange.MaximumPause} 秒。")</p> }
-        else if (Session.Rows > BatchedChange.DefaultRows) { <p class="muted">@L($"With more than about {BatchedChange.DefaultRows:N0} rows per batch, SQL Server may lock the whole table during each batch.", $"每批超过约 {BatchedChange.DefaultRows:N0} 行时，SQL Server 可能在执行每批时锁住整张表。")</p> }
+        <div class="batched-row"><span>@(Delete ? L("Will be deleted", "将删除") : L("Will be updated", "将更新"))</span><strong data-batched-total>@L($"{Form.Plan.Rows:N0} rows", $"{Form.Plan.Rows:N0} 行")</strong></div>
+        <label class="batched-row"><span>@L("Rows per batch", "每批行数")</span><span><input type="number" data-batched-rows min="1" max="@BatchedChange.MaximumRows" @bind="Form.Rows" @bind:event="oninput" /> <span class="muted">@(Form.Rows > 0 ? L($"{Batches:N0} batches", $"共 {Batches:N0} 批") : "")</span></span></label>
+        <label class="batched-row"><span>@L("Pause between batches", "每批之间暂停")</span><span><input type="number" data-batched-pause min="0" max="@BatchedChange.MaximumPause" @bind="Form.Pause" @bind:event="oninput" /> <span class="muted">@L("s", "秒")</span></span></label>
+        @if (!Form.Valid) { <p class="callout danger" role="alert">@L($"Enter 1 to {BatchedChange.MaximumRows:N0} rows and a pause of 0 to {BatchedChange.MaximumPause} seconds.", $"每批行数请输入 1 到 {BatchedChange.MaximumRows:N0}，暂停请输入 0 到 {BatchedChange.MaximumPause} 秒。")</p> }
+        else if (Form.Rows > BatchedChange.DefaultRows) { <p class="muted">@L($"With more than about {BatchedChange.DefaultRows:N0} rows per batch, SQL Server may lock the whole table during each batch.", $"每批超过约 {BatchedChange.DefaultRows:N0} 行时，SQL Server 可能在执行每批时锁住整张表。")</p> }
         <p class="log-note">
-            @if (Session.Plan.Statement.Condition == "") { <strong>@L("There is no WHERE condition, so every row is updated. ", "没有 WHERE 条件，会更新所有行。")</strong> }
+            @if (Form.Plan.Statement.Condition == "") { <strong>@L("There is no WHERE condition, so every row is updated. ", "没有 WHERE 条件，会更新所有行。")</strong> }
             @(Delete ? L("Each batch is committed by itself. Rows already deleted are not restored when you stop.", "每批单独提交。中途停止时，已经删除的行不会恢复。") : L("Each batch is committed by itself. Rows already updated keep their new values when you stop.", "每批单独提交。中途停止时，已经更新的行不会还原。"))
-            @if (Session.Plan.Statement.HasSubquery) { @L(" The rows are chosen once at the start, because the condition contains a query. Do not change these rows elsewhere while it runs.", "条件中有子查询，要处理的行在开始时一次确定，执行期间请不要在别处修改这些数据。") }
+            @if (Form.Plan.Statement.HasSubquery) { @L(" The rows are chosen once at the start, because the condition contains a query. Do not change these rows elsewhere while it runs.", "条件中有子查询，要处理的行在开始时一次确定，执行期间请不要在别处修改这些数据。") }
         </p>
-        @if (Session.Plan.RecoveryModel is not ("SIMPLE" or "")) { <p class="log-note" data-batched-log>@L("The database does not use the simple recovery model, so the log is only cleared by log backups. To keep it small, first use ⋯ → Shrink log on the Database Objects page.", "数据库不是“简单”恢复模式，日志要等日志备份后才会清除。想让日志保持较小，请先在“数据库对象”页的 ⋯ → 收缩日志 中更改。")</p> }
-        @if (showSql) { <p class="muted">@(Session.Plan.ByKey ? L("The rows are first noted by primary key. The last statement then runs once for each batch.", "先记下要处理的行的主键，最后一条语句每批执行一次。") : L("This statement runs once for each batch.", "这条语句每批执行一次。"))</p><pre class="log-sql">@Session.Plan.Script</pre> }
+        @if (Form.Plan.RecoveryModel is not ("SIMPLE" or "")) { <p class="log-note" data-batched-log>@L("The database does not use the simple recovery model, so the log is only cleared by log backups. To keep it small, first use ⋯ → Shrink log on the Database Objects page.", "数据库不是“简单”恢复模式，日志要等日志备份后才会清除。想让日志保持较小，请先在“数据库对象”页的 ⋯ → 收缩日志 中更改。")</p> }
+        @if (showSql) { <p class="muted">@(Form.Plan.ByKey ? L("The rows are first noted by primary key. The last statement then runs once for each batch.", "先记下要处理的行的主键，最后一条语句每批执行一次。") : L("This statement runs once for each batch.", "这条语句每批执行一次。"))</p><pre class="log-sql">@Form.Plan.Script</pre> }
         <div class="actions dialog-actions">
             <button type="button" class="restore-browse" data-batched-sql aria-expanded="@Aria(showSql)" @onclick="() => showSql = !showSql">@(showSql ? L("Hide SQL", "隐藏 SQL") : L("Show SQL", "查看 SQL"))</button>
-            <button type="button" data-dismiss @onclick="OnClose">@L("Cancel", "取消")</button>
-            <button type="button" class="danger" data-accept disabled="@(!Session.Valid)" @onclick="Session.StartAsync">@L("Start", "开始执行")</button>
+            <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(true)">@L("Cancel", "取消")</button>
+            <button type="button" class="danger" data-accept disabled="@(!Form.Valid)" @onclick="Form.StartAsync">@L("Start", "开始执行")</button>
         </div>
     }
 </div>
 @code {
-    [Parameter, EditorRequired] public BatchedChangeSession Session { get; set; } = default!;
-    [Parameter] public EventCallback OnClose { get; set; }
     private bool showSql;
-    private bool Delete => Session.Plan.Statement.IsDelete;
+    private bool Delete => Form.Plan.Statement.IsDelete;
     private string Verb => Delete ? "删除" : "更新";
-    private long Batches => (Session.Plan.Rows + Session.Rows - 1) / Session.Rows;
+    private long Batches => (Form.Plan.Rows + Form.Rows - 1) / Form.Rows;
     private string Statement
     {
         get
         {
-            var s = Session.Plan.Statement;
+            var s = Form.Plan.Statement;
             return (s.IsDelete ? "DELETE FROM " + s.Table : $"UPDATE {s.Table}\nSET {s.Assignments}") + (s.Condition == "" ? "" : "\nWHERE " + s.Condition);
         }
     }
@@ -80,7 +78,7 @@
         : time.TotalHours < 1 ? L($"{(int)time.TotalMinutes} min {time.Seconds} s", $"{(int)time.TotalMinutes} 分 {time.Seconds} 秒")
         : L($"{(int)time.TotalHours} h {time.Minutes} min", $"{(int)time.TotalHours} 小时 {time.Minutes} 分");
     private RenderFragment Bar(BatchedProgress? progress) => @<div class="log-usage batched-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@(progress?.Percent ?? 0)"><i style="width:@(progress?.Percent ?? 0)%"></i></div>;
-    protected override void OnInitialized() { base.OnInitialized(); Session.Changed += Refresh; }
+    protected override void OnInitialized() { base.OnInitialized(); Form.Changed += Refresh; }
     private void Refresh() => _ = InvokeAsync(StateHasChanged);
-    public void Dispose() => Session.Changed -= Refresh;
+    public void Dispose() => Form.Changed -= Refresh;
 }

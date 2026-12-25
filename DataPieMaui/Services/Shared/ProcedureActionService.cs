@@ -1,3 +1,4 @@
+using DataPieCore;
 using DBUtil;
 
 namespace DataPieMaui.Services.Shared;
@@ -8,7 +9,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         .SingleOrDefault(p => p.Kind == "Procedure" && p.Schema == target.Schema && p.Name == target.Name)
         ?? throw new UserException("The procedure is no longer available. Refresh the schema.", "此存储过程已不存在，请刷新对象列表。");
 
-    public Task RunSingleAsync(DefinitionObject target) => target.HasParameters && Type == "SQLSERVER"
+    public Task RunSingleAsync(DefinitionObject target) => target.HasParameters && Type == DatabaseTypes.SqlServer
         ? RunWithParametersAsync(target) : RunProceduresAsync(new[] { target });
 
     public Task RunWithParametersAsync(DefinitionObject target) => RunAsync("Load procedure parameters", async watch =>
@@ -16,10 +17,10 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         Database.EnsureWritable();
         var connection = Database.Connection;
         target = Resolve(target);
-        if (connection?.DatabaseType != "SQLSERVER" || !target.HasParameters) return;
+        if (connection?.DatabaseType != DatabaseTypes.SqlServer || !target.HasParameters) return;
         var parameters = await Task.Run(() =>
         {
-            using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, "SQLSERVER");
+            using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, DatabaseTypes.SqlServer);
             return access.ReadProcedureParameters(target);
         });
         var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection.ConnectionString);
@@ -29,11 +30,11 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
             State.SetStatus($"Running procedure {target.DisplayName}…", $"正在运行存储过程 {target.DisplayName}…");
             return await Task.Run(() =>
             {
-                using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, "SQLSERVER");
+                using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, DatabaseTypes.SqlServer);
                 return access.ExecuteProcedure(target, parameters, values);
             });
         });
-        await Dialogs.ShowProcedureAsync(session);
+        await Dialogs.ShowAsync(session);
         if (session.Result != null)
             State.SetStatus($"Procedure {target.DisplayName} completed in {session.ElapsedSeconds:F1} s.",
                 $"存储过程 {target.DisplayName} 已完成，耗时 {session.ElapsedSeconds:F1} 秒。");
@@ -48,8 +49,8 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
     {
         Database.EnsureWritable();
         var selected = targets.Select(Resolve).ToArray();
-        if (Type == "SQLSERVER" && selected.Any(p => p.HasParameters)) throw new UserException("Use the parameter dialog for procedures with parameters.", "带参数的存储过程请使用“带参数运行”。");
-        var names = selected.Select(p => Type == "SQLSERVER" ? SqlServerDbAccess.QualifiedProcedureName(p) : p.Name).ToArray();
+        if (Type == DatabaseTypes.SqlServer && selected.Any(p => p.HasParameters)) throw new UserException("Use the parameter dialog for procedures with parameters.", "带参数的存储过程请使用“带参数运行”。");
+        var names = selected.Select(p => Type == DatabaseTypes.SqlServer ? SqlServerDbAccess.QualifiedProcedureName(p) : p.Name).ToArray();
         if (names.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");
         string displayNames = string.Join(", ", selected.Select(p => p.DisplayName));
         if (!await Dialogs.ConfirmAsync("Run stored procedures", $"Run {displayNames} in {State.Connection}? They may modify data.", "Run",

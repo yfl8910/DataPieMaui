@@ -4,75 +4,38 @@ using System.Data;
 
 namespace DBUtil
 {
-    /// <summary>
-    /// 数据库访问对象
-    /// </summary>
+    /// <summary>One database connection and the operations that differ between SQL Server and SQLite. Created by <see cref="DbAccessFactory"/>.</summary>
     public interface IDbAccess : IDisposable
     {
-
-        /// <summary>
-        /// 连接字符串
-        /// </summary>
         string ConnectionString { get; }
 
-        /// <summary>
-        /// 由此访问对象拥有的连接。调用方可以借用连接，释放由访问对象负责。
-        /// </summary>
+        /// <summary>The connection belongs to this object. Callers may use it but must not dispose it.</summary>
         IDbConnection conn { get; }
 
-        /// <summary>
-        /// 执行sql语句
-        /// </summary>
-        /// <param name="strSql">要执行的sql语句</param>
-        /// <returns>受影响的行数</returns>
+        /// <summary>Runs statements and returns the number of affected rows.</summary>
         int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default);
 
-        /// <summary>
-        /// 向一个表中添加一行数据
-        /// </summary>
-        /// <param name="tableName">表名</param>
-        /// <param name="reader">reader</param>
-        /// <returns>返回是受影响的行数</returns>
+        /// <summary>Adds all rows of the reader to a table. Nothing is added when a row fails.</summary>
         bool BulkInsert(string tableName, IDataReader reader);
 
-
-
-        /// <summary>
-        /// 获取阅读器
-        /// </summary>
-        /// <param name="strSql">sql语句</param>
-        /// <returns>返回阅读器</returns>
         IDataReader GetDataReader(string strSql);
 
-        /// <summary>
-        /// 返回所有的表
-        /// </summary>
-        /// <returns>返回所有的表</returns>
-        public List<TableStruct> ShowTables();
+        List<TableStruct> ShowTables();
 
-        public List<Proc> GetProcs();
+        /// <summary>Stored procedures, or for SQLite the SQL scripts beside the file.</summary>
+        List<Proc> GetProcs();
 
-        /// <summary>
-        /// 根据当前的数据库类型和连接字符串创建一个新的数据库操作对象
-        /// </summary>
-        /// <returns></returns>
+        /// <summary>Opens another connection to the same database.</summary>
         IDbAccess CreateNewAccess();
 
         int TruncateTable(string TableName);
 
-        /// <summary>
-        /// 执行存储过程，返回影响行数
-        /// </summary>
-        public int RunProcedure(string storedProcName);
+        /// <summary>Runs a procedure without parameters and returns the number of affected rows.</summary>
+        int RunProcedure(string storedProcName);
 
-        /// <summary>
-        /// 获取数据库信息
-        /// </summary>
-        public List<string> GetDataBaseInfo();
+        /// <summary>The databases of the server.</summary>
+        List<string> GetDataBaseInfo();
 
-        /// <summary>
-        /// 获取Schema信息
-        /// </summary>
-        public DbSchema ShowDbSchema();
+        DbSchema ShowDbSchema();
     }
 }

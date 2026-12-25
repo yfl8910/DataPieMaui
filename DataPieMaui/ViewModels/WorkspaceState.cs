@@ -1,10 +1,12 @@
+using DataPieCore;
+
 namespace DataPieMaui.ViewModels;
 
 public class WorkspaceState
 {
     internal event Action? Changed;
     public string? DatabaseType { get; set => Set(ref field, value); }
-    public bool IsConnected => DatabaseType is "SQLSERVER" or "SQLITE";
+    public bool IsConnected => DatabaseType is DatabaseTypes.SqlServer or DatabaseTypes.SQLite;
     public bool Busy { get; set => Set(ref field, value); }
     public bool Converting { get; set => Set(ref field, value); }
     public string Connection { get; set => Set(ref field, value); } = "Not connected";

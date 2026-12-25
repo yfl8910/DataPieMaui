@@ -1,37 +1,37 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<TableImportOptions>
 @using DataPieMaui.Services.Shared
-@if (!Embedded) { <p>@L("Target table:", "目标表：") <strong>@Options.Table</strong></p> }
+@if (!Embedded) { <p>@L("Target table:", "目标表：") <strong>@Form.Table</strong></p> }
 <div class="tabs" aria-label="@L("Import methods", "导入方式")">
-    <button class="@(!Options.Batch ? "active" : "")" aria-pressed="@Aria(!Options.Batch)" @onclick="() => Options.Batch = false" disabled="@Busy">@L("Import a file", "导入单个文件")</button>
-    <button class="@(Options.Batch ? "active" : "")" aria-pressed="@Aria(Options.Batch)" @onclick="() => Options.Batch = true" disabled="@Busy">@L("Batch import", "批量导入")</button>
+    <button class="@(!Form.Batch ? "active" : "")" aria-pressed="@Aria(!Form.Batch)" @onclick="() => Form.Batch = false" disabled="@Busy">@L("Import a file", "导入单个文件")</button>
+    <button class="@(Form.Batch ? "active" : "")" aria-pressed="@Aria(Form.Batch)" @onclick="() => Form.Batch = true" disabled="@Busy">@L("Batch import", "批量导入")</button>
 </div>
-@if (Options.Batch)
+@if (Form.Batch)
 {
     <p class="muted">@L("Append each CSV and XLSX file in the folder to the target table.", "将文件夹中的每个 CSV 和 XLSX 文件追加到目标表。")</p>
     @if (ResumeBatch)
     {
         <p role="status">@L("Resume from the failed file. Previously imported files will be skipped.", "从失败的文件继续，已成功导入的文件会跳过。")</p>
     }
-    <div class="import-source-row"><label>@L("Source folder", "源文件夹")<input @bind="Options.Folder" @bind:event="oninput" placeholder="@L("Select an import folder", "选择导入文件夹")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse folder", "浏览文件夹")</button></div>
+    <div class="import-source-row"><label>@L("Source folder", "源文件夹")<input @bind="Form.Folder" @bind:event="oninput" placeholder="@L("Select an import folder", "选择导入文件夹")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse folder", "浏览文件夹")</button></div>
 }
 else
 {
     <p class="muted">@L("Append data from Excel, CSV, or a SQLite database containing a table with the same name.", "从 Excel、CSV 或含有同名表的 SQLite 数据库追加数据。")</p>
-    <div class="import-source-row"><label>@L("Source file", "源文件")<input @bind="Options.Path" @bind:event="oninput" placeholder="@L("Select a file to import", "选择要导入的文件")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse file", "浏览文件")</button></div>
+    <div class="import-source-row"><label>@L("Source file", "源文件")<input @bind="Form.Path" @bind:event="oninput" placeholder="@L("Select a file to import", "选择要导入的文件")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse file", "浏览文件")</button></div>
 }
 <p class="muted">@L("Auto-generated ID columns are skipped and filled by the database.", "自动生成的 ID 列由数据库填写，导入时会跳过这些列。")</p>
 <details class="import-options">
 <summary>@L("Advanced options", "高级选项")@if (EnabledOptions.Length > 0) { <span>@EnabledOptions</span> }</summary>
-<label class="option-check"><input type="checkbox" @bind="Options.ValidateLengths" disabled="@Busy" /> @L("Validate field lengths before importing", "导入前验证字段长度")</label>
+<label class="option-check"><input type="checkbox" @bind="Form.ValidateLengths" disabled="@Busy" /> @L("Validate field lengths before importing", "导入前验证字段长度")</label>
 @if (ReadsXlsx)
 {
-    <label class="option-check"><input type="checkbox" @bind="Options.LowMemoryXlsx" disabled="@Busy" />
+    <label class="option-check"><input type="checkbox" @bind="Form.LowMemoryXlsx" disabled="@Busy" />
         @L("Low-memory XLSX import", "低内存读取 XLSX")
     </label>
 }
 @if (ReadsCsv)
 {
-    <label class="option-check"><input type="checkbox" @bind="Options.SampleCsv" disabled="@Busy" />
+    <label class="option-check"><input type="checkbox" @bind="Form.SampleCsv" disabled="@Busy" />
         @L("Fast CSV detection (first 1,000 rows)", "快速检测 CSV（前 1,000 行）")
     </label>
     <p class="muted">@L("Use when the first rows represent the file’s encoding, separator, and column count.", "仅在文件前部能代表整份文件的编码、分隔符和列数时启用。")</p>
@@ -44,27 +44,25 @@ else
     {
         <button @onclick="OnReview" disabled="@(Busy || !CanImport || !SourceExists)">@L("Review files and fields", "检查文件和字段")</button>
     }
-    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !SourceExists)">@(Options.Batch ? ResumeBatch ? L("Resume import", "继续导入") : L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
+    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !SourceExists)">@(Form.Batch ? ResumeBatch ? L("Resume import", "继续导入") : L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
 </div>
 @code {
-    [Parameter, EditorRequired] public TableImportOptions Options { get; set; } = default!;
-    [Parameter] public EventCallback<bool> OnComplete { get; set; }
     [Parameter] public bool Embedded { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public bool CanImport { get; set; } = true;
     [Parameter] public bool ResumeBatch { get; set; }
     [Parameter] public EventCallback OnBrowse { get; set; }
     [Parameter] public EventCallback OnReview { get; set; }
-    private bool ReadsXlsx => Options.Batch || System.IO.Path.GetExtension(Options.Path).Equals(".xlsx", StringComparison.OrdinalIgnoreCase);
-    private bool ReadsCsv => Options.Batch || System.IO.Path.GetExtension(Options.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase);
+    private bool ReadsXlsx => Form.Batch || System.IO.Path.GetExtension(Form.Path).Equals(".xlsx", StringComparison.OrdinalIgnoreCase);
+    private bool ReadsCsv => Form.Batch || System.IO.Path.GetExtension(Form.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase);
     // Keep enabled options visible while the section is collapsed.
     private string EnabledOptions => string.Join(" · ", new[]
     {
-        Options.ValidateLengths ? L("Validate lengths", "验证字段长度") : null,
-        ReadsXlsx && Options.LowMemoryXlsx ? L("Low-memory XLSX", "低内存读取 XLSX") : null,
-        ReadsCsv && Options.SampleCsv ? L("Fast CSV detection", "快速检测 CSV") : null
+        Form.ValidateLengths ? L("Validate lengths", "验证字段长度") : null,
+        ReadsXlsx && Form.LowMemoryXlsx ? L("Low-memory XLSX", "低内存读取 XLSX") : null,
+        ReadsCsv && Form.SampleCsv ? L("Fast CSV detection", "快速检测 CSV") : null
     }.Where(option => option != null));
-    private bool SourceExists => Options.Batch ? System.IO.Directory.Exists(Options.Folder) : System.IO.File.Exists(Options.Path);
+    private bool SourceExists => Form.Batch ? System.IO.Directory.Exists(Form.Folder) : System.IO.File.Exists(Form.Path);
     private bool Busy => browsing || Disabled;
     private bool browsing;
     private string error = "";
@@ -72,7 +70,7 @@ else
     {
         if (Busy) return;
         browsing = true; error = "";
-        try { if (OnBrowse.HasDelegate) await OnBrowse.InvokeAsync(); else await Options.BrowseAsync(); }
+        try { if (OnBrowse.HasDelegate) await OnBrowse.InvokeAsync(); else await Form.BrowseAsync(); }
         catch (Exception ex) { error = ex.ToString(); }
         finally { browsing = false; }
     }

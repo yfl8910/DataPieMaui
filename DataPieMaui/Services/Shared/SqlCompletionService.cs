@@ -14,7 +14,7 @@ public sealed class SqlCompletionService(WorkspaceContext context)
     public async Task<SqlSuggestions?> SuggestAsync(string sql, int caret, bool force)
     {
         if (sql.Length > 100_000 || context.Database is not { Schema: { } current, Connection: { } connection }) return null;
-        bool sqlite = connection.DatabaseType == "SQLITE";
+        bool sqlite = connection.DatabaseType == DatabaseTypes.SQLite;
         if (!ReferenceEquals(schema, current) || tables != current.Tables.Count || !ReferenceEquals(definitions, current.DefinitionObjects))
         {
             schema = current; tables = current.Tables.Count; definitions = current.DefinitionObjects; columns.Clear();
@@ -42,7 +42,7 @@ public sealed class SqlCompletionService(WorkspaceContext context)
             return await Task.Run(() =>
             {
                 using var access = context.Database.OpenAccess();
-                using var reader = access.GetDataReader(type == "SQLSERVER" ? "SELECT TOP 0 * FROM " + name : "SELECT * FROM " + name + " LIMIT 0");
+                using var reader = access.GetDataReader(type == DatabaseTypes.SqlServer ? "SELECT TOP 0 * FROM " + name : "SELECT * FROM " + name + " LIMIT 0");
                 return Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
             });
         }

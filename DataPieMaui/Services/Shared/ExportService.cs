@@ -185,7 +185,7 @@ public sealed class ExportService(WorkspaceContext context)
     public async Task LoadPlansAsync()
     {
         if (context.Database.Connection is not { } connection) return;
-        var plans = await Task.Run(() => Store.Load(ExportPlanStore.DatabaseKey(connection)));
+        var plans = await Task.Run(() => Store.Load(connection.Key));
         if (ReferenceEquals(connection, context.Database.Connection)) Plans = plans;
     }
 
@@ -228,7 +228,7 @@ public sealed class ExportService(WorkspaceContext context)
         var missing = new List<string>();
         foreach (var entry in saved.Plan.Items)
         {
-            if (Find(entry) is not { } item) { missing.Add(string.IsNullOrEmpty(entry.Schema) || Connection.DatabaseType == "SQLITE" ? entry.Name : entry.Schema + "." + entry.Name); continue; }
+            if (Find(entry) is not { } item) { missing.Add(string.IsNullOrEmpty(entry.Schema) || Connection.DatabaseType == DatabaseTypes.SQLite ? entry.Name : entry.Schema + "." + entry.Name); continue; }
             item.Selected = true; item.Export = Copy(entry.Settings);
         }
         Missing = missing;
@@ -252,7 +252,7 @@ public sealed class ExportService(WorkspaceContext context)
             if (Plans.Any(p => p.Id != PlanId && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                 && !await context.Dialogs.ConfirmAsync("Replace export plan", $"A plan named {name} already exists.", "Replace", "替换导出方案", $"已有名为“{name}”的方案，要替换吗？", "替换")) return;
             watch.Start();
-            string database = ExportPlanStore.DatabaseKey(Connection);
+            string database = Connection.Key;
             var plan = new ExportPlan(items, Output.Copy());
             PlanId = await Task.Run(() => Store.Save(database, name, plan));
             await LoadPlansAsync();

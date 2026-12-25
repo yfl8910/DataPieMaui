@@ -1,4 +1,4 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<RestoreForm>
 @using DataPieMaui.Services.Shared
 <div class="restore-form">
     @if (Form.Backups.Count == 0 && Form.Other == null) { <p class="muted">@L("There are no backups in the database folder. Choose a file.", "数据库所在文件夹中没有备份，请选择文件。")</p> }
@@ -24,8 +24,6 @@
     </div>
 </div>
 @code {
-    [Parameter, EditorRequired] public RestoreForm Form { get; set; } = default!;
-    [Parameter] public EventCallback<bool> OnComplete { get; set; }
     private bool browsing;
     private async Task BrowseAsync()
     {

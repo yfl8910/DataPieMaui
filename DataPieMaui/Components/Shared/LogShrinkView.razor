@@ -1,4 +1,4 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<LogShrinkForm>
 @using DataPieCore
 @using DataPieMaui.Services.Shared
 <div class="log-shrink">
@@ -41,8 +41,6 @@
     </div>
 </div>
 @code {
-    [Parameter, EditorRequired] public LogShrinkForm Form { get; set; } = default!;
-    [Parameter] public EventCallback<bool> OnComplete { get; set; }
     private bool showSql;
     private SqlServerLogStatus Status => Form.Status;
     private string Model => Status.RecoveryModel switch

@@ -18,7 +18,7 @@ public sealed class IndexColumnInput
 }
 
 /// <summary>Input for one column or index. It stays open when the database rejects a change.</summary>
-public sealed class StructureForm
+public sealed class StructureForm : IDialogForm
 {
     public required string Table { get; init; }
     public required string DatabaseType { get; init; }

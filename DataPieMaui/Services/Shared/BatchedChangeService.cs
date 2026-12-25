@@ -3,8 +3,10 @@ using DataPieCore;
 namespace DataPieMaui.Services.Shared;
 
 /// <summary>One run in batches, from its settings to its result. It keeps running when the page is drawn again.</summary>
-public sealed class BatchedChangeSession(string database, BatchedPlan plan, Func<int, int, Action<BatchedProgress>, CancellationToken, BatchedOutcome> execute)
+public sealed class BatchedChangeSession(string database, BatchedPlan plan, Func<int, int, Action<BatchedProgress>, CancellationToken, BatchedOutcome> execute) : IDialogForm, IDialogTask
 {
+    public string Title => "Run in batches · " + Database;
+    public string ChineseTitle => "分批执行 · " + Database;
     private readonly CancellationTokenSource cancellation = new();
     private long shown;
     public string Database { get; } = database;
@@ -18,7 +20,7 @@ public sealed class BatchedChangeSession(string database, BatchedPlan plan, Func
     public BatchedOutcome? Outcome { get; private set; }
     /// <summary>The condition that leaves out the finished rows of an unfinished update.</summary>
     public string? RemainingCondition => Plan.Statement.IsDelete || Outcome?.LastKey is not { } key ? null
-        : $"{Plan.Key[0]} > " + (decimal.TryParse(key, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _) ? key : "'" + key.Replace("'", "''") + "'");
+        : $"{Plan.Key[0]} > " + (decimal.TryParse(key, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _) ? key : SqlQueryBuilder.TextValue(key));
     public event Action? Changed;
     public event Action? BecameIdle;
 
@@ -59,7 +61,7 @@ public sealed class BatchedChangeService(WorkspaceContext context)
         }
         var session = new BatchedChangeSession(context.State.Connection, plan, (rows, pause, report, cancellation) => BatchedChange.Run(connection, plan, rows, pause, report, cancellation));
         context.State.SetStatus("Run in batches…", "分批执行…");
-        await context.Dialogs.ShowBatchedAsync(session);
+        await context.Dialogs.ShowAsync(session);
         if (session.Outcome is not { } outcome) { context.State.SetStatus("Canceled. Nothing was changed.", "已取消，未修改任何数据。"); return; }
 
         var progress = outcome.Progress;

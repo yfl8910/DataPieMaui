@@ -7,24 +7,11 @@ namespace DataPieMaui.Services;
 public sealed record SavedSql(int Id, string Name, string Sql, bool Shared, IReadOnlyDictionary<string, string> Values);
 
 /// <summary>Named statements, kept as plain text beside the saved connections.</summary>
-internal sealed class SavedSqlStore(string path)
+internal sealed class SavedSqlStore(string path) : LocalStore(path, SecureDelete +
+    "CREATE TABLE IF NOT EXISTS SavedSql(Id INTEGER PRIMARY KEY AUTOINCREMENT, DatabaseKey TEXT NOT NULL, Name TEXT NOT NULL COLLATE NOCASE, Sql TEXT NOT NULL, ParameterValues TEXT NOT NULL DEFAULT '{}', UNIQUE(DatabaseKey, Name))")
 {
-    private readonly string connectionString = new SQLiteConnectionStringBuilder { DataSource = path }.ToString();
-
     // A shared statement is stored under the database type alone.
     private static string SharedKey(string database) => database[..database.IndexOf('|')].ToUpperInvariant();
-
-    private T Use<T>(string sql, Func<SQLiteCommand, T> action, params (string Name, object Value)[] parameters)
-    {
-        using var connection = new SQLiteConnection(connectionString);
-        connection.Open();
-        // Deleted SQL must not stay readable in the file.
-        using (var create = new SQLiteCommand("PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS SavedSql(Id INTEGER PRIMARY KEY AUTOINCREMENT, DatabaseKey TEXT NOT NULL, Name TEXT NOT NULL COLLATE NOCASE, Sql TEXT NOT NULL, ParameterValues TEXT NOT NULL DEFAULT '{}', UNIQUE(DatabaseKey, Name))", connection))
-            create.ExecuteNonQuery();
-        using var command = new SQLiteCommand(sql, connection);
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
-        return action(command);
-    }
 
     public IReadOnlyList<SavedSql> Load(string database) => Use("SELECT Id, Name, Sql, DatabaseKey, ParameterValues FROM SavedSql WHERE DatabaseKey IN (@database, @shared)", command =>
     {

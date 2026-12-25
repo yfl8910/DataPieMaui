@@ -273,12 +273,12 @@ namespace DataPieCore
             sb.Append("SELECT ");
             for (int i = 0; i < ts.Columns.Count; i++)
             {
-                sb.Append(SqlQueryBuilder.QuoteIdentifier(ts.Columns[i].Name, "SQLSERVER"));
+                sb.Append(SqlQueryBuilder.QuoteIdentifier(ts.Columns[i].Name, DatabaseTypes.SqlServer));
                 if (i < ts.Columns.Count - 1)
                     sb.Append(", ");
             } // for
 
-            sb.Append(" FROM " + SqlQueryBuilder.QuoteIdentifier(ts.TableSchemaName, "SQLSERVER") + "." + SqlQueryBuilder.QuoteIdentifier(ts.Name, "SQLSERVER"));
+            sb.Append(" FROM " + SqlQueryBuilder.QuoteIdentifier(ts.TableSchemaName, DatabaseTypes.SqlServer) + "." + SqlQueryBuilder.QuoteIdentifier(ts.Name, DatabaseTypes.SqlServer));
 
             return sb.ToString();
         }
@@ -518,7 +518,7 @@ namespace DataPieCore
             return query;
         }
 
-        private static string QuoteSQLiteName(string name) => SqlQueryBuilder.QuoteIdentifier(name, "SQLITE");
+        private static string QuoteSQLiteName(string name) => SqlQueryBuilder.QuoteIdentifier(name, DatabaseTypes.SQLite);
 
         private static string QuoteSQLiteNames(IEnumerable<string> names) => string.Join(", ", names.Select(QuoteSQLiteName));
 

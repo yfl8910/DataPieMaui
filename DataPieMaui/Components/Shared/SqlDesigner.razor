@@ -1,4 +1,5 @@
 @inherits LocalizedComponent
+@using DataPieCore
 @using DataPieMaui.Services.Shared
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -169,7 +170,7 @@
         _ => message
     });
     [Parameter, EditorRequired] public SqlQueryDesign Design { get; set; } = default!;
-    [Parameter] public string Provider { get; set; } = "SQLITE";
+    [Parameter] public string Provider { get; set; } = DatabaseTypes.SQLite;
     [Parameter] public IReadOnlyList<SqlDesignObject> Objects { get; set; } = [];
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }

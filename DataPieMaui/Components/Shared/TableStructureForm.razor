@@ -1,4 +1,5 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<StructureForm>
+@using DataPieCore
 @using DataPieMaui.Services.Shared
 <form @onsubmit="() => OnComplete.InvokeAsync(true)" class="structure-form">
     <p class="muted">@Form.Table</p>
@@ -41,9 +42,7 @@
     </div>
 </form>
 @code {
-    [Parameter, EditorRequired] public StructureForm Form { get; set; } = default!;
-    [Parameter] public EventCallback<bool> OnComplete { get; set; }
-    private string[] Types => Form.DatabaseType == "SQLSERVER"
+    private string[] Types => Form.DatabaseType == DatabaseTypes.SqlServer
         ? ["int", "bigint", "decimal(18,2)", "float", "bit", "nvarchar(50)", "nvarchar(200)", "nvarchar(max)", "varchar(50)", "date", "datetime2(0)", "uniqueidentifier"]
         : ["INTEGER", "REAL", "NUMERIC", "TEXT", "DATE", "DATETIME", "BLOB"];
     private sealed class OrderMap { public string this[IndexColumnInput item] { get => item.Descending ? "DESC" : "ASC"; set => item.Descending = value == "DESC"; } }

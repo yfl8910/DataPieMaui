@@ -19,13 +19,13 @@ public sealed class ReadOnlyConnectionException() : InvalidOperationException("T
 /// </summary>
 public static class ConnectionAccess
 {
-    public static bool IsReadOnly(string connectionString, string databaseType) => databaseType == "SQLSERVER"
+    public static bool IsReadOnly(string connectionString, string databaseType) => databaseType == DatabaseTypes.SqlServer
         ? new SqlConnectionStringBuilder(connectionString).ApplicationIntent == ApplicationIntent.ReadOnly
         : new SQLiteConnectionStringBuilder(connectionString).ReadOnly;
 
     public static string WithReadOnly(string connectionString, string databaseType, bool readOnly)
     {
-        if (databaseType == "SQLSERVER")
+        if (databaseType == DatabaseTypes.SqlServer)
         {
             var builder = new SqlConnectionStringBuilder(connectionString);
             if (readOnly) builder.ApplicationIntent = ApplicationIntent.ReadOnly; else builder.Remove("Application Intent");
@@ -44,6 +44,6 @@ public static class ConnectionAccess
     /// <summary>Rejects free-form SQL that may write. SQLite rejects such statements itself.</summary>
     internal static void EnsureQueryAllowed(string connectionString, string databaseType, string sql)
     {
-        if (databaseType == "SQLSERVER" && IsReadOnly(connectionString, databaseType) && !SqlRisk.ReadsOnly(sql)) throw new ReadOnlyConnectionException();
+        if (databaseType == DatabaseTypes.SqlServer && IsReadOnly(connectionString, databaseType) && !SqlRisk.ReadsOnly(sql)) throw new ReadOnlyConnectionException();
     }
 }

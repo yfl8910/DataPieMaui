@@ -1,3 +1,4 @@
+using DataPieCore;
 using DataPieMaui.ViewModels;
 
 namespace DataPieMaui.Services.Shared;
@@ -82,7 +83,7 @@ public sealed class WorkspaceContext
         // Fields may have changed.
         foreach (var item in settings.Values) item.Available = null;
         if (!preserveSelection) Exporting.Reset();
-        bool sqlite = Database.Connection!.DatabaseType == "SQLITE";
+        bool sqlite = Database.Connection!.DatabaseType == DatabaseTypes.SQLite;
         Exports.Clear();
         Exports.AddRange(Database.Schema!.Tables.Select(table => new SelectableObject(table.Name, "Table")
         {

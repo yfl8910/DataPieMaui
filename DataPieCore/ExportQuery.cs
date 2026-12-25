@@ -22,7 +22,7 @@ public sealed record ExportFilter(string Column, string Operation, string Value 
 public sealed class ExportQuery(string databaseType, string? schema, string name)
 {
     private static readonly string[] Dates = ["ThisMonth", "LastMonth", "ThisYear", "LastYear", "Today", "Yesterday", "DateRange"];
-    private bool SqlServer => databaseType == "SQLSERVER";
+    private bool SqlServer => databaseType == DatabaseTypes.SqlServer;
     private string Target => (SqlServer && !string.IsNullOrEmpty(schema) ? Quote(schema) + "." : "") + Quote(name);
     private string Quote(string identifier) => SqlQueryBuilder.QuoteIdentifier(identifier, databaseType);
 
@@ -32,7 +32,7 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
         "Number" => ["Equals", "GreaterOrEqual", "LessOrEqual", "IsNull", "IsNotNull"],
         "Date" => [.. Dates, "IsNull", "IsNotNull"],
         // SQLite has no date type, so a text column often holds dates.
-        "Text" => ["Equals", "Contains", .. databaseType == "SQLITE" ? Dates : [], "IsNull", "IsNotNull"],
+        "Text" => ["Equals", "Contains", .. databaseType == DatabaseTypes.SQLite ? Dates : [], "IsNull", "IsNotNull"],
         "Guid" => ["Equals", "IsNull", "IsNotNull"],
         _ => ["IsNull", "IsNotNull"]
     };
@@ -105,7 +105,7 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
             return $"{column} >= {Day(start)} AND {column} < {Day(end)}";
         }
         if (value.Length == 0) throw new ExportException($"{name}.{filter.Column}: enter a filter value.", $"{name}.{filter.Column}：请填写筛选值。");
-        string Text(string text) => (SqlServer ? "N'" : "'") + text.Replace("'", "''") + "'";
+        string Text(string text) => (SqlServer ? "N" : "") + SqlQueryBuilder.TextValue(text);
         if (value.Contains('\0')) throw Invalid(filter.Column);
         if (filter.Operation == "Contains") return $"{column} LIKE {Text(SearchConditions.ContainsValue(value, databaseType))} ESCAPE '!'";
         string operand;

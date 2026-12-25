@@ -35,7 +35,7 @@ public static class DefinitionSqlValidator
         }
         if (position >= tokens.Count || tokens[position].Symbol(".") || tokens[position].Symbol(";")) throw new ArgumentException("Multipart or numbered modules are not supported.");
         replacements.Add((tokens[firstName].Start, tokens[position - 1].Start + tokens[position - 1].Length - tokens[firstName].Start,
-            SqlQueryBuilder.QuoteIdentifier(target.Schema, "SQLSERVER") + "." + SqlQueryBuilder.QuoteIdentifier(target.Name, "SQLSERVER")));
+            SqlQueryBuilder.QuoteIdentifier(target.Schema, DatabaseTypes.SqlServer) + "." + SqlQueryBuilder.QuoteIdentifier(target.Name, DatabaseTypes.SqlServer)));
         foreach (var change in replacements.OrderByDescending(c => c.Start)) sql = sql.Remove(change.Start, change.Length).Insert(change.Start, change.Value);
         return sql;
     }

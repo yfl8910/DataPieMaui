@@ -91,7 +91,7 @@ internal static class DatabaseFileChecks
             string db = Create("page.db"); var workspace = await Open(db); var context = workspace.Context; string old = SQLiteBackup.Create(db, new DateTime(2026, 1, 1));
             Scalar(db, "CREATE TABLE Later(x)");
             string result = "";
-            void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Restore is { } form) Check(form.Path == old && form.Backup.Enabled, "Defaults are wrong"); else result = dialog.ChineseMessage!; context.Dialogs.Complete(true); }
+            void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Form is RestoreForm form) Check(form.Path == old && form.Backup.Enabled, "Defaults are wrong"); else result = dialog.ChineseMessage!; context.Dialogs.Complete(true); }
             context.Dialogs.Changed += Answer; await Within(context.Structure.RestoreDatabaseAsync()); context.Dialogs.Changed -= Answer;
             Check(context.State.ChineseStatus!.StartsWith("已从备份恢复") && context.Database.Schema!.Tables.Single().Name == "A", "Restore was not finished: " + context.State.Status);
             var saved = SQLiteBackup.List(db); Check(result.Contains(old) && result.Contains(saved[0].Path), "Result was not shown: " + result); Check(saved.Count == 2 && Convert.ToInt32(Scalar(new SQLiteConnectionStringBuilder { DataSource = saved[0].Path }.ToString(), "SELECT COUNT(*) FROM sqlite_master WHERE name='Later'")) == 1, "Current content was not saved");
@@ -159,7 +159,7 @@ internal static class DatabaseFileChecks
                     var context = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, Guid.NewGuid() + ".store")).Context;
                     async Task Connect(bool readOnly) { await context.Database.ConnectAsync(new DatabaseConnectionInfo("SQLSERVER", ConnectionAccess.WithReadOnly(db, "SQLSERVER", readOnly), "log")); }
                     await Connect(false); LogShrinkForm? form = null; string shown = ""; bool accept = false;
-                    void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.LogShrink is { } f) form = f; else shown = dialog.ChineseMessage!; context.Dialogs.Complete(accept); }
+                    void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Form is LogShrinkForm f) form = f; else shown = dialog.ChineseMessage!; context.Dialogs.Complete(accept); }
                     context.Dialogs.Changed += Answer;
                     await Within(context.LogShrink.RunAsync());
                     Check(form is { SetSimple: true, Shrink: true, SetGrowth: true, CanRun: true } && form.Sql.Contains("[DataPie]]Log'") && form.Sql.Contains("SHRINKFILE (N'DataPie]Log''"), "Defaults or SQL are wrong: " + form?.Sql);

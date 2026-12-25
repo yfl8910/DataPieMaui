@@ -38,6 +38,8 @@ namespace DataPieCore
 
         internal static string SqlServerName(string name) => "[" + name.Replace("]", "]]") + "]";
         internal static string SQLiteName(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
+        /// <summary>A text value in quotes. SQL Server needs an N before it to keep Unicode text.</summary>
+        internal static string TextValue(string text) => "'" + text.Replace("'", "''") + "'";
 
         internal static string QuoteSqlServerTableName(string name)
         {
@@ -76,7 +78,7 @@ namespace DataPieCore
                 }
                 if (part.Length == 0 || parts.Count == 4)
                     throw new ArgumentException("Invalid table identifier.", nameof(name));
-                parts.Add(QuoteIdentifier(part, "SQLSERVER"));
+                parts.Add(QuoteIdentifier(part, DatabaseTypes.SqlServer));
                 if (position == name.Length) break;
                 if (name[position++] != '.' || position == name.Length)
                     throw new ArgumentException("Invalid table identifier.", nameof(name));
@@ -86,8 +88,8 @@ namespace DataPieCore
 
         private static bool IsSqlServer(string databaseType)
         {
-            if (string.Equals(databaseType, "SQLSERVER", StringComparison.OrdinalIgnoreCase)) return true;
-            if (string.Equals(databaseType, "SQLITE", StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(databaseType, DatabaseTypes.SqlServer, StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(databaseType, DatabaseTypes.SQLite, StringComparison.OrdinalIgnoreCase)) return false;
             throw new ArgumentException("Unsupported database type.", nameof(databaseType));
         }
     }

@@ -47,12 +47,14 @@ internal static class SQLiteDefinitionEditChecks
         });
         await test("SQLite procedure edits preserve metadata and backup, compile without execution and reject conflicts", async () =>
         {
-            string database = Path.Combine(root, "converted.db");
+            string database = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "procedure-edits")).FullName, "converted.db");
+            ConversionChecks.CreateConverted(database);
             string connection = new SQLiteConnectionStringBuilder { DataSource = database, FailIfMissing = true }.ToString();
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE");
             var key = access.ShowDbSchema().DefinitionObjects.Single(o => o.Kind == "Procedure");
+            access.RunProcedure(key.Name);
             var original = access.ReadDefinition(key);
-            string file = Path.Combine(root, "StoredProcedures", key.Name + ".txt");
+            string file = Path.Combine(root, "procedure-edits", "StoredProcedures", key.Name + ".txt");
             byte[] before = File.ReadAllBytes(file);
             string header = File.ReadLines(file).First();
             var editor = new DefinitionEditorSession(key, original, database, (old, sql) => Task.FromResult(access.SaveDefinition(key, old, sql)), sql => SQLiteDefinitionValidator.Prepare(key, sql));

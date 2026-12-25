@@ -89,8 +89,8 @@ internal sealed class DatabaseOperations
             case ".xls" or ".xlsx": ExcelIO.ExcelDataReaderImport(path, table, access, validateFieldLengths, sourceTableName); break;
             case ".csv": ExcelIO.CsvImport(path, table, access, validateFieldLengths, options.SampleCsv); break;
             case ".db":
-                using (var source = DbAccessFactory.Create(new DBConfig { ProviderName = "SQLITE", DataBase = path }.GetConstring(), "SQLITE"))
-                using (var reader = source.GetDataReader(SqlQueryBuilder.BuildSelectAll(sourceTableName ?? table, "SQLITE")))
+                using (var source = DbAccessFactory.Create(new DBConfig { ProviderName = DatabaseTypes.SQLite, DataBase = path }.GetConstring(), DatabaseTypes.SQLite))
+                using (var reader = source.GetDataReader(SqlQueryBuilder.BuildSelectAll(sourceTableName ?? table, DatabaseTypes.SQLite)))
                     if (validateFieldLengths && access is SqlServerDbAccess sqlServer)
                         sqlServer.BulkInsert(table, reader, path);
                     else
@@ -104,12 +104,12 @@ internal sealed class DatabaseOperations
     {
         if (Schema == null || !Schema.Tables.Any(t => Shared.TableSelection.Key(t, Connection!.DatabaseType) == table)) throw new Shared.UserException("Select a table in the current database.", "请选择当前数据库中的表。");
         using var access = OpenAccess();
-        if (Connection!.DatabaseType == "SQLITE")
+        if (Connection!.DatabaseType == DatabaseTypes.SQLite)
         {
             // SQLite may cascade deletes when DROP TABLE is used. Reject incoming foreign keys instead.
             foreach (var other in Schema.Tables.Where(t => t.Name != table))
             {
-                using var reader = access.GetDataReader("PRAGMA foreign_key_list(" + SqlQueryBuilder.QuoteIdentifier(other.Name, "SQLITE") + ")");
+                using var reader = access.GetDataReader("PRAGMA foreign_key_list(" + SqlQueryBuilder.QuoteIdentifier(other.Name, DatabaseTypes.SQLite) + ")");
                 while (reader.Read())
                     if (string.Equals(Convert.ToString(reader.GetValue(2)), table, StringComparison.OrdinalIgnoreCase))
                         throw new Shared.UserException("Cannot delete this table because " + other.Name + " references it with a foreign key.",
@@ -121,7 +121,7 @@ internal sealed class DatabaseOperations
 
     public string ConvertToSqlite(string path, CancellationToken cancellation, Action<SQLiteMigrationProgress> progress)
     {
-        if (Connection is not { DatabaseType: "SQLSERVER" } connection || Schema == null)
+        if (Connection is not { DatabaseType: DatabaseTypes.SqlServer } connection || Schema == null)
             throw new Shared.UserException("Connect to SQL Server first.", "请先连接 SQL Server。");
         var schema = new DbSchema { Name = Schema.Name };
         cancellation.ThrowIfCancellationRequested();

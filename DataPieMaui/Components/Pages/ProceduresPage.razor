@@ -1,3 +1,4 @@
+@using DataPieCore
 @using DBUtil
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
@@ -39,7 +40,7 @@
 </section>
 
 @code {
-    private bool IsSqlServer => Model.State.DatabaseType == "SQLSERVER";
+    private bool IsSqlServer => Model.State.DatabaseType == DatabaseTypes.SqlServer;
     private bool ParameterizedTab => IsSqlServer && Form.ProcedureTab == "WithParameters";
     public List<SelectableObject> VisibleProcedures => Procedures.Where(p => !IsSqlServer || (p.DefinitionObject?.HasParameters == true) == ParameterizedTab).ToList();
     public void ChangeTab(string tab)

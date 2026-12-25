@@ -9,22 +9,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DataPieCore\DataPieCore.csproj" />
-    <Compile Include="..\DataPieMaui\Services\ConnectionStore.cs" Link="Services\ConnectionStore.cs" />
-    <Compile Include="..\DataPieMaui\Services\ExportPlanStore.cs" Link="Services\ExportPlanStore.cs" />
-    <Compile Include="..\DataPieMaui\Services\SavedSqlStore.cs" Link="Services\SavedSqlStore.cs" />
-    <Compile Include="..\DataPieMaui\Services\DatabaseConnectionInfo.cs" Link="Services\DatabaseConnectionInfo.cs" />
-    <Compile Include="..\DataPieMaui\Services\DBConfig.cs" Link="Services\DBConfig.cs" />
-    <Compile Include="..\DataPieMaui\Services\DatabaseOperations.cs" Link="Services\DatabaseOperations.cs" />
-    <Compile Include="..\DataPieMaui\Services\ImportFiles.cs" Link="Services\ImportFiles.cs" />
-    <Compile Include="..\DataPieMaui\Services\QueryResultSnapshot.cs" Link="Services\QueryResultSnapshot.cs" />
-    <Compile Include="..\DataPieMaui\Services\IDesktopServices.cs" Link="Services\IDesktopServices.cs" />
-    <Compile Include="..\DataPieMaui\Services\WorkspaceController.cs" Link="Services\WorkspaceController.cs" />
+    <!-- Everything except the files that need Windows. -->
+    <Compile Include="..\DataPieMaui\Services\*.cs" Exclude="..\DataPieMaui\Services\Windows*.cs;..\DataPieMaui\Services\NewFileDialog.cs" Link="Services\%(Filename)%(Extension)" />
     <Compile Include="..\DataPieMaui\Services\Shared\*.cs" Link="Services\Shared\%(Filename)%(Extension)" />
     <Compile Include="..\DataPieMaui\Components\Pages\*.cs" Link="Components\Pages\%(Filename)%(Extension)" />
     <Compile Include="..\DataPieMaui\Components\Shared\*.cs" Link="Components\Shared\%(Filename)%(Extension)" />
-    <Compile Include="..\DataPieMaui\Services\WorkspaceDialogs.cs" Link="Services\WorkspaceDialogs.cs" />
-    <Compile Include="..\DataPieMaui\ViewModels\WorkspaceState.cs" Link="ViewModels\WorkspaceState.cs" />
-    <Compile Include="..\DataPieMaui\ViewModels\WorkspaceForm.cs" Link="ViewModels\WorkspaceForm.cs" />
+    <Compile Include="..\DataPieMaui\ViewModels\*.cs" Link="ViewModels\%(Filename)%(Extension)" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Content Include="..\DataPieMaui\Components\**\*.razor" Link="Components\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

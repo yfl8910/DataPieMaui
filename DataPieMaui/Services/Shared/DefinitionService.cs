@@ -1,3 +1,4 @@
+using DataPieCore;
 using DBUtil;
 using DataPieMaui.ViewModels;
 
@@ -19,7 +20,7 @@ public sealed class DefinitionService(WorkspaceContext context)
         watch.Stop();
         if (!ReferenceEquals(current, context.Database.Connection)) return;
         DefinitionEditorSession? editor = null;
-        if (current.DatabaseType == "SQLSERVER" && !string.IsNullOrEmpty(result.Sql))
+        if (current.DatabaseType == DatabaseTypes.SqlServer && !string.IsNullOrEmpty(result.Sql))
         {
             var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(current.ConnectionString);
             editor = new DefinitionEditorSession(key, result, builder.DataSource + " / " + builder.InitialCatalog, async (original, draft) =>
@@ -32,7 +33,7 @@ public sealed class DefinitionService(WorkspaceContext context)
                 });
             });
         }
-        else if (current.DatabaseType == "SQLITE")
+        else if (current.DatabaseType == DatabaseTypes.SQLite)
         {
             var builder = new System.Data.SQLite.SQLiteConnectionStringBuilder(current.ConnectionString);
             editor = new DefinitionEditorSession(key, result, builder.DataSource, async (original, draft) =>

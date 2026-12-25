@@ -1,3 +1,4 @@
+using DataPieCore;
 using System.Collections.Generic;
 
 namespace DBUtil
@@ -41,7 +42,7 @@ namespace DBUtil
         public bool DefaultLoaded { get; set; }
         public string DisplayType(string databaseType)
         {
-            if (databaseType != "SQLSERVER" || string.IsNullOrEmpty(Type) || Type.Contains("(")) return Type ?? "";
+            if (databaseType != DatabaseTypes.SqlServer || string.IsNullOrEmpty(Type) || Type.Contains("(")) return Type ?? "";
             string type = Type.ToLowerInvariant();
             if (type is "nvarchar" or "nchar" or "varchar" or "char" or "varbinary" or "binary")
                 return Type + "(" + (MaxLength == -1 ? "max" : (type is "nvarchar" or "nchar" ? MaxLength / 2 : MaxLength).ToString()) + ")";

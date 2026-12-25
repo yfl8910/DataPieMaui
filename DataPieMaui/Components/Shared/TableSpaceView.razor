@@ -1,4 +1,4 @@
-@inherits LocalizedComponent
+@inherits DialogFormView<TableSpaceForm>
 @using DataPieCore
 @using DataPieMaui.Services.Shared
 <p>@L("Data files", "数据文件") <strong>@LogShrinkService.Size(Space.FileMb)</strong> <span class="muted">· @L($"{LogShrinkService.Size(Space.UnusedMb)} unused · {Space.Tables.Count:N0} tables", $"未使用 {LogShrinkService.Size(Space.UnusedMb)} · 共 {Space.Tables.Count:N0} 张表")</span></p>
@@ -35,8 +35,6 @@ else
 @code {
     private const int Limit = 500;
     private static readonly (string English, string Chinese)[] Headers = [("Table", "表"), ("Rows", "行数"), ("Data", "数据"), ("Indexes", "索引"), ("Total", "合计")];
-    [Parameter, EditorRequired] public TableSpaceForm Form { get; set; } = default!;
-    [Parameter] public EventCallback<bool> OnComplete { get; set; }
     private DatabaseSpace Space => Form.Space;
     private int sort = 4;
     private bool descending = true;

@@ -122,7 +122,7 @@ internal static class BatchedChangeChecks
                 var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(testRoot, Guid.NewGuid() + ".store")); var context = workspace.Context;
                 await context.Database.ConnectAsync(new DatabaseConnectionInfo("SQLSERVER", db, "batch"));
                 BatchedChangeSession? session = null; string shown = "";
-                context.Dialogs.Changed += () => { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Batched != null) session = dialog.Batched; else { shown = dialog.ChineseMessage!; context.Dialogs.Complete(true); } };
+                context.Dialogs.Changed += () => { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Form is BatchedChangeSession opened) session = opened; else { shown = dialog.ChineseMessage!; context.Dialogs.Complete(true); } };
                 async Task<Task> Open(string sql) { session = null; var run = context.Batches.RunAsync(sql, (_, zh) => zh); for (int i = 0; i < 200 && session == null && !run.IsCompleted; i++) await Task.Delay(50); return run; }
                 async Task End(Task run) => await run.WaitAsync(TimeSpan.FromSeconds(30));
 
