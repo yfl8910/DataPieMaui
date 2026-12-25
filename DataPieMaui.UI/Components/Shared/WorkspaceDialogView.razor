@@ -43,7 +43,9 @@
         [typeof(Services.Shared.ServerBackupForm)] = (typeof(ServerBackupView), ""),
         [typeof(Services.Shared.TableSpaceForm)] = (typeof(TableSpaceView), "space-dialog"),
         [typeof(Services.Shared.SavedSqlForm)] = (typeof(SavedSqlView), "saved-sql-dialog"),
-        [typeof(Services.Shared.SavedSqlEditForm)] = (typeof(SavedSqlEditView), "saved-sql-dialog")
+        [typeof(Services.Shared.SavedSqlEditForm)] = (typeof(SavedSqlEditView), "saved-sql-dialog"),
+        [typeof(Services.Shared.SavedSqlExportForm)] = (typeof(SavedSqlExportView), ""),
+        [typeof(Services.Shared.SavedSqlImportForm)] = (typeof(SavedSqlImportView), "")
     };
     private Dictionary<string, object> Parameters(object form) => new()
     {

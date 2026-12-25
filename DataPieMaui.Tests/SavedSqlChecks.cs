@@ -40,6 +40,63 @@ internal static class SavedSqlChecks
             return Task.CompletedTask;
         });
 
+        await test("Saved SQL is exported and imported", async () =>
+        {
+            const string a = "sqlserver|s|a", b = "sqlserver|s|b"; string file = Path.Combine(root, "常用 SQL.json");
+            var source = new SavedSqlStore(Path.Combine(root, "source.db")); var target = new SavedSqlStore(Path.Combine(root, "target.db"));
+            const string sql = "DELETE FROM 订单\nWHERE 日期 < '{{日期}}' -- \"<&>\"";
+            source.SaveValues(source.Save(a, null, "清理", sql, false)!.Value, new Dictionary<string, string> { ["日期"] = "O'x" });
+            source.Save(a, null, "Daily", "SELECT 1", true); source.Save(a, null, "Same", "SELECT 2", false);
+            SavedSqlFileItem[] Items(bool values) { SavedSqlFile.Write(file, "SQLSERVER", source.Load(a), values); return SavedSqlFile.Read(file).Items; }
+            Check(Items(false).All(i => i.Values == null) && !File.ReadAllText(file).Contains("O'x") && File.ReadAllText(file).Contains("清理") && Items(true).Single(i => i.Name == "清理") is { Sql: sql, Shared: false } own && own.Values!["日期"] == "O'x", "The file is wrong");
+
+            var items = Items(true);
+            Check(target.Import(a, items, SavedSqlConflict.Skip) is { Added: 3, Replaced: 0 } && target.Load(b).Single().Name == "Daily" && target.Load(a).Single(i => i.Name == "清理").Values["日期"] == "O'x", "A new computer did not get everything");
+            Check(target.Import(a, items, SavedSqlConflict.Replace) is { Added: 0, Replaced: 0, Select: null } && target.Import(a, items, SavedSqlConflict.KeepBoth).Added == 0, "The same statements were imported again");
+
+            // Names differ in case only, and a name that the file still brings is not taken.
+            items = [new("DAILY", "SELECT 9", false), new("清理", "x", true, new() { ["n"] = "1" }), new("清理 (2)", "y", false), new("Same", "SELECT 2", false)];
+            Check(target.Import(a, items, SavedSqlConflict.Skip) is { Added: 1, Replaced: 0 } && target.Load(a).Single(i => i.Name == "Daily").Sql == "SELECT 1", "Skip changed a statement");
+            Check(target.Import(a, items, SavedSqlConflict.KeepBoth) is { Added: 2 } && target.Load(a).Select(i => i.Name).Order(StringComparer.Ordinal).SequenceEqual(new[] { "Daily", "DAILY (2)", "Same", "清理", "清理 (2)", "清理 (3)" }.Order(StringComparer.Ordinal)), "Both were not kept");
+            Check(target.Import(a, items, SavedSqlConflict.Replace) is { Added: 0, Replaced: 2 } && target.Load(b).Single(i => i.Name == "Daily") is { Sql: "SELECT 9", Shared: true }
+                && target.Load(a).Single(i => i.Name == "清理") is { Sql: "x", Shared: false } changed && changed.Values["n"] == "1", "Replace is wrong");
+            string longName = new('n', 80); target.Import(a, [new(longName, "1", false)], SavedSqlConflict.Skip);
+            Check(target.Import(a, [new(longName, "2", false)], SavedSqlConflict.KeepBoth).Added == 1 && target.Load(a).Single(i => i.Sql == "2").Name is { Length: 80 } cut && cut.EndsWith(" (2)"), "A long name is wrong");
+            // The same name can be shared and used by one database.
+            target.Save(b, null, "Both", "own", false); target.Save(a, null, "Both", "shared", true);
+            Check(target.Import(b, [new("both", "new", false)], SavedSqlConflict.Replace).Replaced == 1 && target.Load(a).Single(i => i.Name == "Both").Sql == "shared", "The wrong statement was replaced");
+            int before = target.Load(a).Count;
+            try { target.Import(a, [new("first", "1", false), new("second", null!, false)], SavedSqlConflict.Skip); Check(false, "A bad statement was accepted"); } catch (SQLiteException) { }
+            Check(target.Load(a).Count == before, "Part of a file was imported");
+
+            foreach (string bad in new[] { "", "{", "[]", "{}", "null", "SELECT 1", """{"Format":"DataPie saved SQL","Version":2,"DatabaseType":"SQLITE","Items":[{"Name":"a","Sql":"b"}]}""", """{"Format":"DataPie saved SQL","Version":1,"Items":[]}""",
+                """{"Format":"DataPie saved SQL","Version":1,"Items":[null]}""", """{"Format":"DataPie saved SQL","Version":1,"Items":[{"Name":"a"}]}""", """{"Format":"DataPie saved SQL","Version":1,"Items":[{"Name":"a","Sql":"b"},{"Name":"A ","Sql":"c"}]}""" })
+            {
+                File.WriteAllText(file, bad);
+                try { SavedSqlFile.Read(file); Check(false, "Accepted: " + bad); } catch (UserException) { }
+            }
+
+            // From the page: export, then import into another database.
+            var desktop = new FileDesktop(); var context = new WorkspaceController(desktop, Path.Combine(root, "move.store")).Context;
+            foreach (string name in new[] { "m1", "m2" }) SQLiteConnection.CreateFile(Path.Combine(root, name));
+            Task Connect(string name) => context.Database.ConnectAsync(new DatabaseConnectionInfo("SQLITE", "Data Source=" + Path.Combine(root, name), name));
+            var steps = new Queue<Func<WorkspaceDialog, bool>>();
+            context.Dialogs.Changed += () => { if (context.Dialogs.Current is { } dialog) context.Dialogs.Complete(steps.Dequeue()(dialog)); };
+            async Task Use(params Func<WorkspaceDialog, bool>[] next) { foreach (var step in next) steps.Enqueue(step); await context.SavedSql.ChooseAsync("SELECT 1", (english, _) => english); Check(steps.Count == 0, "Not every dialog was shown"); }
+            Func<WorkspaceDialog, bool> List(SavedSqlAction action, Action<SavedSqlForm>? check = null) => dialog => { var form = (SavedSqlForm)dialog.Form!; check?.Invoke(form); form.Action = action; return action != SavedSqlAction.None; };
+            await Connect("m1");
+            await Use(List(SavedSqlAction.Add), dialog => { ((SavedSqlEditForm)dialog.Form!).Name = "one"; return true; }, List(SavedSqlAction.Add), dialog => { ((SavedSqlEditForm)dialog.Form!).Name = "two"; return true; },
+                List(SavedSqlAction.Export), dialog => { var form = (SavedSqlExportForm)dialog.Form!; Check(form is { Chosen.Count: 2, HasValues: false }, "Not everything is chosen"); form.Choose(form.Items.Single(i => i.Name == "two").Id, false); return true; },
+                // Without a file the choice is shown again.
+                dialog => { Check(((SavedSqlExportForm)dialog.Form!).Chosen.Count == 1, "The choice was lost"); desktop.Path = file; return true; },
+                List(SavedSqlAction.None, form => Check(form.Notice is { Error: false } done && done.English.Contains(file), "Export has no result")));
+            await Connect("m2");
+            await Use(List(SavedSqlAction.Import, form => Check(form.Items.Count == 0, "The other database has statements")),
+                dialog => { Check(dialog.Form is SavedSqlImportForm { Count: 1, Conflicts: 0, OtherDatabase: false }, "Import preview is wrong"); return true; },
+                List(SavedSqlAction.Import, form => { Check(form.Selected?.Name == "one" && form.Notice is { Error: false }, "Import has no result"); File.WriteAllText(file, "x"); }),
+                List(SavedSqlAction.None, form => Check(form.Notice is { Error: true } && form.Items.Count == 1, "A bad file was not explained")));
+        });
+
         await test("Saved SQL is saved, filled in, run and put in the editor", async () =>
         {
             string file = Path.Combine(root, "page.db"), path = Path.Combine(root, "page.store");
@@ -87,4 +144,16 @@ internal static class SavedSqlChecks
         });
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+
+    private sealed class FileDesktop : IDesktopServices
+    {
+        public string? Path { get; set; }
+        public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult(Path);
+        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult(Path);
+        public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
+        public Task<string?> FolderAsync() => Task.FromResult<string?>(null);
+        public Task CopyTextAsync(string text) => Task.CompletedTask;
+        public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
+        public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;
+    }
 }

@@ -3,7 +3,7 @@ using DataPieCore;
 
 namespace DataPieMaui.Services.Shared;
 
-public enum SavedSqlAction { None, Run, Insert, Batch, Add, Edit, Delete }
+public enum SavedSqlAction { None, Run, Insert, Batch, Add, Edit, Delete, Import, Export }
 
 /// <summary>The choice of a saved statement and its parameter values.</summary>
 public sealed class SavedSqlForm(string databaseType, bool hasEditorSql) : IDialogForm
@@ -16,6 +16,8 @@ public sealed class SavedSqlForm(string databaseType, bool hasEditorSql) : IDial
     public IReadOnlyList<SavedSql> Items { get; private set; } = [];
     public SavedSql? Selected { get; private set; }
     public string Search { get; set; } = "";
+    /// <summary>The result of the last import or export, shown until the next action.</summary>
+    public (string English, string Chinese, bool Error)? Notice { get; internal set; }
     public SavedSqlAction Action { get; set; }
 
     public string[] Parameters => Selected == null ? [] : SqlTemplate.Parameters(Selected.Sql);
@@ -39,6 +41,35 @@ public sealed class SavedSqlForm(string databaseType, bool hasEditorSql) : IDial
         Items = items;
         Selected = items.FirstOrDefault(item => item.Id == select) ?? items.FirstOrDefault();
     }
+}
+
+/// <summary>The choice of statements to export.</summary>
+public sealed class SavedSqlExportForm(IReadOnlyList<SavedSql> items) : IDialogForm
+{
+    public string Title => "Export saved SQL";
+    public string ChineseTitle => "导出常用 SQL";
+    public IReadOnlyList<SavedSql> Items { get; } = items;
+    public HashSet<int> Chosen { get; } = items.Select(item => item.Id).ToHashSet();
+    public bool HasValues { get; } = items.Any(item => item.Values.Count > 0);
+    public bool IncludeValues { get; set; }
+    public void Choose(int id, bool chosen) { if (chosen) Chosen.Add(id); else Chosen.Remove(id); }
+    public void ToggleAll() { if (Chosen.Count > 0) Chosen.Clear(); else Chosen.UnionWith(Items.Select(item => item.Id)); }
+}
+
+/// <summary>The statements in a file, compared with the saved ones, before they are imported.</summary>
+public sealed class SavedSqlImportForm(string fileName, SavedSqlFile file, string databaseType, IReadOnlyList<SavedSql> existing) : IDialogForm
+{
+    public enum State { New, Same, Conflict }
+    public string Title => "Import saved SQL";
+    public string ChineseTitle => "导入常用 SQL";
+    public string FileName { get; } = fileName;
+    public bool OtherDatabase { get; } = file.DatabaseType != databaseType;
+    public string FileDatabase { get; } = file.DatabaseType == DatabaseTypes.SQLite ? "SQLite" : "SQL Server";
+    public IReadOnlyList<(SavedSqlFileItem Item, State State)> Items { get; } = file.Items.Select(item =>
+        (item, SavedSqlStore.Find(existing, item.Name) is not { } saved ? State.New : saved.Sql == item.Sql ? State.Same : State.Conflict)).ToArray();
+    public SavedSqlConflict Conflict { get; set; }
+    public int Conflicts => Items.Count(item => item.State == State.Conflict);
+    public int Count => Items.Count(item => item.State == State.New || item.State == State.Conflict && Conflict != SavedSqlConflict.Skip);
 }
 
 /// <summary>A statement that is being saved or changed.</summary>
@@ -76,8 +107,11 @@ public sealed class SavedSqlService(WorkspaceContext context)
                 form.Action = SavedSqlAction.None;
                 if (!await context.Dialogs.ShowAsync(form)) return;
                 last = form.Selected?.Id;
+                form.Notice = null;
                 switch (form.Action)
                 {
+                    case SavedSqlAction.Import: await MoveAsync(form, () => ImportAsync(key, connection.DatabaseType, form)); break;
+                    case SavedSqlAction.Export: await MoveAsync(form, () => ExportAsync(connection.DatabaseType, form, text)); break;
                     case SavedSqlAction.Add: await EditAsync(key, new(connection.DatabaseType, null, editorSql ?? "")); break;
                     case SavedSqlAction.Edit when form.Selected is { } item: await EditAsync(key, new(connection.DatabaseType, item, "")); break;
                     case SavedSqlAction.Delete when form.Selected is { } item: await DeleteAsync(item); break;
@@ -117,6 +151,41 @@ public sealed class SavedSqlService(WorkspaceContext context)
             }
             form.NameTaken = true;
         }
+    }
+
+    // A file that cannot be read or written is explained in the list, which stays open.
+    private static async Task MoveAsync(SavedSqlForm form, Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception ex) when (ex is ILocalizedError or IOException or UnauthorizedAccessException or SQLiteException)
+        {
+            form.Notice = (ex.Message, ex.Chinese(), true);
+        }
+    }
+
+    private async Task ExportAsync(string databaseType, SavedSqlForm list, Func<string, string, string> text)
+    {
+        var form = new SavedSqlExportForm(list.Items);
+        while (await context.Dialogs.ShowAsync(form))
+        {
+            if (form.Chosen.Count == 0 || await context.Desktop.SaveAsync(text("Saved SQL", "常用 SQL"), ".json") is not { } path) continue;
+            await Task.Run(() => SavedSqlFile.Write(path, databaseType, form.Items.Where(item => form.Chosen.Contains(item.Id)), form.IncludeValues));
+            list.Notice = ($"{form.Chosen.Count} exported: {path}", $"已导出 {form.Chosen.Count} 条：{path}", false);
+            return;
+        }
+    }
+
+    private async Task ImportAsync(string key, string databaseType, SavedSqlForm list)
+    {
+        if (await context.Desktop.OpenAsync(".json") is not { } path) return;
+        var file = await Task.Run(() => SavedSqlFile.Read(path));
+        var form = new SavedSqlImportForm(Path.GetFileName(path), file, databaseType, list.Items);
+        if (!await context.Dialogs.ShowAsync(form) || form.Count == 0) return;
+        var (added, replaced, select) = await Task.Run(() => Store.Import(key, file.Items, form.Conflict));
+        int skipped = file.Items.Length - added - replaced;
+        last = select ?? last;
+        list.Search = "";
+        list.Notice = ($"Imported: {added} added, {replaced} replaced, {skipped} skipped.", $"导入完成：新增 {added} 条，覆盖 {replaced} 条，跳过 {skipped} 条。", false);
     }
 
     private async Task DeleteAsync(SavedSql item)

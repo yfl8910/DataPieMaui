@@ -1,0 +1,37 @@
+@inherits DialogFormView<SavedSqlImportForm>
+@using DataPieMaui.Services
+@using DataPieMaui.Services.Shared
+<p class="muted">@Form.FileName · @L($"{Form.Items.Count} statements", $"{Form.Items.Count} 条")</p>
+@if (Form.OtherDatabase) { <p class="callout saved-sql-notice" data-other-database>@L($"This file is from a {Form.FileDatabase} database. Its SQL may need changes before it runs here.", $"这个文件来自 {Form.FileDatabase} 数据库，其中的 SQL 可能要修改后才能在这里运行。")</p> }
+<div class="saved-sql-file">
+    @foreach (var (item, state) in Form.Items)
+    {
+        <div @key="item.Name" data-import-item="@item.Name"><span title="@item.Sql">@item.Name</span><small class="@state.ToString().ToLowerInvariant()">@Label(state)</small></div>
+    }
+</div>
+@if (Form.Conflicts > 0)
+{
+    <div class="saved-sql-conflict" role="group" aria-label="@L("Names already used", "重名的处理")">
+        <span>@L($"{Form.Conflicts} names already used:", $"有 {Form.Conflicts} 条重名：")</span>
+        <button type="button" data-conflict="Skip" aria-pressed="@Aria(Form.Conflict == SavedSqlConflict.Skip)" @onclick="() => Form.Conflict = SavedSqlConflict.Skip">@L("Skip", "跳过")</button>
+        <button type="button" data-conflict="Replace" aria-pressed="@Aria(Form.Conflict == SavedSqlConflict.Replace)" @onclick="() => Form.Conflict = SavedSqlConflict.Replace">@L("Replace", "覆盖")</button>
+        <button type="button" data-conflict="KeepBoth" aria-pressed="@Aria(Form.Conflict == SavedSqlConflict.KeepBoth)" @onclick="() => Form.Conflict = SavedSqlConflict.KeepBoth">@L("Keep both", "保留两份")</button>
+    </div>
+}
+<div class="actions dialog-actions">
+    <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+    <button type="button" class="primary" data-accept data-autofocus disabled="@(Form.Count == 0)" @onclick="() => OnComplete.InvokeAsync(true)">@(Form.Count == 0 ? L("Nothing to import", "没有可导入的") : L($"Import {Form.Count}", $"导入 {Form.Count} 条"))</button>
+</div>
+@code {
+    private string Label(SavedSqlImportForm.State state) => state switch
+    {
+        SavedSqlImportForm.State.New => L("New", "新增"),
+        SavedSqlImportForm.State.Same => L("Already saved", "内容相同，不用导入"),
+        _ => Form.Conflict switch
+        {
+            SavedSqlConflict.Replace => L("Name used, will be replaced", "重名，覆盖现有的"),
+            SavedSqlConflict.KeepBoth => L("Name used, both are kept", "重名，保留两份"),
+            _ => L("Name used, skipped", "重名，跳过")
+        }
+    };
+}

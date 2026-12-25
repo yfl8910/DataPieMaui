@@ -1,7 +1,7 @@
 @inherits DialogFormView<SavedSqlEditForm>
 @using DataPieCore
 @using DataPieMaui.Services.Shared
-<label class="saved-sql-field">@L("Name", "名称")<input type="text" data-saved-name data-autofocus maxlength="80" autocomplete="off" @bind="Form.Name" @bind:event="oninput" /></label>
+<label class="saved-sql-field">@L("Name", "名称")<input type="text" data-saved-name data-autofocus maxlength="@DataPieMaui.Services.SavedSqlStore.NameLength" autocomplete="off" @bind="Form.Name" @bind:event="oninput" /></label>
 @if (Form.NameTaken) { <p class="callout danger" role="alert">@L("This name is already used. Choose another one.", "已有同名的常用 SQL，请换一个名称。")</p> }
 <label class="saved-sql-field">SQL<textarea data-saved-text rows="9" wrap="off" spellcheck="false" autocomplete="off" @bind="Form.Sql" @bind:event="oninput"></textarea></label>
 <p class="muted">@L("Write the parts that change as {{name}}. Put quotes around text and dates: '{{name}}'.", "每次要改的地方写成 {{名称}}，文字和日期要加引号：'{{名称}}'。")</p>

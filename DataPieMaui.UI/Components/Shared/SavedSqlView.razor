@@ -1,7 +1,12 @@
 @inherits DialogFormView<SavedSqlForm>
 @using DataPieMaui.Services
 @using DataPieMaui.Services.Shared
-<div class="saved-sql-head"><button type="button" data-saved-add @onclick="() => Act(SavedSqlAction.Add)">+ @(Form.HasEditorSql ? L("Save the current SQL…", "保存当前 SQL…") : L("Add…", "新增…"))</button></div>
+<div class="saved-sql-head">
+    <button type="button" data-saved-import @onclick="() => Act(SavedSqlAction.Import)">@L("Import…", "导入…")</button>
+    @if (Form.Items.Count > 0) { <button type="button" data-saved-export @onclick="() => Act(SavedSqlAction.Export)">@L("Export…", "导出…")</button> }
+    <button type="button" data-saved-add @onclick="() => Act(SavedSqlAction.Add)">+ @(Form.HasEditorSql ? L("Save the current SQL…", "保存当前 SQL…") : L("Add…", "新增…"))</button>
+</div>
+@if (Form.Notice is { } notice) { <p class="callout saved-sql-notice @(notice.Error ? "danger" : "")" role="@(notice.Error ? "alert" : "status")">@L(notice.English, notice.Chinese)</p> }
 @if (Form.Items.Count == 0)
 {
     <p class="saved-sql-empty muted">@L("Nothing saved yet. Write a statement in the editor and save it here. Write the parts that change as {{name}}, and you will be asked for them each time.", "还没有常用 SQL。在编辑器中写好语句后，可在这里保存。每次要改的地方写成 {{名称}}，使用时会提示填写。")</p>

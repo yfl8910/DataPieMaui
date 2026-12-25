@@ -34,7 +34,7 @@ internal abstract class LocalStore(string path, string tables)
         return command.ExecuteScalar();
     }
 
-    private static SQLiteCommand Command(SQLiteConnection connection, string sql, (string Name, object Value)[] parameters)
+    protected static SQLiteCommand Command(SQLiteConnection connection, string sql, params (string Name, object Value)[] parameters)
     {
         var command = new SQLiteCommand(sql, connection);
         foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);

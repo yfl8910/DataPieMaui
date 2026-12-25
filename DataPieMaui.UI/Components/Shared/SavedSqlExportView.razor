@@ -1,0 +1,16 @@
+@inherits DialogFormView<SavedSqlExportForm>
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+<div class="saved-sql-head"><button type="button" data-export-all @onclick="Form.ToggleAll">@(Form.Chosen.Count > 0 ? L("Clear all", "全不选") : L("Select all", "全选"))</button></div>
+<div class="saved-sql-file">
+    @foreach (var item in Form.Items)
+    {
+        <label @key="item.Id"><input type="checkbox" data-export-item="@item.Name" checked="@Form.Chosen.Contains(item.Id)" @onchange="e => Form.Choose(item.Id, e.Value is true)" /><span title="@item.Name">@item.Name</span>@if (item.Shared) { <small>@L("All databases of this type", "所有同类数据库")</small> }</label>
+    }
+</div>
+@if (Form.HasValues) { <label class="option-check"><input type="checkbox" data-export-values @bind="Form.IncludeValues" /> @L("Include the parameter values used last", "包含上次填写的参数值")</label> }
+<p class="muted">@L("The file is plain text. Do not share SQL that contains passwords.", "文件为明文，语句中有密码时请不要分享。")</p>
+<div class="actions dialog-actions">
+    <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+    <button type="button" class="primary" data-accept data-autofocus disabled="@(Form.Chosen.Count == 0)" @onclick="() => OnComplete.InvokeAsync(true)">@L($"Export {Form.Chosen.Count}…", $"导出 {Form.Chosen.Count} 条…")</button>
+</div>
