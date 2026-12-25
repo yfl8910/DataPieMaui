@@ -70,6 +70,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         if (Context.Preview.IsRunning) return;
         var query = Queries.Active;
         query.Error = null; query.Tab = "results";
+        Context.SqlWorkbench.DesignResults = true;
         try
         {
             await Context.Preview.LoadAsync(query.Results, sql, "SQL designer", watch, openResults: false);

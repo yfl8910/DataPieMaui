@@ -431,6 +431,42 @@ internal static class WorkspaceChecks
                 finally { workspace.Context.State.Busy = false; }
             });
         });
+        await test("The designer adds tables from the list and hides earlier results", async () =>
+        {
+            var context = workspace.Context; var workbench = context.SqlWorkbench;
+            var services = new ServiceCollection().AddLogging();
+            services.AddSingleton<IJSRuntime, NoopJs>();
+            await using var provider = services.BuildServiceProvider();
+            using var renderer = new ComponentEventRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            string key = "table:" + DataPieMaui.Services.Shared.TableSelection.Key(context.Database.Schema!.Tables.Single(t => t.Name == "Items"), "SQLITE");
+            string kind = workbench.ObjectKind;
+            await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                await queryPage.PreviewTextAsync("SELECT * FROM Items");
+                (workbench.ObjectKind, workbench.Search, workbench.Collapsed, workbench.Design, workbench.DesignerOpen, workbench.DesignSchema) = ("Table", "", true, new(), true, context.Database.Schema);
+                try
+                {
+                    var (id, _) = await renderer.Mount<CascadingValue<WorkspaceController>>(new()
+                    {
+                        ["Value"] = workspace,
+                        ["ChildContent"] = (RenderFragment)(builder => { builder.OpenComponent<QueryPage>(0); builder.CloseComponent(); })
+                    });
+                    Task Click(string attribute, string value) => renderer.Fire(id, attribute, value, "onclick", new MouseEventArgs());
+                    Check(context.Results.Current!.RowCount > 0 && !workbench.DesignResults, "Earlier results are shown in the designer");
+                    await Click("data-show-tables", "True");
+                    Check(!workbench.Collapsed, "The table list did not open");
+                    await Click("data-add-table", key);
+                    Check(workbench.Design.Tables.Single().Name == "Items", "The table was not added");
+                    await Click("data-toggle-results", "True");
+                    Check(workbench.DesignResults, "Results were not shown");
+                    await Click("data-toggle-results", "True");
+                    Check(!workbench.DesignResults, "Results were not hidden");
+                    await context.SqlRuns.PreviewDesignAsync("SELECT Id FROM Items", (en, _) => en);
+                    Check(workbench.DesignResults && context.Results.Current!.RowCount > 0, "A preview did not show its results");
+                }
+                finally { (workbench.ObjectKind, workbench.Collapsed, workbench.Design, workbench.DesignerOpen, workbench.DesignResults) = (kind, false, new(), false, false); }
+            });
+        });
         await test("SQL object templates list table and view columns", async () =>
         {
             var table = workspace.Context.Database.Schema!.Tables.Single(t => t.Name == "Items");

@@ -7,29 +7,23 @@
     string? sql = null, validation = null;
     try { sql = SqlDesignBuilder.Build(Design, Provider); }
     catch (InvalidOperationException ex) { validation = ex.Message; }
+    bool autoJoined = Design.Tables.Any(t => t.Joins.Any(j => j.Suggested));
 }
 <fieldset class="sql-designer" disabled="@Busy" @onkeydown='e => { if (e.Key == "Escape") ClosePanel(); }'>
     <div class="sql-design-actions">
-        @if (OnClose.HasDelegate) { <button disabled="@Busy" @onclick="OnClose">← @L("Back to editor", "返回编辑器")</button> }
-        <select aria-label="@L("Add table or view", "添加表或视图")" @bind="selectedObject">
-            <option value="">@L("Select a table or view", "选择表或视图")</option>
-            @foreach (var item in Objects) { <option value="@item.Key">@item.Label</option> }
-        </select>
-        <button disabled="@(Busy || selectedObject.Length == 0)" @onclick="() => OnAdd.InvokeAsync(selectedObject)">@L("Add table", "添加表")</button>
-        <button disabled="@(Busy || Design.Tables.Count < 2)" @onclick="ArrangeAsync">@L("Arrange", "自动排列")</button>
+        @if (OnClose.HasDelegate) { <button disabled="@Busy" title="@L("Back to editor", "返回编辑器")" @onclick="OnClose">← @L("Back", "返回")</button> }
+        @if (OnShowTables.HasDelegate) { <button data-show-tables disabled="@Busy" @onclick="OnShowTables">+ @L("Add table", "添加表")</button> }
         <button @ref="outputsButton" disabled="@(Busy || Design.Outputs.Count == 0)" aria-expanded="@Aria(panel == "outputs")" @onclick='() => OpenPanel("outputs")'>@L("Output fields", "输出字段") (@Design.Outputs.Count)</button>
-        <button @ref="joinsButton" disabled="@(Busy || Design.Tables.Count < 2)" aria-expanded="@Aria(panel == "joins")" @onclick='() => OpenPanel("joins")'>@L("Joins", "表关联")</button>
+        <button @ref="joinsButton" disabled="@(Busy || Design.Tables.Count < 2)" aria-expanded="@Aria(panel == "joins")" title="@(autoJoined ? L("Blue lines are suggested joins. Select a line to review or change its fields.", "蓝色连线为自动匹配的关联，点击连线可检查或修改字段。") : null)" @onclick='() => OpenPanel("joins")'>@L("Joins", "表关联")@if (autoJoined) { <span class="sql-auto-joined" role="img" aria-label="@L("Joined automatically", "已自动关联")"></span> }</button>
         <button @ref="filtersButton" disabled="@(Busy || Design.Tables.Count == 0)" aria-expanded="@Aria(panel == "filters")" @onclick='() => OpenPanel("filters")'>@L("Filters", "筛选条件")</button>
-        @if (Design.Tables.Any(t => t.Joins.Any(j => j.Suggested)))
-        {
-            <span class="muted" title="@L("Blue lines are suggested joins. Select a line to review or change its fields.", "蓝色连线为自动匹配的关联，点击连线可检查或修改字段。")">@L("Auto-joined", "已自动关联")</span>
-        }
+        <button disabled="@(Busy || Design.Tables.Count < 2)" @onclick="ArrangeAsync">@L("Arrange", "自动排列")</button>
+
         <span class="sql-toolbar-spacer"></span>
         <button disabled="@(Busy || sql == null)" @onclick="() => OnPreview.InvokeAsync(sql!)">@L("Preview data", "预览数据")</button>
         <button class="primary" disabled="@(Busy || sql == null)" @onclick="() => OnApply.InvokeAsync(sql!)">@L("Use this SQL", "使用此 SQL")</button>
     </div>
     <div class="sql-design-body">
-    @if (Design.Tables.Count == 0) { <p class="muted">@L("Add tables, select fields, then connect the fields to join tables.", "添加表、勾选字段，连接字段以建立表关联。")</p> }
+    @if (Design.Tables.Count == 0) { <p class="muted">@L("Click + next to a table on the left, select fields, then connect the fields to join tables.", "点击左侧表名旁的 + 添加表，勾选字段，再连接字段建立表关联。")</p> }
     @if (connecting != null) { <p class="muted" role="status">@L("Choose a field in another table to complete the join.", "请选择另一张表的字段，完成关联。")</p> }
     <div class="sql-design-scroll">
     <div class="sql-design-stage">
@@ -171,13 +165,14 @@
     });
     [Parameter, EditorRequired] public SqlQueryDesign Design { get; set; } = default!;
     [Parameter] public string Provider { get; set; } = DatabaseTypes.SQLite;
-    [Parameter] public IReadOnlyList<SqlDesignObject> Objects { get; set; } = [];
+
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
-    [Parameter] public EventCallback<string> OnAdd { get; set; }
+    /// <summary>Opens the list that tables are added from. Set while the list is collapsed.</summary>
+    [Parameter] public EventCallback OnShowTables { get; set; }
     [Parameter] public EventCallback<string> OnApply { get; set; }
     [Parameter] public EventCallback<string> OnPreview { get; set; }
-    private string selectedObject = "";
+
     private string panel = "";
     private bool focusSettings;
     private ElementReference settingsPanel;

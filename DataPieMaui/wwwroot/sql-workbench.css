@@ -6,6 +6,8 @@
 .sql-object-heading, .sql-object-tabs, .sql-workbench-toolbar, .sql-result-tabs { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .sql-workbench-toolbar { gap:5px; }
 .sql-object-heading { justify-content:space-between; }
+.sql-result-tabs { min-height:34px; }
+.sql-auto-joined { display:inline-block; width:6px; height:6px; margin-left:5px; border-radius:50%; background:#578ca9; vertical-align:middle; }
 .sql-object-panel button, .sql-workbench-toolbar button, .sql-result-tabs button { padding:5px 8px; min-height:30px; }
 .sql-object-list { flex:1; overflow:auto; min-height:0; }
 .sql-workbench button[aria-pressed=true] { background:var(--green-soft); color:var(--green); }
@@ -93,8 +95,8 @@
 .sql-workbench-toolbar .sql-menu-group button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; background:var(--hover); }
 .sql-workbench-toolbar .sql-menu-group button:disabled { opacity:1; color:var(--faint); cursor:default; }
 .sql-designer { border:0; padding:0; margin:0; min-width:0; overflow:auto; flex:1 1 auto; min-height:200px; }
-.sql-design-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
-.sql-design-actions > select { width:auto; max-width:320px; min-width:130px; }
+.sql-design-actions { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-bottom:10px; }
+
 .sql-design-actions button, .sql-design-row button, .sql-design-select-actions button { min-height:28px; padding:4px 9px; font-size:12px; }
 .sql-design-card { flex:0 0 220px; border:1px solid var(--border); border-radius:9px; background: var(--surface); overflow:hidden; }
 .sql-design-card-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-bottom:1px solid var(--border-light); background:var(--hover); }
@@ -166,12 +168,16 @@
 .sql-object-tabs > button[aria-pressed=true] { background: var(--surface); color:var(--green); box-shadow:0 1px 3px #23304310; font-weight:600; }
 .sql-object-list { display:block; padding:2px 0; }
 .sql-object-list .sql-object-name { display:block; box-sizing:border-box; width:100%; height:32px; min-height:32px; padding:7px 10px; border:0; border-radius:7px; background:transparent; text-align:left; color:var(--text-soft); font-size:12px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sql-object-row { display:flex; align-items:center; height:32px; }
+.sql-object-row .sql-object-name { flex:1; min-width:0; }
+.sql-object-row .sql-object-add { flex:none; width:26px; min-height:26px; padding:0; border:0; background:transparent; color:var(--muted); font-size:16px; line-height:1; }
+.sql-object-row .sql-object-add:hover:not(:disabled) { background:var(--green-soft); color:var(--green); }
 .sql-object-list .sql-object-name:hover:not(:disabled) { background:var(--hover); color:var(--green); }
 .sql-object-list .sql-object-name[aria-pressed=true] { background:var(--green-soft); color:var(--green); font-weight:600; }
 .sql-workspace-content { padding:12px 20px; }
 .sql-splitter { flex:none; height:9px; margin:-5px 0; border-radius:4px; cursor:row-resize; touch-action:none; background:linear-gradient(var(--border-strong),var(--border-strong)) center/36px 3px no-repeat; }
 .sql-splitter:hover, .sql-splitter:focus-visible { outline:none; background-color:var(--green-soft); background-image:linear-gradient(var(--green),var(--green)); }
-.sql-design-actions > select { padding:4px 8px; font-size:12px; }
+
 .sql-plan { flex:1; min-height:0; overflow:auto; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface); font-size:13px; }
 .sql-plan > p { margin:0 0 8px; font-size:12px; }
 .sql-plan-statement { display:block; margin:10px 0 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:12px Consolas,monospace; color:var(--text-soft); }

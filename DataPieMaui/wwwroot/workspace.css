@@ -169,8 +169,17 @@ hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
 input[type=checkbox] { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--green); }
 .version-tag { border-radius: 4px; background: var(--head); color: var(--muted); padding: 3px 8px; font-size: 11px; }
 .empty { padding: 24px; text-align: center; color: var(--muted); }
-.migration-mark { font-size: 22px; font-weight: 600; margin-bottom: 28px; }
-.migration-mark span { color: var(--focus); padding: 0 20px; }
+.connect-actions { justify-content: flex-end; }
+.connect-actions > .create-database { margin-right: auto; }
+.migration-task { display: flex; align-items: flex-start; gap: 24px; }
+.migration-task + .migration-task { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+.migration-task > div { flex: 1; min-width: 0; }
+.migration-task > button { flex: none; }
+.migration-task h2 { margin: 0 0 6px; }
+.migration-task p { margin: 0; }
+.migration-task details { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.migration-task summary { width: fit-content; cursor: pointer; }
+.migration-task details p { margin-top: 8px; line-height: 1.6; }
 .version-tag { display: inline-block; margin-bottom: 16px; }
 .about-details { display: grid; grid-template-columns: 140px 1fr; gap: 16px; margin-top: 28px; }
 dt { color: var(--muted); } dd { margin: 0; }

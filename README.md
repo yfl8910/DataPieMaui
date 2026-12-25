@@ -141,7 +141,7 @@ The left side lists tables and views with a search box; double-click a name to g
 - **History:** the last 20 statements per database, including failed ones. Drafts and history are stored on this computer as plain text; clear **Save on this computer** to turn this off and delete them.
 - **More:** SELECT, UPDATE, and DELETE templates, `.sql` files, **Execute SQL…**, and **Clear editor**.
 
-**Designer** builds a SELECT from several tables or views. Tick the output fields, then set aliases, order, sorting, and AND filters. Connect two fields to join their tables with INNER JOIN or LEFT JOIN; when field names and types suggest a single match, the join is added automatically. **Preview data** shows the first 100 rows, and **Use this SQL** places the statement in the editor.
+**Designer** builds a SELECT from several tables or views. Click **+** next to a table on the left to add it, then tick the output fields, then set aliases, order, sorting, and AND filters. Connect two fields to join their tables with INNER JOIN or LEFT JOIN; when field names and types suggest a single match, the join is added automatically. **Preview data** shows the first 100 rows below the canvas, where they can be hidden again, and **Use this SQL** places the statement in the editor.
 
 ### SQL safeguards and read-only connections
 
@@ -264,7 +264,7 @@ When distributing a converted SQLite database, keep its generated `StoredProcedu
 
 ### Database migration: SQL Server object script
 
-When connected to SQL Server, **Database migration** retains **Choose destination and convert** for SQLite conversion and adds a separate **Generate SQL Server script** button. Choose a `.sql` destination to export object creation SQL from the current source database. Export requires SQL Server 2016 or later and database-level `VIEW DEFINITION` permission. Metadata is read on demand, without selecting table rows, changing source objects or executing the generated script.
+When connected to SQL Server, **Database migration** retains **Choose destination and convert** for SQLite conversion and adds a separate **Generate script** button. Choose a `.sql` destination to export object creation SQL from the current source database. Export requires SQL Server 2016 or later and database-level `VIEW DEFINITION` permission. Metadata is read on demand, without selecting table rows, changing source objects or executing the generated script.
 
 The script includes non-system schemas and supported tables with field types, lengths, precision/scale, nullability, identity seed/increment, and computed expressions. Column COLLATE is emitted only when it differs from the source database default; other text columns inherit the target database default collation. Primary keys preserve their name, column order, ascending/descending keys and clustered/nonclustered form; creating a primary key necessarily creates its backing index. Defaults preserve their constraint name and expression. Views and procedures preserve their SQL bodies and persisted ANSI_NULLS/QUOTED_IDENTIFIER options; declarations become schema-qualified CREATE statements using current catalog names. Schema ownership is normalized to dbo rather than exporting source principals.
 

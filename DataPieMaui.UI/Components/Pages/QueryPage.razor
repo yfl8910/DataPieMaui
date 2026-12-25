@@ -17,8 +17,14 @@
             <div class="sql-object-list">
                 <ObjectListViewport Items="Context.SqlObjects.Visible" Context="item">
                     <Row>
-                    <button @key="item.Key" disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@Aria(Workbench.SelectedObject == item.Key)"
+                    <div class="sql-object-row" @key="item.Key">
+                    <button disabled="@QueryBusy" class="sql-object-name" title="@item.Label" aria-pressed="@Aria(Workbench.SelectedObject == item.Key)"
                             @onclick="() => Context.SqlObjects.Select(item)" @ondblclick='() => Workbench.DesignerOpen ? Context.SqlObjects.AddToDesignAsync(item.Key) : GenerateObjectAsync(item.Key, "SELECT")'>@item.Label</button>
+                    @if (Workbench.DesignerOpen)
+                    {
+                        <button class="sql-object-add" data-add-table="@item.Key" disabled="@QueryBusy" title="@L("Add to the design", "添加到设计器")" aria-label="@L("Add " + item.Label, "添加 " + item.Label)" @onclick="() => Context.SqlObjects.AddToDesignAsync(item.Key)">+</button>
+                    }
+                    </div>
                     </Row>
                 </ObjectListViewport>
             </div>
@@ -71,8 +77,8 @@
         }
         @if (Workbench.DesignerOpen)
         {
-            <SqlDesigner Design="Workbench.Design" Provider="@Type" Objects="@Context.SqlObjects.All.Select(o => new SqlDesignObject(o.Key, o.Label)).ToArray()"
-                         Busy="QueryBusy" OnAdd="Context.SqlObjects.AddToDesignAsync" OnApply="Context.SqlObjects.ApplyDesignAsync" OnPreview="sql => Context.SqlRuns.PreviewDesignAsync(sql, L)" OnClose="ToggleDesigner" />
+            <SqlDesigner Design="Workbench.Design" Provider="@Type" OnShowTables="@(Workbench.Collapsed ? EventCallback.Factory.Create(this, () => Workbench.Collapsed = false) : default)"
+                         Busy="QueryBusy" OnApply="Context.SqlObjects.ApplyDesignAsync" OnPreview="sql => Context.SqlRuns.PreviewDesignAsync(sql, L)" OnClose="ToggleDesigner" />
             @if (Workbench.Error != null) { <p class="callout danger">@Workbench.Error</p> }
         }
         else
@@ -86,14 +92,22 @@
                  title="@L("Drag to resize; double-click to reset", "拖动调整高度，双击恢复默认")"></div>
         }
         <div class="sql-result-tabs">
-            @foreach (var tab in new[] { "results", "messages", "history" })
+            @if (HideResults)
             {
-                <button aria-pressed="@Aria(Workbench.Tab == tab)" @onclick="() => Workbench.Tab = tab">@(tab == "results" ? L("Results", "结果") : tab == "messages" ? L("Messages", "消息") : L("History", "历史"))</button>
+                <span class="muted">@(Results.Current is { RowCount: > 0 } current ? L($"Results · {RowText(current)} rows", $"结果 · {RowText(current)} 行")
+                    : L("Preview data to see the results here.", "点击“预览数据”后，结果显示在这里。"))</span>
             }
-            @if (Queries.Active.Plan != null)
+            else
             {
-                <button data-plan-tab aria-pressed="@Aria(Workbench.Tab == "plan")" @onclick='() => Workbench.Tab = "plan"'>@L("Execution plan", "执行计划")</button>
-                <button class="sql-query-close" data-close-plan aria-label="@L("Close execution plan", "关闭执行计划")" @onclick="Queries.Active.ClosePlan">×</button>
+                @foreach (var tab in new[] { "results", "messages", "history" })
+                {
+                    <button aria-pressed="@Aria(Workbench.Tab == tab)" @onclick="() => Workbench.Tab = tab">@(tab == "results" ? L("Results", "结果") : tab == "messages" ? L("Messages", "消息") : L("History", "历史"))</button>
+                }
+                @if (Queries.Active.Plan != null)
+                {
+                    <button data-plan-tab aria-pressed="@Aria(Workbench.Tab == "plan")" @onclick='() => Workbench.Tab = "plan"'>@L("Execution plan", "执行计划")</button>
+                    <button class="sql-query-close" data-close-plan aria-label="@L("Close execution plan", "关闭执行计划")" @onclick="Queries.Active.ClosePlan">×</button>
+                }
             }
             <span class="sql-toolbar-spacer"></span>
             @if (QueryBusy)
@@ -103,6 +117,10 @@
                 @if (Context.Preview.CanCancel) { <button class="sql-cancel" data-cancel-sql @onclick="Context.Preview.Cancel">@L("Cancel", "取消")</button> }
                 else if (Context.Operations.CanCancel) { <button class="sql-cancel" data-cancel-sql @onclick="Context.Operations.Cancel">@(Context.Operations.IsBackingUp ? L("Cancel backup", "取消备份") : L("Cancel", "取消"))</button> }
             }
+            @if (Workbench.DesignerOpen && (HasRows || !HideResults))
+            {
+                <button data-toggle-results aria-expanded="@Aria(!HideResults)" @onclick="ToggleResults">@(HideResults ? L("Show results", "展开结果") : L("Hide results", "收起结果"))</button>
+            }
         </div>
         @foreach (var tab in Queries.Items)
         {
@@ -111,15 +129,15 @@
                 <QueryResultsView Preview="tab.Results" Desktop="Desktop" ExportSnapshot="(snapshot, csv) => Context.Preview.ExportAsync(tab.Results, snapshot, csv)" IsActive="@visible" />
             </div>
         }
-        @if (Workbench.Tab == "messages")
+        @if (!HideResults && Workbench.Tab == "messages")
         {
             <div class="sql-messages" role="status">
                 @if (Workbench.Error != null) { <p class="callout danger">@Workbench.Error</p> }
                 <p>@Workbench.Message</p>
             </div>
         }
-        @if (Workbench.Tab == "plan" && Queries.Active.Plan is { } plan) { <QueryPlanView Statements="plan" /> }
-        @if (Workbench.Tab == "history")
+        @if (!HideResults && Workbench.Tab == "plan" && Queries.Active.Plan is { } plan) { <QueryPlanView Statements="plan" /> }
+        @if (!HideResults && Workbench.Tab == "history")
         {
             var history = Context.SqlHistory.Items;
             var shown = history.Where(h => h.Sql.Contains(Workbench.HistorySearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -178,8 +196,11 @@
         shownQuery = Queries.Active;
         await editor.ShowQueryAsync(focus);
     }
-    private bool ExpandDesigner => Workbench.DesignerOpen && Workbench.Tab == "results" && (Results.Current?.RowCount ?? 0) == 0;
-    private bool ExpandEditor => !Workbench.DesignerOpen && Workbench.Tab == "results" && (Results.Current?.RowCount ?? 0) == 0;
+    private bool HasRows => Results.Current is { RowCount: > 0 };
+    private static string RowText(QueryResultSnapshot result) => result.TotalRows.ToString("N0") + (result.HasFullResult ? "" : "+");
+    private bool HideResults => Workbench.DesignerOpen && !Workbench.DesignResults;
+    private bool ExpandDesigner => HideResults || Workbench.DesignerOpen && Workbench.Tab == "results" && !HasRows;
+    private bool ExpandEditor => !Workbench.DesignerOpen && Workbench.Tab == "results" && !HasRows;
     private bool QueryBusy => State.Busy || Context.Preview.IsRunning;
     private DBUtil.DbSchema? shownSchema;
     private SqlObject? SelectedObject => Context.SqlObjects.Selected;
@@ -297,7 +318,14 @@
     private void ToggleDesigner()
     {
         Workbench.DesignerOpen = !Workbench.DesignerOpen;
+        // Results of an earlier query would take half of the canvas.
+        Workbench.DesignResults = false;
         Workbench.Error = null;
+    }
+    private void ToggleResults()
+    {
+        Workbench.DesignResults = !Workbench.DesignResults;
+        Workbench.Tab = "results";
     }
 
     public Task PreviewTextAsync(string? selection) => Context.SqlRuns.QueryAsync(selection, L);

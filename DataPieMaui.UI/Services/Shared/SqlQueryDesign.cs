@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 
 namespace DataPieMaui.Services.Shared;
 
-public sealed record SqlDesignObject(string Key, string Label);
 public sealed record SqlDesignColumn(string Name, Type Type);
 public sealed class SqlQueryDesign
 {
