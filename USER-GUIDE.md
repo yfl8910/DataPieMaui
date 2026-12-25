@@ -51,7 +51,7 @@ Large deletes and updates make the SQL Server log file grow. With SQL Server con
 
 While a transaction is open, the log may not reach the target size. The session is shown, and is never ended for you. This needs the `db_owner` or `sysadmin` role, and data files are not shrunk.
 
-A single statement that changes many rows still makes the log grow for a while. Commit in batches, and use **Clear Data** to empty a whole table.
+A single statement that changes many rows still makes the log grow for a while. Use **More → Run in batches** on the SQL Query page instead, and **Clear Data** to empty a whole table.
 
 ### Change columns and indexes
 
@@ -74,6 +74,13 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
 2. Click **Run query** to see the result below the editor. The result is read-only, but the SQL itself can modify the database. To run a non-query statement, use **More → Execute SQL…** and confirm. UPDATE/DELETE without WHERE, TRUNCATE, and DROP always list their effect and ask first; other statements that may change data or structure show their SQL and ask, too. Queries run directly. While SQL is executing, click **Cancel** next to **Running…** or **Cancel execution** in the status bar: unfinished changes are rolled back, and statements committed before that are kept. When part of the SQL is selected, the button becomes **Run selection**, and running or executing uses only that part.
 3. The preview shows the first 100 rows. To search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows. When the SQL returns several results, switch between them with the **Result 1**, **Result 2** buttons; up to 20 are kept. Search, sorting, export and **Load full result** apply to the result shown. If a query fails or is canceled, the results read before it are kept.
    For a slow query, click **More → Show execution plan** to see how the database would read the data, without running the SQL. Highlighted steps, such as reading a whole table or using temporary space, may be slow on large tables. SELECT, INSERT, UPDATE, and DELETE are supported; a SQL Server account needs permission to view plans (SHOWPLAN).
+
+   To delete or update many rows in SQL Server, click **More → Run in batches**. It splits one `DELETE` or `UPDATE` into small batches that are committed one by one, which keeps the log small and affects other users less:
+   - The number of rows is shown first, and you can set the rows per batch and a pause between batches. Progress is shown while it runs, and you can stop at any time.
+   - Each matching row is processed at most once. An update needs a table with a primary key, and cannot change that key.
+   - After a stop or an error, the unfinished batch is rolled back, but **earlier batches are not restored**. To continue a delete, run the same SQL again. To continue an update, add the condition shown in the window, so that no row is updated twice.
+   - Only one table is supported, without `JOIN`, `TOP`, `OUTPUT`, `WITH`, variables, or a query inside `SET`.
+   - The log is cleared between batches only with the simple recovery model. Other models need log backups.
 4. For simple search, select a field and enter a value; added conditions use AND. **Advanced filters** supports equals, not-equals, contains, ranges, multiple values, NULL, and other operations, combined with AND. **Clear search** removes filters.
 5. After the full result is loaded, use **Excel** or **CSV** in the result bar to export it.
 

@@ -26,6 +26,7 @@ public sealed class WorkspaceContext
     public TableActionService TableActions { get; }
     public TableStructureService Structure { get; }
     public LogShrinkService LogShrink { get; }
+    public BatchedChangeService Batches { get; }
     public ProcedureActionService ProcedureActions { get; }
     public ExportService Exporting { get; }
     public SqlHistoryService SqlHistory { get; }
@@ -50,6 +51,7 @@ public sealed class WorkspaceContext
         TableActions = new TableActionService(this);
         Structure = new TableStructureService(this);
         LogShrink = new LogShrinkService(this);
+        Batches = new BatchedChangeService(this);
         ProcedureActions = new ProcedureActionService(this);
         Exporting = new ExportService(this);
         SqlHistory = new SqlHistoryService(this);

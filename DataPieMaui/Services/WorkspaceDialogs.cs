@@ -1,6 +1,6 @@
 namespace DataPieMaui.Services;
 
-public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? Sql = null, Shared.DefinitionEditorSession? Editor = null, Shared.ProcedureExecutionSession? Procedure = null, Shared.TableImportOptions? TableImport = null, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null, Shared.BackupOption? Backup = null, Shared.StructureForm? Structure = null, bool Danger = false, string Cancel = "Cancel", string ChineseCancel = "取消", Shared.RestoreForm? Restore = null, Shared.LogShrinkForm? LogShrink = null);
+public sealed record WorkspaceDialog(string Title, string Message, string Accept, bool CanCancel, string? Sql = null, Shared.DefinitionEditorSession? Editor = null, Shared.ProcedureExecutionSession? Procedure = null, Shared.TableImportOptions? TableImport = null, string? ChineseTitle = null, string? ChineseMessage = null, string? ChineseAccept = null, Shared.BackupOption? Backup = null, Shared.StructureForm? Structure = null, bool Danger = false, string Cancel = "Cancel", string ChineseCancel = "取消", Shared.RestoreForm? Restore = null, Shared.LogShrinkForm? LogShrink = null, Shared.BatchedChangeSession? Batched = null);
 
 public sealed class WorkspaceDialogs
 {
@@ -17,6 +17,7 @@ public sealed class WorkspaceDialogs
     public Task<bool> ShowLogShrinkAsync(Shared.LogShrinkForm form) => ShowAsync(new("Shrink log · " + form.Status.Database, "", "Start", true, LogShrink: form, ChineseTitle: "收缩日志 · " + form.Status.Database));
     public Task<bool> AlertAsync(string title, string message, string? chineseTitle = null, string? chineseMessage = null)
         => ShowAsync(new(title, message, "OK", false, ChineseTitle: chineseTitle, ChineseMessage: chineseMessage, ChineseAccept: "确定"));
+    public Task<bool> ShowBatchedAsync(Shared.BatchedChangeSession session) => ShowAsync(new("Run in batches · " + session.Database, "", "Close", false, Batched: session, ChineseTitle: "分批执行 · " + session.Database));
     public Task<bool> ShowProcedureAsync(Shared.ProcedureExecutionSession session) => ShowAsync(new("Run with parameters", "", "Close", false, Procedure: session, ChineseTitle: "带参数运行"));
 
     public Task<bool> ShowDefinitionAsync(string title, string sql, string notice, Shared.DefinitionEditorSession? editor = null, string? chineseNotice = null) => ShowAsync(new(title, notice, "Close", false, sql, editor, ChineseMessage: chineseNotice, ChineseAccept: "关闭"));
@@ -29,6 +30,7 @@ public sealed class WorkspaceDialogs
         Current = dialog;
         if (dialog.Editor is { } editor) editor.BecameIdle += CompleteUnavailable;
         if (dialog.Procedure is { } procedure) procedure.BecameIdle += CompleteUnavailable;
+        if (dialog.Batched is { } batched) batched.BecameIdle += CompleteUnavailable;
         Changed?.Invoke();
         return pending.Task;
     }
@@ -38,6 +40,7 @@ public sealed class WorkspaceDialogs
         var pending = completion;
         if (Current?.Editor is { } editor) editor.BecameIdle -= CompleteUnavailable;
         if (Current?.Procedure is { } procedure) procedure.BecameIdle -= CompleteUnavailable;
+        if (Current?.Batched is { } batched) batched.BecameIdle -= CompleteUnavailable;
         unavailable = null;
         completion = null;
         Current = null;
@@ -50,7 +53,7 @@ public sealed class WorkspaceDialogs
     public bool TryCancelUnavailable(WorkspaceDialog expected)
     {
         if (!ReferenceEquals(Current, expected)) return false;
-        if (expected.Editor?.Saving == true || expected.Procedure?.Running == true)
+        if (expected.Editor?.Saving == true || expected.Procedure?.Running == true || expected.Batched?.Running == true)
         {
             unavailable = expected;
             return false;

@@ -5,7 +5,7 @@ window.dataPie = {
         if (!dialog || dialog.open) return;
         dialog.addEventListener('cancel', event => {
             event.preventDefault();
-            (dialog.querySelector('[data-dismiss]') || dialog.querySelector('[data-accept]')).click();
+            (dialog.querySelector('[data-dismiss]') || dialog.querySelector('[data-accept]'))?.click();
         });
         dialog.showModal();
         (dialog.querySelector('[data-dismiss]') || dialog.querySelector('[data-accept]')).focus();

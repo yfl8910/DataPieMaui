@@ -21,6 +21,7 @@ A Windows desktop workspace for querying, importing, exporting, designing tables
 - Back up a SQLite database with one click, or before a risky action, and restore it from a backup.
 - Compact a SQLite file to free the space left by deleted data.
 - Shrink a SQL Server log, and optionally change to the simple recovery model so that it stops growing without end.
+- Run large SQL Server deletes and updates in batches, with progress and a stop button, to keep the log small.
 - Show the execution plan of a SQL text, with possibly slow steps highlighted, without running it.
 - Light and dark appearance, or follow the system setting.
 - Write SQL with highlighting, formatting, and suggestions for tables, views, columns, and keywords. Run everything or only the selection, and keep up to 10 queries open.
