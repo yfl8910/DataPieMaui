@@ -73,6 +73,8 @@ label { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-w
 label:where(:has(> input[type=checkbox])) { flex-direction: row; align-items: center; }
 .option-check { width: fit-content; margin: 10px 0; cursor: pointer; }
 input:not([type=checkbox]), select, textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); }
+/* A select adds space of its own; this gives it the size and text position of an input. */
+select { padding: 9px 8px; }
 input:disabled, select:disabled, textarea:disabled { background: var(--bg); color: var(--muted); transition: opacity 0s .2s, background 0s .2s, color 0s .2s; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
@@ -207,6 +209,7 @@ dt { color: var(--muted); } dd { margin: 0; }
 .table-design-card .actions.align-end { margin: 0; }
 .table-design-sql { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
 .table-design-card .actions { margin-top: 12px; }
+.table-design-sql > .actions { justify-content: flex-end; }
 .table-design-card .callout { padding: 10px 14px; margin: 8px 0 12px; }
 .table-design-notes { margin-top: 10px; font-size: 13px; color: var(--muted); }
 .table-design-notes summary { cursor: pointer; }

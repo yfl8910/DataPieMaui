@@ -64,7 +64,7 @@
                 @if (selected != null) { <h2 title="@TableSelection.Label(selected, Type)">@TableSelection.Label(selected, Type)</h2><span class="muted">@ObjectKindLabel(selected.Kind)</span> }
             </div>
             <div class="object-browser-actions">
-                @if (selected is { Kind: "Table" or "View" }) { <button @onclick="Browser.OpenSql" title="@L("Open in SQL Workspace", "在 SQL 工作台打开")">@L("Open in SQL Workspace", "在 SQL 工作台打开")</button> }
+                @if (selected is { Kind: "Table" or "View" }) { <button @onclick="Browser.OpenSql">@L("Open in SQL query", "在 SQL 查询中打开")</button> }
                 <button @onclick="Browser.RefreshAsync" title="@L("Refresh objects", "刷新对象列表")" aria-label="@L("Refresh objects", "刷新对象列表")">↻</button>
             </div>
         </div>

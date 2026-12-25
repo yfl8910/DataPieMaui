@@ -31,9 +31,20 @@ namespace DataPieCore
                 ? SqlQueryBuilder.QuoteIdentifier(table.TableSchemaName, databaseType) + "." + SqlQueryBuilder.QuoteIdentifier(table.Name, databaseType)
                 : SqlQueryBuilder.QuoteIdentifier(table.Name, databaseType);
 
+        // The placeholders are those of saved SQL. SQL with an unquoted one does not run until it is replaced,
+        // and a quoted one matches no key.
         private static string BuildKeyPredicate(TableStruct table, string databaseType)
-            => string.Join(Environment.NewLine + "AND ", table.Columns
+            => string.Join(Environment.NewLine, table.Columns
                 .Where(column => column.IsPrimaryKey)
-                .Select(column => $"{SqlQueryBuilder.QuoteIdentifier(column.Name, databaseType)} = /*value:{column.Name}*/"));
+                .Select((column, index) => $"\t{(index > 0 ? "AND " : "")}{SqlQueryBuilder.QuoteIdentifier(column.Name, databaseType)} = {Placeholder(column, databaseType)}"));
+
+        private static string Placeholder(Column column, string databaseType)
+        {
+            string type = (column.Type ?? "").ToLowerInvariant();
+            bool text = new[] { "char", "text", "clob", "date", "time", "uniqueidentifier" }.Any(type.Contains);
+            string value = "{{" + column.Name + "}}";
+            if (!text) return value;
+            return (databaseType == DatabaseTypes.SqlServer && type.StartsWith('n') ? "N'" : "'") + value + "'";
+        }
     }
 }

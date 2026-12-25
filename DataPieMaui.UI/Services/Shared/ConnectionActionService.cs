@@ -233,6 +233,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         Form.ExportTab = "Table";
         Form.ExportSearch = "";
         Form.ProcedureTab = "WithoutParameters";
+        Form.ProcedureSearch = "";
         Context.LoadExportObjects(preserveSelection: false);
         Context.Procedures.Clear();
         Context.Procedures.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => new SelectableObject(o.Name, o.Kind) { DefinitionObject = o }));

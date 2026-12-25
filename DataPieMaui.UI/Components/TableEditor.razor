@@ -34,13 +34,13 @@
     @if (!Session.CanEdit) { <p class="notice">@L(Session.ReadOnlyReason, Session.ConnectionReadOnly ? "此连接为只读。" : "没有可用于安全标识记录的受支持字段。")</p> }
     @if (Session.CanEdit && !HasStableIdentity) { <p class="notice">@IdentityNotice</p> }
     <TableDataGrid TRow="DataRow" Rows="@(Session.Data.Rows.Cast<DataRow>())" ColumnCount="Session.Data.Columns.Count"
-                   CellText="EditorCellText" CellIsNull="EditorCellIsNull" IsSelected="selected.Contains"
+                   CellText="EditorCellText" CellIsNull="EditorCellIsNull" IsSelected="selected.Contains" OnRowDoubleClick="EditRow"
                    EmptyText="@(Session.SearchColumn != null || Session.AdvancedFilters != null ? L("No matching records.", "没有匹配的记录。") : L("No records.", "没有记录。"))">
         <LeadingHeader><label class="page-selection" title="@L("Select this page", "全选本页")"><input type="checkbox" data-page-select-all data-partial="@(selected.Count > 0 && !AllPageSelected ? "true" : "false")" aria-label="@L("Select all records on this page", "选择本页所有记录")" checked="@AllPageSelected" @onchange="e => SelectPage(e.Value is true)" disabled="@(Session.IsBusy || DialogOpen || Session.Data.Rows.Count == 0)" /></label></LeadingHeader>
         <ColumnHeader Context="column">@Session.Data.Columns[column].ColumnName</ColumnHeader>
         <LeadingCell Context="row"><input type="checkbox" aria-label="@L("Select record", "选择记录")" checked="@selected.Contains(row)" @onchange="e => Select(row, e.Value is true)" disabled="@(Session.IsBusy || DialogOpen)" /></LeadingCell>
     </TableDataGrid>
-    <footer><span role="status" style="white-space:pre-wrap">@(message == InitialMessage ? L(InitialMessage, "勾选一条记录可编辑，勾选多条可一起删除。") : message)</span><div class="pagination">
+    <footer><span role="status" style="white-space:pre-wrap">@(message ?? InitialMessage)</span><div class="pagination">
         <button @onclick="() => LoadAsync(Session.Page - 1, refreshCount: false)" disabled="@(Session.Page == 0 || Session.IsBusy || DialogOpen)">@L("Previous", "上一页")</button>
         <span role="status">@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else if (Session.CountPending) { <text> · @L("Counting…", "正在统计…")</text> }</span>
         <button @onclick="() => LoadAsync(Session.Page + 1, refreshCount: false)" disabled="@(!Session.HasNext || Session.IsBusy || DialogOpen)">@L("Next", "下一页")</button>
@@ -248,8 +248,11 @@ else if (DialogOpen)
         }
         finally { Session.IsBusy = false; }
     }
-    private const string InitialMessage = "Select one record to edit, or select records to delete. All table records are available through paging.";
-    private string message = InitialMessage;
+    private string InitialMessage => Session.CanEdit
+        ? L("Double-click a record to edit it, or select records to delete them.", "双击记录可编辑，勾选后可一起删除。")
+        : L("Page through the table to see all records.", "可通过翻页查看整张表。");
+    // Null until an action reports something.
+    private string? message;
     public async Task ExportExcelAsync()
     {
         if (Session.IsBusy || DialogOpen) return;
@@ -286,10 +289,11 @@ else if (DialogOpen)
     private bool Dirty => adding ? touched.Count > 0 : editing != null && draft.Any(x => x.Value != (editing.IsNull(x.Key) ? "" : Format(editing[x.Key])));
     private void UpdateDirty() { Session.HasDraft = Dirty; confirmDiscard = false; }
     private string RecordKey(DataRow row) => string.Join(", ", Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsPrimaryKey(c.ColumnName)).Select(c => c.ColumnName + "=" + Format(row[c])));
-    public void BeginEdit()
+    public void BeginEdit() { if (selected.Count == 1) EditRow(selected.Single()); }
+    public void EditRow(DataRow row)
     {
-        if (Session.IsBusy || DialogOpen || selected.Count != 1 || !Session.CanEdit) return;
-        editing = selected.Single(); draft.Clear();
+        if (Session.IsBusy || DialogOpen || !Session.CanEdit) return;
+        editing = row; draft.Clear();
         foreach (DataColumn column in Session.Data.Columns)
             if (Session.IsEditable(column.ColumnName))
             {

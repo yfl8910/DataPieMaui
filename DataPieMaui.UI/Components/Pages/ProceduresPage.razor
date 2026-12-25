@@ -10,21 +10,30 @@
             <button class="@(ParameterizedTab ? "active" : "")" aria-pressed="@Aria(ParameterizedTab)" @onclick='() => ChangeTab("WithParameters")'>@L("With parameters", "有参数")</button>
         </div>
     }
-    else { <h2>@L("Available procedures", "可用存储过程")</h2> }
-    @{ var items = VisibleProcedures; }
-    <ObjectSelection Items="items" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
+    @{
+        var items = VisibleProcedures;
+        int count = TabProcedures.Count();
+        bool searching = Form.ProcedureSearch.Trim().Length > 0;
+    }
+    <div class="export-toolbar">
+        <input type="search" aria-label="@L("Search procedures", "搜索存储过程")" placeholder="@L("Search by procedure or schema name", "搜索存储过程名或架构名")"
+               @bind="Form.ProcedureSearch" @bind:event="oninput" />
+        <span class="muted" role="status">@(searching ? L($"{items.Count:N0} of {count:N0}", $"匹配 {items.Count:N0} / {count:N0} 项") : L($"{count:N0} procedures", $"共 {count:N0} 项"))</span>
+    </div>
+    <ObjectSelection Items="items" EmptyMessage="@(searching && count > 0 ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : null)" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)
     {
-        var selected = items.Where(item => item.Selected).ToArray();
+        // Selected procedures run even when the search hides them.
+        var selected = TabProcedures.Where(item => item.Selected).ToArray();
         <div class="selection-toolbar">
             <div class="selection-details">
-                <strong role="status">@L($"Selected: {selected.Length:N0}", $"已选 {selected.Length:N0} 项")</strong>
                 @if (selected.Length == 0)
                 {
-                    <span class="muted">@L("Check a procedure to run it.", "请先勾选存储过程。")</span>
+                    <span class="muted" role="status">@L("Check a procedure to run it.", "请先勾选存储过程。")</span>
                 }
                 else
                 {
+                    <strong role="status">@L($"Selected: {selected.Length:N0}", $"已选 {selected.Length:N0} 项")</strong>
                     <details>
                         <summary>@L("Review execution order", "查看执行顺序")</summary>
                         <ol>@foreach (var item in selected) { <li>@item.DisplayName</li> }</ol>
@@ -42,7 +51,8 @@
 @code {
     private bool IsSqlServer => Model.State.DatabaseType == DatabaseTypes.SqlServer;
     private bool ParameterizedTab => IsSqlServer && Form.ProcedureTab == "WithParameters";
-    public List<SelectableObject> VisibleProcedures => Procedures.Where(p => !IsSqlServer || (p.DefinitionObject?.HasParameters == true) == ParameterizedTab).ToList();
+    private IEnumerable<SelectableObject> TabProcedures => Procedures.Where(p => !IsSqlServer || (p.DefinitionObject?.HasParameters == true) == ParameterizedTab);
+    public List<SelectableObject> VisibleProcedures => TabProcedures.Where(p => p.DisplayName.Contains(Form.ProcedureSearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
     public void ChangeTab(string tab)
     {
         if (IsOperationRunning || tab is not ("WithoutParameters" or "WithParameters")) return;
@@ -57,7 +67,7 @@
     public void ClearSelection()
     {
         if (IsOperationRunning) return;
-        foreach (var item in VisibleProcedures) item.Selected = false;
+        foreach (var item in TabProcedures) item.Selected = false;
         Notify();
     }
 

@@ -415,7 +415,7 @@ internal static class WorkspaceChecks
             await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
             await renderer.Dispatcher.InvokeAsync(async () =>
             {
-                const string enabled = "<button>SQL designer</button>";
+                const string enabled = "<button>Designer</button>";
                 workspace.Context.State.Busy = true;
                 try
                 {
@@ -961,11 +961,13 @@ internal static class WorkspaceChecks
                     plain.Selected = true;
                 }
                 proceduresPage.ClearSelection(); Check(plain.Selected, "Other tab selection was cleared");
+                workspace.Context.Form.ProcedureSearch = " PARAMETER "; Check(proceduresPage.VisibleProcedures.Single() == parameterized, "Search missed a procedure");
+                workspace.Context.Form.ProcedureSearch = "missing"; Check(proceduresPage.VisibleProcedures.Count == 0, "Search did not filter procedures"); workspace.Context.Form.ProcedureSearch = "";
                 var recreated = new ProceduresPage { Workspace = workspace };
                 Check(recreated.VisibleProcedures.Single() == parameterized, "Tab was lost on page recreation");
                 await proceduresPage.RunProceduresAsync();
                 Check(workspace.Context.Dialogs.Current == null, "Parameter tab offered batch execution");
-                proceduresPage.ChangeTab("WithoutParameters"); proceduresPage.ClearSelection(); Check(!plain.Selected, "Visible selection was not cleared");
+                proceduresPage.ChangeTab("WithoutParameters"); workspace.Context.Form.ProcedureSearch = "missing"; proceduresPage.ClearSelection(); Check(!plain.Selected, "Selection hidden by the search was not cleared"); workspace.Context.Form.ProcedureSearch = "";
             }
             finally
             {

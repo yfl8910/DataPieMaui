@@ -12,6 +12,7 @@ public sealed class WorkspaceForm
     public string[] CreateTableSheets { get; set; } = [];
 
     public string ProcedureTab { get; set; } = "WithoutParameters";
+    public string ProcedureSearch { get; set; } = "";
     public string ExportTab { get; set; } = "Table";
     public string ExcelExportMode { get; set; } = "standard";
     public string ExportSearch { get; set; } = "";

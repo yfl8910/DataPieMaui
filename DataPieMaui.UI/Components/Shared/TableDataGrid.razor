@@ -13,8 +13,8 @@
         <tbody>
             @foreach (var row in Rows)
             {
-                <tr class="@(IsSelected?.Invoke(row) == true ? "selected" : null)">
-                    @if (LeadingCell != null) { <td>@LeadingCell(row)</td> }
+                <tr class="@(IsSelected?.Invoke(row) == true ? "selected" : null)" @ondblclick="DoubleClick(row)">
+                    @if (LeadingCell != null) { <td @ondblclick:stopPropagation="true">@LeadingCell(row)</td> }
                     @for (int c = 0; c < ColumnCount; c++)
                     {
                         var text = CellText(row, c);
@@ -41,4 +41,8 @@
     [Parameter] public Func<TRow, bool>? IsSelected { get; set; }
     [Parameter] public Func<int, string>? SortState { get; set; }
     [Parameter] public string? EmptyText { get; set; }
+    /// <summary>Double-clicking the check box cell does not raise it.</summary>
+    [Parameter] public EventCallback<TRow> OnRowDoubleClick { get; set; }
+    private EventCallback<MouseEventArgs> DoubleClick(TRow row) => OnRowDoubleClick.HasDelegate
+        ? EventCallback.Factory.Create<MouseEventArgs>(this, () => OnRowDoubleClick.InvokeAsync(row)) : default;
 }

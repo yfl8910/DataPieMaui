@@ -34,6 +34,10 @@ internal static class SchemaChecks
             Check(SqlWriter.WriteSelect(archive, "SQLSERVER", 1000) == "SELECT TOP 1000 [Id], [Items] FROM [arch]]ive].[Items]", "SQL query generation lost schema or changed column names");
             Check(SqlWriter.WriteUpdate(archive, "SQLSERVER").StartsWith("UPDATE [arch]]ive].[Items]")
                 && SqlWriter.WriteDelete(archive, "SQLSERVER").StartsWith("DELETE FROM [arch]]ive].[Items]"), "Generated writes lost table schema");
+            archive.Columns.Add(new Column { Name = "Code", Type = "nvarchar", MaxLength = 20, IsPrimaryKey = true });
+            string where = "WHERE" + Environment.NewLine + "\t[Id] = {{Id}}" + Environment.NewLine + "\tAND [Code] = N'{{Code}}'";
+            Check(SqlWriter.WriteDelete(archive, "SQLSERVER").EndsWith(where) && SqlWriter.WriteUpdate(archive, "SQLSERVER").EndsWith(where), "Key placeholders changed: " + SqlWriter.WriteDelete(archive, "SQLSERVER"));
+            Check(SqlTemplate.Parameters(SqlWriter.WriteDelete(archive, "SQLSERVER")).SequenceEqual(["Id", "Code"]), "Saved SQL does not recognize the placeholders");
             try { DataPieMaui.Services.Shared.TableSelection.Resolve(candidates, "Items", "SQLSERVER"); throw new Exception("Expected ambiguous target rejection"); }
             catch (InvalidOperationException) { }
             return Task.CompletedTask;

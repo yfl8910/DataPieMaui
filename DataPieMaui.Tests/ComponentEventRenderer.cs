@@ -12,6 +12,11 @@ internal sealed class ComponentEventRenderer(IServiceProvider services, ILoggerF
     {
         int id = AssignRootComponentId(component); await RenderRootComponentAsync(id, ParameterView.FromDictionary(parameters)); return id;
     }
+    /// <summary>Creates the component with its injected services.</summary>
+    public async Task<(int Id, T Component)> Mount<T>(Dictionary<string, object?> parameters) where T : IComponent
+    {
+        var component = (T)InstantiateComponent(typeof(T)); return (await Mount(component, parameters), component);
+    }
     public bool HasElement(int id, string attributeName, string attributeValue)
     {
         var frames = GetCurrentRenderTreeFrames(id);

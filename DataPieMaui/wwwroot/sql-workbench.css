@@ -4,6 +4,7 @@
 .sql-object-panel { flex:0 0 200px; min-width:0; display:flex; flex-direction:column; gap:8px; border-right:1px solid var(--border); padding-right:10px; }
 .sql-object-panel.collapsed { flex-basis:38px; padding-right:4px; }
 .sql-object-heading, .sql-object-tabs, .sql-workbench-toolbar, .sql-result-tabs { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.sql-workbench-toolbar { gap:5px; }
 .sql-object-heading { justify-content:space-between; }
 .sql-object-panel button, .sql-workbench-toolbar button, .sql-result-tabs button { padding:5px 8px; min-height:30px; }
 .sql-object-list { flex:1; overflow:auto; min-height:0; }

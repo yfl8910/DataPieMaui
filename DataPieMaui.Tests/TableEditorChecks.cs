@@ -282,6 +282,23 @@ internal static class TableEditorChecks
             });
             session.Data.Dispose();
         });
+        await test("Double-clicking a record edits it", async () =>
+        {
+            Execute("CREATE TABLE ClickRows(Id INTEGER PRIMARY KEY, Name TEXT); INSERT INTO ClickRows VALUES(1,'first'),(2,'second')");
+            var session = TableEditorSession.Open(cs, "SQLITE", "", "ClickRows");
+            await using var provider = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(new NoopJs()).BuildServiceProvider();
+            using var events = new ComponentEventRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            await events.Dispatcher.InvokeAsync(async () =>
+            {
+                var (id, editor) = await events.Mount<EditorHarness>(new() { ["Session"] = session });
+                // With two selected records the Edit button is off, but a double click names one.
+                editor.SelectPage(true); editor.Render();
+                await events.Fire(id, "class", "selected", "ondblclick", new MouseEventArgs());
+                editor.SetDraft("Name", "changed"); await editor.SaveAsync();
+                using var access = DBUtil.DbAccessFactory.Create(cs, "SQLITE"); using var rows = access.GetDataReader("SELECT Name FROM ClickRows ORDER BY Id"); rows.Read();
+                Check(rows.GetString(0) == "changed", "The clicked record was not edited"); rows.Read(); Check(rows.GetString(0) == "second", "Another record changed");
+            });
+        });
         await test("Table editor dialogs retain failed drafts, confirm discard and delete only after confirmation", async () =>
         {
             Execute("CREATE TABLE DialogRows(Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, Notes TEXT); INSERT INTO DialogRows VALUES(1,'original',NULL),(2,'second',NULL)");

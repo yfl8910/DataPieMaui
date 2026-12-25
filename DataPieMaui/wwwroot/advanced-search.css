@@ -3,6 +3,7 @@
 .advanced-search-dialog .advanced-search-rule { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; border-bottom: 1px solid var(--border); padding: 10px 0; }
 .advanced-search-dialog .advanced-search-rule > label { display: grid; gap: 4px; flex: 1 1 160px; min-width: 0; }
 .advanced-search-dialog input:not([type=checkbox]), .advanced-search-dialog select { min-width: 0; width: 100%; padding: 8px; font: inherit; border: 1px solid var(--border-strong); border-radius: 6px; }
+.advanced-search-dialog select { padding: 8px 4px; }
 .advanced-search-dialog .advanced-search-values { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .advanced-search-dialog .advanced-search-values > input, .advanced-search-dialog .advanced-search-values > select { flex: 1 1 140px; min-width: 0; }
 .advanced-search-dialog .advanced-search-value { display: flex; gap: 4px; min-width: 0; flex: 1 1 160px; }

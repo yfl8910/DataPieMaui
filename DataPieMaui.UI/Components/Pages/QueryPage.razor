@@ -44,7 +44,7 @@
         <div class="sql-workbench-toolbar" role="toolbar" aria-label="@L("SQL tools", "SQL 工具")">
             <button class="primary" disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="RunEditorAsync" title="Ctrl+Enter">▷ @(hasSelection ? L("Run selection", "运行选中") : L("Run query", "运行查询"))</button>
             <button disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
-            <button disabled="@string.IsNullOrWhiteSpace(Form.Sql)" @onclick="CopySqlAsync">@L("Copy SQL", "复制 SQL")</button>
+            <button disabled="@string.IsNullOrWhiteSpace(Form.Sql)" @onclick="CopySqlAsync">@L("Copy", "复制 SQL")</button>
             <button data-saved-sql-open disabled="@QueryBusy" title="@L("Choose a saved statement, fill in its values, and run it", "选择保存的语句，填写参数后运行")" @onclick="OpenSavedSqlAsync">@L("Saved SQL", "常用 SQL")</button>
             <details class="sql-more"><summary><span aria-hidden="true" class="sql-more-dots">⋯</span>@L("More", "更多")<span class="sql-more-chevron" aria-hidden="true"></span></summary><div>
                 <div class="sql-menu-group" role="group" aria-label="@L("Generate SQL templates", "生成 SQL 模板")">
@@ -66,7 +66,7 @@
             </div></details>
             @if (Queries.Items.Count == 1) { <button data-new-query disabled="@QueryBusy" title="@L("New query (Ctrl+T)", "新建查询 (Ctrl+T)")" aria-label="@L("New query", "新建查询")" @onclick="NewQuery">+<span class="sql-new-query-text"> @L("New query", "新建查询")</span></button> }
             <span class="sql-toolbar-spacer"></span>
-            <button disabled="@QueryBusy" @onclick="ToggleDesigner">@L("SQL designer", "SQL 设计器")</button>
+            <button disabled="@QueryBusy" @onclick="ToggleDesigner">@L("Designer", "SQL 设计器")</button>
         </div>
         }
         @if (Workbench.DesignerOpen)

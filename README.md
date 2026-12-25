@@ -107,7 +107,7 @@ The sidebar follows this order. Database operations become available after conne
 
 | Menu | Purpose |
 | --- | --- |
-| Database connection | Connect, create a blank SQLite database, or manage saved connections |
+| Connections | Connect, create a blank SQLite database, or manage saved connections |
 | Database objects | Browse objects, preview data, change columns and indexes, back up SQLite, and view definitions |
 | SQL query | Write or design SQL in several queries, preview results, run statements, and export |
 | Import data | Import a file/folder, export a template, or clear table data |
@@ -117,7 +117,7 @@ The sidebar follows this order. Database operations become available after conne
 | Database migration | Convert SQL Server to SQLite, export SQL Server object scripts, or generate SQL Server scripts from SQLite |
 | About | Application information and the error log folder |
 
-1. Open **Database connection** and connect to SQL Server or SQLite. In the **SQLite** tab, **Create blank database and connect** opens a save picker, creates a valid empty `.db` file and connects without saving its connection configuration. Existing files are never overwritten; choose a new filename. Canceling the picker preserves the current connection. Use **Table from Excel** afterward to create tables.
+1. Open **Connections** and connect to SQL Server or SQLite. In the **SQLite** tab, **Create blank database and connect** opens a save picker, creates a valid empty `.db` file and connects without saving its connection configuration. Existing files are never overwritten; choose a new filename. Canceling the picker preserves the current connection. Use **Table from Excel** afterward to create tables.
 2. Open **SQL query**, double-click a table to generate SELECT or enter your own statement, and click **Run query**.
 3. View the first 100 rows below the editor and click column headers to sort them. Use **Load full result** to search or export everything.
 4. Use the export buttons for the full query result, or **Batch export** for selected tables and views.
@@ -127,7 +127,7 @@ The sidebar follows this order. Database operations become available after conne
 
 On **Import data**, select a **Target table** and click **Query&Edit** to open an independent Table editor, with add/edit/delete dialogs and full-table paging. The import inputs and existing query preview are preserved. Tables without primary keys can also be edited when a record can be located safely; SQL Server target choices display schema-qualified names, so same-named tables in different schemas can be selected independently. On **Batch export**, each table/view retains its own **Query data** button, independent of the export checkboxes. Export object previews reuse the query results tab and have the same 100-row preview, **Load full result** action, searching and sorting as SQL previews.
 
-When saved connections exist, **Database connection** opens on the **Saved connections** list: click **Connect** on a row, or **New connection** for the SQL Server and SQLite forms. Without saved connections it opens the form directly. If a saved SQLite connection fails, its row expands so you can enter the password. **More → Connection details** shows a read-only connection string with passwords hidden. **More → Edit** changes the name, the SQLite file, or the SQL Server server, database, and authentication; leave the password blank to keep the saved one. **Read-only** blocks changes through that connection. Saving does not test the connection, and an open connection keeps its current settings until you reconnect. Removing a saved connection removes its configuration, not the database.
+When saved connections exist, **Connections** opens on the **Saved connections** list: click **Connect** on a row, or **New connection** for the SQL Server and SQLite forms. Without saved connections it opens the form directly. If a saved SQLite connection fails, its row expands so you can enter the password. **More → Connection details** shows a read-only connection string with passwords hidden. **More → Edit** changes the name, the SQLite file, or the SQL Server server, database, and authentication; leave the password blank to keep the saved one. **Read-only** blocks changes through that connection. Saving does not test the connection, and an open connection keeps its current settings until you reconnect. Removing a saved connection removes its configuration, not the database.
 
 Successful exports append the output file's full path to the bottom status message alongside the completion information. Batch CSV export lists the generated file paths. Failures show a short message in a dialog; the call stack goes to the [error log](#local-data-and-conversion). A failed Excel or CSV export keeps an existing file with the same name.
 
@@ -141,7 +141,7 @@ The left side lists tables and views with a search box; double-click a name to g
 - **History:** the last 20 statements per database, including failed ones. Drafts and history are stored on this computer as plain text; clear **Save on this computer** to turn this off and delete them.
 - **More:** SELECT, UPDATE, and DELETE templates, `.sql` files, **Execute SQL…**, and **Clear editor**.
 
-**SQL designer** builds a SELECT from several tables or views. Tick the output fields, then set aliases, order, sorting, and AND filters. Connect two fields to join their tables with INNER JOIN or LEFT JOIN; when field names and types suggest a single match, the join is added automatically. **Preview data** shows the first 100 rows, and **Use this SQL** places the statement in the editor.
+**Designer** builds a SELECT from several tables or views. Tick the output fields, then set aliases, order, sorting, and AND filters. Connect two fields to join their tables with INNER JOIN or LEFT JOIN; when field names and types suggest a single match, the join is added automatically. **Preview data** shows the first 100 rows, and **Use this SQL** places the statement in the editor.
 
 ### SQL safeguards and read-only connections
 

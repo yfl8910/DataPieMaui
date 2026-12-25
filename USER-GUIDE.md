@@ -8,7 +8,7 @@ This guide covers the Windows desktop application. Switch between English and �
 
 ### SQL Server
 
-1. Open **Database connection → SQL Server** and enter the server, for example `server\instance`.
+1. Open **Connections → SQL Server** and enter the server, for example `server\instance`.
 2. Choose **Windows** or **SQL Server** authentication. For SQL Server authentication, enter the username and password.
 3. Click **Load databases**, select a database, and click **Connect and save**.
 4. Later, the page opens on the **Saved connections** list; click **Connect** on a row. Use **New connection** to return to the forms and **More** to edit, view details, or delete an entry. When editing, leave the password blank to keep the saved one. The most recently used connections come first and show when they were last used; the one in use is marked **Connected**.
@@ -83,7 +83,7 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
 
 ## 3. Query, search, and export
 
-1. Open **SQL query**, double-click a table or view to generate SELECT, use **More** to generate UPDATE or DELETE, or enter your own SQL in the editor.
+1. Open **SQL query**, double-click a table or view to generate SELECT, use **More** to generate UPDATE or DELETE, or enter your own SQL in the editor. `{{Id}}` in a template stands for the key value: replace it, or keep the statement under **Saved SQL** and fill in the value each time.
 2. Click **Run query** to see the result below the editor. The result is read-only, but the SQL itself can modify the database. To run a non-query statement, use **More → Execute SQL…** and confirm. UPDATE/DELETE without WHERE, TRUNCATE, and DROP always list their effect and ask first; other statements that may change data or structure show their SQL and ask, too. Queries run directly. While SQL is executing, click **Cancel** next to **Running…** or **Cancel execution** in the status bar: unfinished changes are rolled back, and statements committed before that are kept. When part of the SQL is selected, the button becomes **Run selection**, and running or executing uses only that part.
 3. The preview shows the first 100 rows. A result of up to 100 rows can be searched and exported to Excel or CSV at once. For a larger one, to search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows. When the SQL returns several results, switch between them with the **Result 1**, **Result 2** buttons; up to 20 are kept. Search, sorting, export and **Load full result** apply to the result shown. If a query fails or is canceled, the results read before it are kept.
    For a slow query, click **More → Show execution plan** to see how the database would read the data, without running the SQL. Highlighted steps, such as reading a whole table or using temporary space, may be slow on large tables. SELECT, INSERT, UPDATE, and DELETE are supported; a SQL Server account needs permission to view plans (SHOWPLAN).
@@ -124,7 +124,7 @@ The SQL of all queries is saved automatically for each database and restored, wi
 Select a table on SQL query, Import data, or Database objects, and click **Query&Edit**. The editor displays 100 records per page and can browse the whole table. Search, paging, refresh, and **Export Excel** use the currently applied conditions.
 
 1. **Add record**: enter editable values and save. The database supplies defaults or NULL for omitted optional fields; generated fields cannot be entered.
-2. **Edit**: select one record, edit it in the dialog, and save. Primary keys, generated fields, and unsupported fields are read-only. An unchanged NULL remains NULL; clearing text saves an empty string.
+2. **Edit**: double-click a record, or select it and click **Edit**; change it in the dialog, and save. Primary keys, generated fields, and unsupported fields are read-only. An unchanged NULL remains NULL; clearing text saves an empty string.
 3. **Delete selected**: select one or more rows, optionally use **Select all** for the current page, then review and confirm deletion.
 4. Closing a modified draft requires confirmation. Record dialogs support dragging, resizing, and maximizing.
 
@@ -152,7 +152,7 @@ Under **Batch export**, select objects on the Tables or Views tab; Select all af
 - **Export plan**: **Save as plan** stores the selected objects and all settings for next time. Going back to **No plan** or deleting a plan clears the selected objects and settings. You are asked before unsaved changes are discarded or your selection is replaced. Plans are kept on this computer and belong to the current database; they no longer appear if its file path or server changes. Deleted objects are reported and skipped.
 - **Close**: closing the window clears the selected tables and views and all settings of this export. Saved plans are kept. You are asked first if the settings were neither exported nor saved.
 
-Under **Stored procedures**, select and run procedures without parameters, or use **Run with parameters** for an individual SQL Server procedure. Enter values and click **Review and run…**; review and confirm. NULL and Omit are available. After a failure or timeout, check the database state before retrying. Some views and procedures support editing, diff review, and confirmed saving from the definition viewer.
+Under **Stored procedures**, search by name, select and run procedures without parameters, or use **Run with parameters** for an individual SQL Server procedure. Enter values and click **Review and run…**; review and confirm. NULL and Omit are available. After a failure or timeout, check the database state before retrying. Some views and procedures support editing, diff review, and confirmed saving from the definition viewer.
 
 ## 7. Table from Excel and migration
 
