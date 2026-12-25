@@ -23,38 +23,50 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     /// <summary>Whether the operation that can be stopped is a backup.</summary>
     public bool IsBackingUp { get; private set; }
 
+    /// <summary>What the button that stops the operation says.</summary>
+    public (string English, string Chinese) CancelText { get; private set; } = ExecutionCancelText;
+    private static readonly (string, string) ExecutionCancelText = ("Cancel execution", "取消执行");
+
     /// <summary>Copies the database. Canceling also cancels the rest of the operation.</summary>
     internal async Task<string> BackupAsync(string connectionString)
+    {
+        IsBackingUp = true;
+        try
+        {
+            return await RunWithProgressAsync((report, cancellation) => SQLiteBackup.Create(connectionString, DateTime.Now, report, cancellation),
+                "Backing up the database…", "正在备份数据库…", "Checking the backup…", "正在检查备份…", ("Cancel backup", "取消备份"));
+        }
+        catch (OperationCanceledException ex) { throw new BackupCanceledException(ex); }
+        finally { IsBackingUp = false; }
+    }
+
+    /// <summary>Like <see cref="RunCancelableAsync"/>, and shows the reported percentage.</summary>
+    internal async Task<T> RunWithProgressAsync<T>(Func<Action<int>, CancellationToken, T> step, string status, string chineseStatus, string finishing, string chineseFinishing, (string, string) cancelText)
     {
         var gate = new object();
         bool finished = false;
         long shown = 0;
-        IsBackingUp = true;
         try
         {
-            return await RunCancelableAsync(cancellation => SQLiteBackup.Create(connectionString, DateTime.Now, percent =>
+            return await RunCancelableAsync(cancellation => step(percent =>
             {
                 lock (gate)
                 {
                     if (finished || cancellation.IsCancellationRequested || percent < 100 && Environment.TickCount64 - shown < 250) return;
                     shown = Environment.TickCount64;
-                    if (percent == 100) State.SetStatus("Checking the backup…", "正在检查备份…");
-                    else State.SetStatus($"Backing up the database… {percent}%", $"正在备份数据库… {percent}%");
+                    if (percent == 100) State.SetStatus(finishing, chineseFinishing);
+                    else State.SetStatus($"{status} {percent}%", $"{chineseStatus} {percent}%");
                 }
-            }, cancellation), "Backing up the database…", "正在备份数据库…");
+            }, cancellation), status, chineseStatus, cancelText);
         }
-        catch (OperationCanceledException ex) { throw new BackupCanceledException(ex); }
-        finally
-        {
-            lock (gate) finished = true;
-            IsBackingUp = false;
-        }
+        finally { lock (gate) finished = true; }
     }
 
     /// <summary>Runs one step of an operation in the background and lets the user stop it.</summary>
-    internal async Task<T> RunCancelableAsync<T>(Func<CancellationToken, T> step, string status, string chineseStatus)
+    internal async Task<T> RunCancelableAsync<T>(Func<CancellationToken, T> step, string status, string chineseStatus, (string, string)? cancelText = null)
     {
         using var source = new CancellationTokenSource();
+        CancelText = cancelText ?? ExecutionCancelText;
         cancellation = source;
         State.SetStatus(status, chineseStatus);
         try { return await Task.Run(() => step(source.Token)); }

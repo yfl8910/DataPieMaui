@@ -1,0 +1,36 @@
+@inherits LocalizedComponent
+@using DataPieMaui.Services.Shared
+<div class="restore-form">
+    @if (Form.Backups.Count == 0 && Form.Other == null) { <p class="muted">@L("There are no backups in the database folder. Choose a file.", "数据库所在文件夹中没有备份，请选择文件。")</p> }
+    else
+    {
+        <div class="restore-list" role="group" aria-label="@L("Backups", "备份")">
+            @if (Form.Other is { } other)
+            {
+                <button type="button" title="@other" aria-pressed="@Aria(Form.Path == other)" @onclick="() => Form.Path = other"><span>@System.IO.Path.GetFileName(other)</span></button>
+            }
+            @foreach (var item in Form.Backups)
+            {
+                <button type="button" data-backup-file @key="item" title="@item.Path" aria-pressed="@Aria(Form.Path == item.Path)" @onclick="() => Form.Path = item.Path"><span>@item.At.ToString("yyyy-MM-dd HH:mm:ss")</span><small>@BackupOption.SizeText(item.Size)</small></button>
+            }
+        </div>
+    }
+    <p class="muted">@L("The content of the current database is replaced by the selected backup.", "当前数据库的内容会被所选备份替换。")</p>
+    <label class="option-check"><input type="checkbox" data-backup @bind="Form.Backup.Enabled" /> @L($"Back up the current database first ({Form.Backup.Size})", $"恢复前先备份当前数据库（{Form.Backup.Size}）")</label>
+    <div class="actions dialog-actions">
+        <button type="button" class="restore-browse" disabled="@browsing" @onclick="BrowseAsync">@L("Other file…", "选择其他文件…")</button>
+        <button type="button" data-dismiss disabled="@browsing" @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+        <button type="button" class="primary" data-accept disabled="@(browsing || Form.Path == null)" @onclick="() => OnComplete.InvokeAsync(true)">@L("Restore", "恢复")</button>
+    </div>
+</div>
+@code {
+    [Parameter, EditorRequired] public RestoreForm Form { get; set; } = default!;
+    [Parameter] public EventCallback<bool> OnComplete { get; set; }
+    private bool browsing;
+    private async Task BrowseAsync()
+    {
+        browsing = true;
+        try { await Form.BrowseAsync(); }
+        finally { browsing = false; }
+    }
+}

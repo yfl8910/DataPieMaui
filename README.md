@@ -18,7 +18,10 @@ A Windows desktop workspace for querying, importing, exporting, designing tables
 - Save, rename, edit, and delete connections. The most recently used come first, and a connection can be made read-only.
 - Browse tables, views, and stored procedures in a dedicated Database objects page, with search, type filtering, and a data preview.
 - Add, change, and delete table columns and indexes after reviewing the SQL.
-- Back up a SQLite database with one click, or before a risky action.
+- Back up a SQLite database with one click, or before a risky action, and restore it from a backup.
+- Compact a SQLite file to free the space left by deleted data.
+- Show the execution plan of a SQL text, with possibly slow steps highlighted, without running it.
+- Light and dark appearance, or follow the system setting.
 - Write SQL with highlighting, formatting, and suggestions for tables, views, columns, and keywords. Run everything or only the selection, and keep up to 10 queries open.
 - Keep SQL drafts and the last 20 statements for each database, and open or save `.sql` files.
 - Join tables, choose fields, and add filters in a visual SQL designer.

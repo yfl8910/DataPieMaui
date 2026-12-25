@@ -1,5 +1,5 @@
 .modal-overlay { position: fixed; inset: 0; z-index: 20; background: #13233388; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.editor-dialog { width: min(760px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; background: white; border-radius: 12px; box-shadow: 0 16px 60px #13233355; overflow: hidden; }
+.editor-dialog { width: min(760px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; background: var(--surface); border-radius: 12px; box-shadow: 0 16px 60px #13233355; overflow: hidden; }
 .workspace-session .dialog-header, .workspace-session .dialog-actions { display: flex; align-items: center; gap: 12px; padding: 16px 20px; flex-shrink: 0; }
 .dialog-header { border-bottom: 1px solid var(--border); justify-content: space-between; }
 .dialog-header h2 { font-size: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -7,7 +7,8 @@ namespace DataPieMaui.Services.Shared;
 public sealed class BackupOption(long size)
 {
     public bool Enabled { get; set; }
-    public string Size { get; } = size >= 1L << 30 ? $"{size / (double)(1L << 30):0.0} GB" : size >= 1L << 20 ? $"{size / (double)(1L << 20):0.0} MB" : $"{Math.Max(1, size / 1024)} KB";
+    public string Size { get; } = SizeText(size);
+    internal static string SizeText(long size) => size >= 1L << 30 ? $"{size / (double)(1L << 30):0.0} GB" : size >= 1L << 20 ? $"{size / (double)(1L << 20):0.0} MB" : $"{Math.Max(1, size / 1024)} KB";
 }
 
 public sealed class IndexColumnInput

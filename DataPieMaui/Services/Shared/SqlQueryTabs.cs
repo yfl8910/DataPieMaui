@@ -18,6 +18,8 @@ public sealed class SqlQueryTab
     public string Tab { get; set; } = "results";
     public string Message { get; set; } = "";
     public string? Error { get; set; }
+    /// <summary>The execution plan shown last, until its tab is closed.</summary>
+    public IReadOnlyList<DataPieCore.QueryPlanStatement>? Plan { get; set; }
     /// <summary>The SQL that a history entry replaced in the editor.</summary>
     public (string Placed, string Previous)? Replaced { get; set; }
     /// <summary>Whether its SQL is being executed without reading a result.</summary>
@@ -27,6 +29,12 @@ public sealed class SqlQueryTab
     {
         foreach (var result in Results.Items) result.CancelCapture();
         Results.Set(null);
+        ClosePlan();
+    }
+    internal void ClosePlan()
+    {
+        Plan = null;
+        if (Tab == "plan") Tab = "results";
     }
 }
 
@@ -110,8 +118,9 @@ public sealed class SqlQueryTabs
 
     internal void ClearResults()
     {
-        foreach (var tab in items) tab.Results.Set(null);
+        foreach (var tab in items) { tab.Results.Set(null); tab.ClosePlan(); }
         closed?.Tab.Results.Set(null);
+        closed?.Tab.ClosePlan();
     }
 
     internal SqlDraft[] ToDrafts() => items.Select(tab => new SqlDraft(tab.Number, tab.FileName, tab.Sql, ReferenceEquals(tab, Active))).ToArray();

@@ -2,7 +2,7 @@
 
 [简体中文](USER-GUIDE.zh-CN.md) | [Project README](README.md)
 
-This guide covers the Windows desktop application. Switch between English and 简体中文 at the top of the workspace; some settings and diagnostic messages may remain in English. The bottom status bar shows progress, errors, and export paths. Wait for a running operation to finish; database conversion can be canceled from the status bar.
+This guide covers the Windows desktop application. Switch between English and 简体中文 at the top of the workspace; the moon button beside it offers **Use system setting**, **Light**, and **Dark**. Some settings and diagnostic messages may remain in English. The bottom status bar shows progress, errors, and export paths. Wait for a running operation to finish; queries, SQL execution, backups, and database conversion can be canceled from the status bar.
 
 ## 1. Connect to a database
 
@@ -35,7 +35,11 @@ Open **Database objects**, enter an object name in the search box, and choose fr
 
 Click **Back up** beside the data source name to create a timestamped copy in the same folder as the database, for example `shop.backup-20260102-030405.db`. The copy is checked before it is kept. The status bar shows the progress; **Cancel backup** stops it and removes the unfinished copy. When you clear or drop a table, change or delete a column, or execute SQL, the confirmation offers **Back up the database first**. It is not selected by default; select it when you need a backup. If the backup fails or is canceled, the action does not continue.
 
-To restore, open the backup from **Database connection**. A backup of an encrypted database uses the same password. Old backups are not removed automatically. Stored procedure scripts are separate files and are not included. For SQL Server, use the server's own backup features.
+To restore, click **⋯ → Restore from backup** beside **Back up** and choose a backup in the same folder or another file. The content of the current database is replaced; **Back up the current database first** is selected by default. The backup is checked first, and the current database stays unchanged if restoring fails or is canceled. Close table editing tabs before restoring; a read-only connection cannot be restored. You can also open a backup from **Database connection** to look at it. A backup of an encrypted database uses the same password, which must match the current one when restoring. Old backups are not removed automatically. Stored procedure scripts are separate files and are not included. For SQL Server, use the server's own backup features.
+
+### Compact the database file
+
+A SQLite file does not shrink by itself after deleting a lot of data. Click **⋯ → Compact database file** to see the current size and how much can be freed, then confirm. The data does not change, compacting can be canceled, and it needs some temporary disk space.
 
 ### Change columns and indexes
 
@@ -56,7 +60,8 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
 
 1. Open **SQL query**, double-click a table or view to generate SELECT, use **More** to generate UPDATE or DELETE, or enter your own SQL in the editor.
 2. Click **Run query** to see the result below the editor. The result is read-only, but the SQL itself can modify the database. To run a non-query statement, use **More → Execute SQL…** and confirm. UPDATE/DELETE without WHERE, TRUNCATE, and DROP always list their effect and ask first; other statements that may change data or structure show their SQL and ask, too. Queries run directly. While SQL is executing, click **Cancel** next to **Running…** or **Cancel execution** in the status bar: unfinished changes are rolled back, and statements committed before that are kept. When part of the SQL is selected, the button becomes **Run selection**, and running or executing uses only that part.
-3. The preview shows the first 100 rows. To search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows. When the SQL returns several results, switch between them with the **Result 1**, **Result 2** buttons; up to 20 are kept. Search, sorting, export and **Load full result** apply to the result shown.
+3. The preview shows the first 100 rows. To search or export everything, click **Load full result** and confirm; this runs the query again, so data may have changed. Loading can be canceled. A `TOP` or `LIMIT` in the SQL still limits the result. Column headers sort the displayed rows. When the SQL returns several results, switch between them with the **Result 1**, **Result 2** buttons; up to 20 are kept. Search, sorting, export and **Load full result** apply to the result shown. If a query fails or is canceled, the results read before it are kept.
+   For a slow query, click **More → Show execution plan** to see how the database would read the data, without running the SQL. Highlighted steps, such as reading a whole table or using temporary space, may be slow on large tables. SELECT, INSERT, UPDATE, and DELETE are supported; a SQL Server account needs permission to view plans (SHOWPLAN).
 4. For simple search, select a field and enter a value; added conditions use AND. **Advanced filters** supports equals, not-equals, contains, ranges, multiple values, NULL, and other operations, combined with AND. **Clear search** removes filters.
 5. After the full result is loaded, use **Excel** or **CSV** in the result bar to export it.
 

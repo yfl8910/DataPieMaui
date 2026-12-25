@@ -56,6 +56,7 @@
                     <button data-save-sql disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" title="Ctrl+S" @onclick="SaveFileAsync">@L("Save as .sql file…", "保存为 .sql 文件…")</button>
                 </div>
                 <div class="sql-menu-group">
+                    <button data-explain disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" title="@L("Shows how the database would run the SQL, without running it", "查看数据库将如何执行，不会真正运行")" @onclick="ExplainEditorAsync">@L("Show execution plan", "查看执行计划")</button>
                     <button disabled="@QueryBusy" @onclick="ExecuteEditorAsync">@(hasSelection ? L("Execute selection…", "执行选中 SQL…") : L("Execute SQL…", "执行 SQL…"))</button>
                     <button disabled="@(QueryBusy || (string.IsNullOrWhiteSpace(Form.Sql) && Results.Current == null))" @onclick="ClearSql">@L("Clear editor", "清空编辑器")</button>
                 </div>
@@ -86,6 +87,11 @@
             {
                 <button aria-pressed="@Aria(Workbench.Tab == tab)" @onclick="() => Workbench.Tab = tab">@(tab == "results" ? L("Results", "结果") : tab == "messages" ? L("Messages", "消息") : L("History", "历史"))</button>
             }
+            @if (Queries.Active.Plan != null)
+            {
+                <button data-plan-tab aria-pressed="@Aria(Workbench.Tab == "plan")" @onclick='() => Workbench.Tab = "plan"'>@L("Execution plan", "执行计划")</button>
+                <button class="sql-query-close" data-close-plan aria-label="@L("Close execution plan", "关闭执行计划")" @onclick="Queries.Active.ClosePlan">×</button>
+            }
             <span class="sql-toolbar-spacer"></span>
             @if (QueryBusy)
             {
@@ -109,6 +115,7 @@
                 <p>@Workbench.Message</p>
             </div>
         }
+        @if (Workbench.Tab == "plan" && Queries.Active.Plan is { } plan) { <QueryPlanView Statements="plan" /> }
         @if (Workbench.Tab == "history")
         {
             var history = Context.SqlHistory.Items;
@@ -230,6 +237,7 @@
     private int historyChoice;
     private async Task RunEditorAsync() => await PreviewTextAsync(await SelectedTextAsync());
     private async Task ExecuteEditorAsync() => await ExecuteTextAsync(await SelectedTextAsync());
+    private async Task ExplainEditorAsync() => await ExplainTextAsync(await SelectedTextAsync());
     private Task<string?> SelectedTextAsync() => editor?.SelectedTextAsync() ?? Task.FromResult<string?>(null);
     private void UseHistory(SqlHistoryEntry item)
     {
@@ -489,6 +497,27 @@
         $"In {State.Connection}:\n" + string.Join("\n", warnings.Select(w => "• " + w.English)) + "\n\nThis cannot be undone here.", "Run anyway",
         "危险操作", $"将在 {State.Connection} 中执行：\n" + string.Join("\n", warnings.Select(w => "• " + w.Chinese)) + "\n\n执行后无法在程序中撤销。", "仍要执行",
         sql: sql, backup: backup, danger: true);
+
+    /// <summary>Shows how the database would run the SQL.</summary>
+    public Task ExplainTextAsync(string? selection) => RunAsync("Execution plan", async watch =>
+    {
+        var query = Queries.Active;
+        var sql = selection ?? Required(query.Sql, L("Enter SQL.", "请输入 SQL。"));
+        var connection = Database.Connection!;
+        watch.Start();
+        try
+        {
+            query.Plan = await Context.Operations.RunCancelableAsync(cancellation => QueryPlan.Explain(connection.ConnectionString, connection.DatabaseType, sql, cancellation),
+                "Reading the execution plan…", "正在读取执行计划…", ("Cancel", "取消"));
+            query.Error = null; query.Tab = "plan";
+            State.SetStatus("Execution plan ready. The SQL was not run.", "已显示执行计划，没有执行 SQL。");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            query.Error = ErrorText(ex); query.Message = ""; query.Tab = "messages";
+            State.SetStatus("The execution plan could not be read.", "无法读取执行计划，请查看消息。");
+        }
+    });
 
     public Task ExecuteTextAsync(string? selection) => RunAsync("Run SQL", async watch =>
     {

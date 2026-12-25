@@ -25,6 +25,10 @@
         {
             <TableStructureForm Form="structure" OnComplete="Dialogs.Complete" />
         }
+        else if (dialog.Restore is { } restore)
+        {
+            <RestoreView Form="restore" OnComplete="Dialogs.Complete" />
+        }
         else
         {
             @if (!string.IsNullOrEmpty(dialog.Sql)) { <SqlDefinitionView Sql="@dialog.Sql" Title="@(dialog.CanCancel ? "SQL" : null)" /> }

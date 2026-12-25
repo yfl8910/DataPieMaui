@@ -9,6 +9,9 @@ public sealed class TableStructureService(WorkspaceContext context)
     private bool SQLite => context.Database.Connection?.DatabaseType == "SQLITE";
     internal Func<TableStruct, bool> IsEditing { get; set; } = _ => false;
 
+    /// <summary>Whether a table editor is open. Its drafts refer to the current rows of the file.</summary>
+    internal Func<bool> HasOpenEditors { get; set; } = () => false;
+
     internal BackupOption? OfferBackup()
         => SQLite ? new BackupOption(SQLiteBackup.SizeOf(context.Database.Connection!.ConnectionString)) : null;
 
@@ -29,6 +32,74 @@ public sealed class TableStructureService(WorkspaceContext context)
             context.State.SetStatus("Database backed up to " + path, "数据库已备份到 " + path);
         }
         catch (BackupCanceledException) { context.State.SetStatus("Backup canceled. No backup was kept.", "已取消备份，未保留备份文件。"); }
+    });
+
+    private void EnsureFileCanBeReplaced()
+    {
+        context.Database.EnsureWritable();
+        if (HasOpenEditors()) throw new UserException("Close the table editing tabs first.", "请先关闭表编辑标签页。");
+    }
+
+    public Task RestoreDatabaseAsync() => context.Operations.RunAsync("Restore from backup", async watch =>
+    {
+        if (OfferBackup() is not { } option) return;
+        EnsureFileCanBeReplaced();
+        string connection = context.Database.Connection!.ConnectionString;
+        option.Enabled = true;
+        var form = new RestoreForm(await Task.Run(() => SQLiteBackup.List(connection)), option, () => context.Desktop.OpenAsync(".db", ".sqlite", ".sqlite3"));
+        if (!await context.Dialogs.ShowRestoreAsync(form) || form.Path is not { } path) return;
+        watch.Start();
+        string? saved = await BackupAsync(option);
+        string kept = saved == null ? "" : " Backup of the previous content: " + saved, chineseKept = saved == null ? "" : "恢复前的备份：" + saved;
+        try
+        {
+            await context.Operations.RunWithProgressAsync<bool>((report, cancellation) => { SQLiteBackup.Restore(connection, path, report, cancellation); return true; },
+                "Restoring the database…", "正在恢复数据库…", "Finishing…", "正在完成…", ("Cancel restore", "取消恢复"));
+        }
+        catch (OperationCanceledException)
+        {
+            context.State.SetStatus("Restore canceled. The database was not changed." + kept, "已取消恢复，数据库没有改变。" + chineseKept);
+            return;
+        }
+        context.ClearResults();
+        context.State.SetStatus("Database restored from " + path + "." + kept, "已从备份恢复：" + path + "。" + chineseKept);
+        try { await context.RefreshSchemaAsync(); }
+        catch (Exception ex)
+        {
+            await context.Dialogs.AlertAsync("Database restored", "The database was restored, but refreshing the objects failed. Reconnect to reload them. " + ex.Message,
+                "数据库已恢复", "数据库已恢复，但刷新对象失败，请重新连接。" + ex.Message);
+        }
+    });
+
+    public Task CompactDatabaseAsync() => context.Operations.RunAsync("Compact database file", async watch =>
+    {
+        if (!SQLite) return;
+        EnsureFileCanBeReplaced();
+        string connection = context.Database.Connection!.ConnectionString;
+        var (size, free) = await Task.Run(() => SQLiteCompaction.Measure(connection));
+        if (free == 0)
+        {
+            await context.Dialogs.AlertAsync("Compact database file", $"The file ({BackupOption.SizeText(size)}) has no unused space. There is nothing to do.",
+                "整理数据库文件", $"文件（{BackupOption.SizeText(size)}）中没有未使用的空间，不需要整理。");
+            return;
+        }
+        // The new content is written to a temporary file, and the old content is kept until the end.
+        string now = BackupOption.SizeText(size), gain = BackupOption.SizeText(free), space = BackupOption.SizeText(size + size - free);
+        if (!await context.Dialogs.ConfirmAsync("Compact database file", $"Current size: {now}\nExpected to be freed: about {gain}\n\nThe data does not change. Up to {space} of temporary disk space is needed.", "Compact",
+            "整理数据库文件", $"当前大小：{now}\n预计可释放：约 {gain}\n\n数据不会改变，整理时最多需要约 {space} 临时磁盘空间。", "开始整理")) return;
+        watch.Start();
+        try
+        {
+            await context.Operations.RunCancelableAsync(cancellation => { SQLiteCompaction.Run(connection, cancellation); return true; },
+                "Compacting the database file…", "正在整理数据库文件…", ("Cancel compacting", "取消整理"));
+        }
+        catch (OperationCanceledException)
+        {
+            context.State.SetStatus("Compacting canceled. The database was not changed.", "已取消整理，数据库没有改变。");
+            return;
+        }
+        string after = BackupOption.SizeText(await Task.Run(() => SQLiteCompaction.Measure(connection).Size));
+        context.State.SetStatus($"Database file compacted: {now} → {after}", $"数据库文件已整理：{now} → {after}");
     });
 
     internal TableStructure Open(TableStruct table)

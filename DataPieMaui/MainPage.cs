@@ -10,6 +10,7 @@ public sealed class MainPage : ContentPage
     private readonly BlazorWebView? webView;
     private const string LanguagePreference = "ui-language";
     private string language;
+    private const string ThemePreference = "ui-theme";
     public WorkspaceController Workspace { get; }
     public bool HasPendingTableEdits => Workspace.Tabs.HasPendingEdits;
 
@@ -17,6 +18,9 @@ public sealed class MainPage : ContentPage
     {
         string systemLanguage = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         language = Preferences.Default.Get(LanguagePreference, systemLanguage == "zh" ? "zh-CN" : "en");
+        string theme = Preferences.Default.Get(ThemePreference, "light");
+        if (theme is not ("system" or "dark")) theme = "light";
+        ApplyTheme(theme);
         var tabs = new WorkspaceTabs();
         var desktop = new WindowsDesktopServices(() => Window, tabs);
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DataPie");
@@ -39,6 +43,12 @@ public sealed class MainPage : ContentPage
             return;
         }
         webView = new BlazorWebView { HostPage = "wwwroot/workspace.html" };
+        // Shown until the page has loaded.
+        webView.BlazorWebViewInitialized += (_, args) =>
+        {
+            if (Application.Current is { } app && (app.UserAppTheme == AppTheme.Dark || app.UserAppTheme == AppTheme.Unspecified && app.PlatformAppTheme == AppTheme.Dark))
+                args.WebView.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 0x17, 0x1c, 0x21);
+        };
         webView.RootComponents.Add(new RootComponent
         {
             Selector = "#app", ComponentType = typeof(Components.Workspace),
@@ -46,10 +56,18 @@ public sealed class MainPage : ContentPage
             {
                 ["Controller"] = Workspace,
                 ["InitialLanguage"] = language,
-                ["SaveLanguage"] = (Action<string>)SaveLanguage
+                ["SaveLanguage"] = (Action<string>)SaveLanguage,
+                ["InitialTheme"] = theme,
+                ["SaveTheme"] = (Action<string>)(value => { Preferences.Default.Set(ThemePreference, value); ApplyTheme(value); })
             }
         });
         Content = webView;
+    }
+
+    // The title bar and the system dialogs follow this; the page itself is styled by theme.js.
+    private static void ApplyTheme(string theme)
+    {
+        if (Application.Current is { } app) app.UserAppTheme = theme switch { "dark" => AppTheme.Dark, "system" => AppTheme.Unspecified, _ => AppTheme.Light };
     }
 
     private void SaveLanguage(string value)

@@ -26,6 +26,7 @@ public sealed class WorkspaceController
         Tabs = tabs;
         Context = new WorkspaceContext(desktop, storePath);
         Conversion = new DatabaseConversionService(Context);
+        Context.Structure.HasOpenEditors = () => Tabs.Items.Any(tab => tab.Editor != null);
     }
 
     public void Navigate(string section)

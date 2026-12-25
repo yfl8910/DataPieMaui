@@ -4,12 +4,12 @@
 :where(.workspace-session) h1 { font-size: 24px; margin: 0 0 4px; }
 :where(.workspace-session) p { margin: 0; color: var(--muted); }
 :where(.workspace-session) .toolbar strong { margin-right: auto; }
-:where(.workspace-session) button { font: inherit; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: 6px; background: white; color: var(--text); cursor: pointer; }
+:where(.workspace-session) button { font: inherit; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); cursor: pointer; }
 :where(.workspace-session) button:hover:not(:disabled) { background: var(--green-soft); border-color: var(--green); }
 :where(.workspace-session) button:disabled { opacity: .5; cursor: default; }
 :where(.workspace-session) button:focus-visible, :where(.workspace-session) tr:focus-visible, :where(.workspace-session) .table-scroll:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 :where(.workspace-session) .notice { background: var(--warn-soft); color: var(--warn-text); padding: 10px 14px; border-radius: 6px; }
-:where(.workspace-session) .table-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: white; }
+:where(.workspace-session) .table-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 :where(.workspace-session) table { border-collapse: separate; border-spacing: 0; min-width: 100%; text-align: left; }
 :where(.workspace-session) th { position: sticky; top: 0; z-index: 1; background: var(--head); border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
 :where(.workspace-session) th button { width: 100%; text-align: left; border: 0; background: transparent; font-weight: 600; padding: 10px 12px; }

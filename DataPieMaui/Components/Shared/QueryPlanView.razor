@@ -1,0 +1,21 @@
+@inherits LocalizedComponent
+@using DataPieCore
+<div class="sql-plan" tabindex="0" aria-label="@L("Execution plan", "执行计划")">
+    <p class="muted">@L("Estimated by the database. The SQL was not run. Highlighted steps may be slow on large tables.", "由数据库预估，没有执行 SQL。标黄的步骤在数据量大时可能较慢。")</p>
+    @foreach (var statement in Statements)
+    {
+        @if (Statements.Count > 1) { <code class="sql-plan-statement" title="@Short(statement.Sql, 1000)">@Short(statement.Sql, 200)</code> }
+        @foreach (var step in statement.Steps)
+        {
+            <div class="sql-plan-step" style="--depth:@Math.Min(step.Depth, 20)">
+                <span>@L(step.English, step.Chinese)</span>
+                @if (step.Note.Length > 0) { <small class="@(step.Slow ? "slow" : null)">@L(step.Note, step.ChineseNote)</small> }
+            </div>
+        }
+        @if (statement.Steps.Count == 0) { <p class="muted">@L("Nothing is read from a table.", "没有需要读取表的步骤。")</p> }
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<QueryPlanStatement> Statements { get; set; } = [];
+    private static string Short(string sql, int length) => sql.Length > length ? sql[..length] + "…" : sql;
+}

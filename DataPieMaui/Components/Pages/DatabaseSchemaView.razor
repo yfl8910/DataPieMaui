@@ -17,7 +17,15 @@
         <div id="object-browser-list-panel" hidden="@sidebarHidden">
             <div class="object-browser-source-row">
                 <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
-                @if (Type == "SQLITE") { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button> }
+                @if (Type == "SQLITE") { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button>
+                    <details class="object-browser-more">
+                        <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
+                        <div>
+                            <button data-restore-backup @onclick="Context.Structure.RestoreDatabaseAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Restore from backup…", "从备份恢复…")</button>
+                            <button data-compact @onclick="Context.Structure.CompactDatabaseAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Compact database file…", "整理数据库文件…")</button>
+                        </div>
+                    </details>
+                }
             </div>
             <input type="search" @bind="search" @bind:event="oninput" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search objects by name or schema", "按名称或架构搜索对象")" />
             <nav class="object-browser-list" aria-label="@L("Database objects", "数据库对象")">

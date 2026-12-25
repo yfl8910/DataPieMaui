@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="DataPieMaui.App">
   <Application.Resources>
-    <Style TargetType="ContentPage"><Setter Property="BackgroundColor" Value="#F5F7FA" /></Style>
+    <Style TargetType="ContentPage"><Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#F5F7FA, Dark=#171C21}" /></Style>
     <Style TargetType="Label"><Setter Property="TextColor" Value="#233043" /><Setter Property="FontSize" Value="14" /></Style>
   </Application.Resources>
 </Application>
