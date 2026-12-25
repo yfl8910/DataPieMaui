@@ -99,6 +99,7 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
    Press **Ctrl+F** to find and **Ctrl+H** to replace, or click **More → Find and replace**. Enter goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar. **Ctrl+Z** undoes a replacement.
 
    To delete or update many rows in SQL Server, click **More → Run in batches**. It splits one `DELETE` or `UPDATE` into small batches that are committed one by one, which keeps the log small and affects other users less:
+   - A saved `DELETE` or `UPDATE` can run this way too: choose it in **Saved SQL**, fill in the values, and click **Run in batches**.
    - The number of rows is shown first, and you can set the rows per batch and a pause between batches. Progress is shown while it runs, and you can stop at any time.
    - Each matching row is processed at most once. An update needs a table with a primary key, and cannot change that key.
    - After a stop or an error, the unfinished batch is rolled back, but **earlier batches are not restored**. To continue a delete, run the same SQL again. To continue an update, add the condition shown in the window, so that no row is updated twice.

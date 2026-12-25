@@ -19,7 +19,7 @@ namespace DataPieCore
         {
             string assignments = string.Join("," + Environment.NewLine, table.Columns
                 .Where(column => !column.IsPrimaryKey)
-                .Select(column => $"\t{SqlQueryBuilder.QuoteIdentifier(column.Name, databaseType)} = {column.FinalType}"));
+                .Select(column => $"\t{SqlQueryBuilder.QuoteIdentifier(column.Name, databaseType)} = {column.DisplayType(databaseType)}"));
             return $"UPDATE {QuoteTable(table, databaseType)}{Environment.NewLine}SET{Environment.NewLine}{assignments}{Environment.NewLine}WHERE{Environment.NewLine}{BuildKeyPredicate(table, databaseType)}";
         }
 

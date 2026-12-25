@@ -83,7 +83,7 @@ internal static class SavedSqlChecks
 
             var again = new WorkspaceController(new TableStructureChecks.NoDesktop(), path).Context; await again.Database.ConnectAsync(new DatabaseConnectionInfo("SQLITE", "Data Source=" + file, "page"));
             again.Dialogs.Changed += () => { if (again.Dialogs.Current?.Form is SavedSqlForm form) { Check(form.Selected is { Name: "remove" } && form.Values["id"] == "1", "A restart lost the statement"); again.Dialogs.Complete(false); } };
-            Check(await again.SavedSql.ChooseAsync("") == null, "Closing chose a statement");
+            Check(await again.SavedSql.ChooseAsync("", (english, _) => english) == null, "Closing chose a statement");
         });
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }

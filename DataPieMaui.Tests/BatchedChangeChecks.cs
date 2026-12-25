@@ -143,6 +143,41 @@ internal static class BatchedChangeChecks
                 await End(await Open("DELETE FROM T WHERE Id > 5000")); Check(shown.Contains("没有符合条件的行"), "No rows were not reported: " + shown);
                 await End(await Open("DELETE FROM T")); Check(shown.Contains("清空数据"), "Clear data was not suggested: " + shown);
             });
+
+            await test("Saved SQL runs in batches and is shown again after going back", async () =>
+            {
+                Fill("T", "PRIMARY KEY");
+                string path = Path.Combine(testRoot, Guid.NewGuid() + ".store");
+                var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), path); var context = workspace.Context;
+                await context.Database.ConnectAsync(new DatabaseConnectionInfo("SQLSERVER", db, "saved"));
+                string key = context.Database.Connection!.Key;
+                var store = new SavedSqlStore(path);
+                store.Save(key, null, "a", "/* old */ DELETE FROM T WHERE Id > {{from}}", false); store.Save(key, null, "b", "SELECT * FROM T", false); store.Save(key, null, "c", "DELETE T OUTPUT deleted.Id WHERE Id=1", false);
+
+                string shown = ""; var steps = new Queue<Action<SavedSqlForm>>(); var windows = new Queue<Func<BatchedChangeSession, Task>>();
+                context.Dialogs.Changed += async () =>
+                {
+                    if (context.Dialogs.Current is not { } dialog) return;
+                    if (dialog.Form is SavedSqlForm form) { steps.Dequeue()(form); context.Dialogs.Complete(form.Action != SavedSqlAction.None); }
+                    else if (dialog.Form is BatchedChangeSession opened) { Check(opened.CanReturn, "Going back is not offered"); await windows.Dequeue()(opened); context.Dialogs.Complete(true); }
+                    else { shown += dialog.ChineseMessage; context.Dialogs.Complete(true); }
+                };
+                void Batch(string from, SavedSqlForm form) { Check(form.Selected!.Name == "a" && form.CanBatch, "Batches are not offered"); form.Values["from"] = from; form.Action = SavedSqlAction.Batch; }
+                async Task Choose() => Check(await context.SavedSql.ChooseAsync("", (_, zh) => zh).WaitAsync(TimeSpan.FromSeconds(30)) == null && steps.Count == 0 && windows.Count == 0 && !context.State.Busy, $"The flow is wrong: {steps.Count}, {windows.Count}");
+
+                // Without a value it cannot run; no rows, unsupported SQL and going back lead to the list again.
+                steps.Enqueue(form => { Check(form is { CanBatch: true, Ready: false }, "A missing value was ignored"); form.Action = SavedSqlAction.Batch; });
+                steps.Enqueue(form => Batch("99999", form));
+                steps.Enqueue(form => { Check(shown.Contains("没有符合条件的行") && form.Values["from"] == "99999", "No rows were not reported: " + shown); shown = ""; form.Select(form.Items[1]); Check(!form.CanBatch, "A query was offered in batches"); form.Select(form.Items[2]); Check(form.CanBatch, "DELETE was not offered"); form.Action = SavedSqlAction.Batch; });
+                steps.Enqueue(form => { Check(shown.Contains("OUTPUT") && form.Selected!.Name == "c", "Unsupported SQL was not explained: " + shown); form.Select(form.Items[0]); Batch("5000", form); });
+                windows.Enqueue(_ => Task.CompletedTask);
+                steps.Enqueue(form => { Check(form.Values["from"] == "5000" && Count("SELECT COUNT(*) FROM T") == 10000 && context.SqlHistory.Items.Count == 0, "Going back is wrong"); Batch("6000", form); });
+                windows.Enqueue(session => session.StartAsync());
+                context.Form.Sql = "SELECT 'editor'";
+                await Choose();
+                Check(Count("SELECT COUNT(*) FROM T") == 6000 && context.Form.Sql == "SELECT 'editor'" && context.SqlHistory.Items is [{ Outcome: SqlHistoryEntry.Changed }] && context.SqlWorkbench.Queries.Active.Message.StartsWith("分批执行完成"), "Result was not recorded");
+                Check(!new SavedSqlForm("SQLITE", false).CanBatch && !BatchedStatement.CanOffer("DELETE 'x"), "Batches are offered where they cannot run");
+            });
         }
         finally { SqlConnection.ClearAllPools(); Server($"ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {name}", server); }
     }

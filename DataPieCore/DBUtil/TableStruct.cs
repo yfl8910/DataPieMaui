@@ -53,32 +53,6 @@ namespace DBUtil
         public string Name { set; get; }
         public string Type { set; get; }
 
-        public string FinalType
-        {
-            get
-            {
-                if (Type==null) {
-                    return "";
-                }
-                else if ((Type.Contains("binary")
-                    || Type.Contains("char")
-                    || Type == "datetime2"
-                    || Type == "datetimeoffset"
-                    || Type == "decimal"
-                    || Type == "numeric"
-                    || Type == "time")
-                    && (!Type.Contains("(")) && MaxLength != 0)
-                {
-                    //采取的是Type和MaxLength分离的方式
-                    return Type + "(" + (MaxLength == -1 ? "max" : MaxLength.ToString()) + ")";
-                }
-                else
-                {
-                    return Type;
-                }
-            }
-        }
-
 
         public bool IsIdentity { set; get; }
 

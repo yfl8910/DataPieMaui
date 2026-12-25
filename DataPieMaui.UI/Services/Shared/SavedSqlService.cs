@@ -3,10 +3,10 @@ using DataPieCore;
 
 namespace DataPieMaui.Services.Shared;
 
-public enum SavedSqlAction { None, Run, Insert, Add, Edit, Delete }
+public enum SavedSqlAction { None, Run, Insert, Batch, Add, Edit, Delete }
 
 /// <summary>The choice of a saved statement and its parameter values.</summary>
-public sealed class SavedSqlForm(bool hasEditorSql) : IDialogForm
+public sealed class SavedSqlForm(string databaseType, bool hasEditorSql) : IDialogForm
 {
     public string Title => "Saved SQL";
     public string ChineseTitle => "常用 SQL";
@@ -30,6 +30,8 @@ public sealed class SavedSqlForm(bool hasEditorSql) : IDialogForm
     public IReadOnlyList<SqlTemplatePart> Parts => Selected == null ? [] : SqlTemplate.Fill(Selected.Sql, Values);
     public string[] Missing => Parts.Where(part => part.Missing).Select(part => part.Parameter!).Distinct().ToArray();
     public bool Ready => Selected != null && Missing.Length == 0;
+    /// <summary>Whether the statement deletes or updates rows in SQL Server, so that it can run in batches.</summary>
+    public bool CanBatch => databaseType == DatabaseTypes.SqlServer && Selected != null && BatchedStatement.CanOffer(SqlTemplate.Text(Parts));
 
     public void Select(SavedSql item) => Selected = item;
     internal void Load(IReadOnlyList<SavedSql> items, int? select)
@@ -59,15 +61,15 @@ public sealed class SavedSqlService(WorkspaceContext context)
     private int? last;
     private SavedSqlStore Store => new(context.StorePath);
 
-    /// <summary>Shows the saved statements. Returns the filled SQL and whether to run it, or null when nothing was chosen.</summary>
-    public async Task<(string Sql, bool Run)?> ChooseAsync(string? editorSql)
+    /// <summary>Shows the saved statements. Returns the filled SQL and whether to run it, or null when nothing was chosen or it already ran in batches.</summary>
+    public async Task<(string Sql, bool Run)?> ChooseAsync(string? editorSql, Func<string, string, string> text)
     {
         (string, bool)? chosen = null;
         await context.Operations.RunAsync("Saved SQL", async watch =>
         {
             var connection = context.Database.Connection!;
             string key = connection.Key;
-            var form = new SavedSqlForm(!string.IsNullOrWhiteSpace(editorSql));
+            var form = new SavedSqlForm(connection.DatabaseType, !string.IsNullOrWhiteSpace(editorSql));
             while (true)
             {
                 form.Load(await Task.Run(() => Store.Load(key)), last);
@@ -79,14 +81,21 @@ public sealed class SavedSqlService(WorkspaceContext context)
                     case SavedSqlAction.Add: await EditAsync(key, new(connection.DatabaseType, null, editorSql ?? "")); break;
                     case SavedSqlAction.Edit when form.Selected is { } item: await EditAsync(key, new(connection.DatabaseType, item, "")); break;
                     case SavedSqlAction.Delete when form.Selected is { } item: await DeleteAsync(item); break;
-                    case SavedSqlAction.Run or SavedSqlAction.Insert when form is { Ready: true, Selected: { } item }:
+                    case SavedSqlAction.Run or SavedSqlAction.Insert or SavedSqlAction.Batch when form is { Ready: true, Selected: { } item }:
                         watch.Start();
                         var names = form.Parameters;
                         var values = form.Values.Where(value => names.Contains(value.Key)).ToDictionary();
                         try { if (names.Length > 0) await Task.Run(() => Store.SaveValues(item.Id, values)); }
                         // The statement can be used even if the values are not remembered.
                         catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException) { System.Diagnostics.Trace.TraceError("Parameter values were not saved: {0}", ex); }
-                        chosen = (SqlTemplate.Text(form.Parts), form.Action == SavedSqlAction.Run);
+                        string sql = SqlTemplate.Text(form.Parts);
+                        if (form.Action == SavedSqlAction.Batch)
+                        {
+                            // Going back shows the statement again with its values.
+                            if (await context.Batches.RunSavedAsync(sql, text)) return;
+                            break;
+                        }
+                        chosen = (sql, form.Action == SavedSqlAction.Run);
                         return;
                 }
             }

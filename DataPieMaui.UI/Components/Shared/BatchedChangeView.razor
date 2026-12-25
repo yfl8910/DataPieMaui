@@ -55,7 +55,7 @@
         @if (showSql) { <p class="muted">@(Form.Plan.ByKey ? L("The rows are first noted by primary key. The last statement then runs once for each batch.", "先记下要处理的行的主键，最后一条语句每批执行一次。") : L("This statement runs once for each batch.", "这条语句每批执行一次。"))</p><pre class="log-sql">@Form.Plan.Script</pre> }
         <div class="actions dialog-actions">
             <button type="button" class="restore-browse" data-batched-sql aria-expanded="@Aria(showSql)" @onclick="() => showSql = !showSql">@(showSql ? L("Hide SQL", "隐藏 SQL") : L("Show SQL", "查看 SQL"))</button>
-            <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(true)">@L("Cancel", "取消")</button>
+            <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(true)">@(Form.CanReturn ? L("Back", "返回") : L("Cancel", "取消"))</button>
             <button type="button" class="danger" data-accept disabled="@(!Form.Valid)" @onclick="Form.StartAsync">@L("Start", "开始执行")</button>
         </div>
     }

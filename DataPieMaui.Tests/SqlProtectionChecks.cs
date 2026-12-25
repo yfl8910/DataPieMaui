@@ -254,6 +254,8 @@ internal static class SqlProtectionChecks
             On(name, "CREATE SCHEMA s"); On(name, "CREATE TABLE s.T(K2 nvarchar(20) NOT NULL, K1 int IDENTITY(5,1), V decimal(9,3) NULL DEFAULT 7, W AS (K1*2), CONSTRAINT PK_sT PRIMARY KEY(K1,K2)); CREATE UNIQUE INDEX IX ON s.T(V)");
             string details = string.Join(",", access.ReadTable("s", "T").Columns.Select(c => $"{c.Name}:{c.DisplayType("SQLSERVER")}:{(c.IsPrimaryKey ? "P" : "")}{(c.IsIdentity ? "I" : "")}{(c.IsNullable ? "N" : "")}{(c.IsComputed == true ? "C" : "")}{c.Default}"));
             Check(details == "K2:nvarchar(20):P,K1:int:PI,V:decimal(9,3):N((7)),W:int:NC", "Columns are wrong: " + details);
+            string update = DataPieCore.SqlWriter.WriteUpdate(access.ReadTable("s", "T"), "SQLSERVER"); Check(update.Contains("[V] = decimal(9,3)"), "UPDATE template has a wrong type: " + update);
+            update = DataPieCore.SqlWriter.WriteUpdate(new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = [new() { Name = "A", Type = "nvarchar", MaxLength = 100 }, new() { Name = "B", Type = "varchar", MaxLength = -1 }] }, "SQLSERVER"); Check(update.Contains("[A] = nvarchar(50)") && update.Contains("[B] = varchar(max)"), "UPDATE template has a wrong length: " + update);
             try { access.ReadTable("s", "Missing"); throw new Exception("Missing table was read"); } catch (InvalidOperationException) { }
             // A canceled script must not leave its transaction or locks behind, even in a pooled connection.
             string pooled = new SqlConnectionStringBuilder(builder.ToString()) { Pooling = true, InitialCatalog = name }.ToString();

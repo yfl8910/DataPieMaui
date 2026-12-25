@@ -73,7 +73,7 @@ internal static class SqlEditorChecks
             DBUtil.TableStruct Table(string name) => database.Schema!.Tables.Single(t => t.Name == name);
             var table = Table("T"); await Task.WhenAll(database.EnsureColumnsAsync(table), database.PrepareColumnsAsync(table), database.EnsureColumnsAsync(table));
             var first = table.Columns; await database.EnsureColumnsAsync(table);
-            Check(ReferenceEquals(first, table.Columns) && string.Join(",", first.Select(c => c.Name + ":" + c.FinalType)) == "Id:INTEGER,Name:varchar(20),Note:varchar,Twice:", "Columns or their types are wrong: " + string.Join(",", first.Select(c => c.Name + ":" + c.FinalType)));
+            Check(ReferenceEquals(first, table.Columns) && string.Join(",", first.Select(c => c.Name + ":" + c.DisplayType("SQLITE"))) == "Id:INTEGER,Name:varchar(20),Note:varchar,Twice:", "Columns or their types are wrong: " + string.Join(",", first.Select(c => c.Name + ":" + c.DisplayType("SQLITE"))));
             await database.EnsureColumnsAsync(Table("Search")); Check(Table("Search").Columns.Select(c => c.Name).SequenceEqual(["Body"]), "Hidden columns of a virtual table were listed");
             // A failed preparation stays silent and is repeated when the columns are needed.
             var gone = Table("Gone"); var prepare = database.PrepareColumnsAsync(gone); await database.ConnectAsync(database.Connection!); await prepare;

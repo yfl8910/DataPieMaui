@@ -13,6 +13,13 @@ namespace DataPieCore;
 /// <summary>One DELETE or UPDATE of a single table, split into the parts needed to run it in batches.</summary>
 public sealed record BatchedStatement(bool IsDelete, string Table, string Assignments, string Condition, bool HasSubquery, IReadOnlyList<string> AssignedColumns)
 {
+    /// <summary>Whether the SQL starts with DELETE or UPDATE, so that batches can be offered. <see cref="Parse"/> decides whether it is supported.</summary>
+    public static bool CanOffer(string sql)
+    {
+        try { return SQLiteTableSql.Tokenize(sql ?? "", sqlServer: true) is [var first, ..] && (first.Is("DELETE") || first.Is("UPDATE")); }
+        catch (FormatException) { return false; }
+    }
+
     public static BatchedStatement Parse(string sql)
     {
         List<SQLiteTableSql.Token> tokens;

@@ -196,7 +196,7 @@
     private async Task OpenSavedSqlAsync() => await UseSavedSqlAsync(await SelectedTextAsync());
     public async Task UseSavedSqlAsync(string? selection)
     {
-        if (QueryBusy || await Context.SavedSql.ChooseAsync(selection ?? Form.Sql) is not { } chosen) return;
+        if (QueryBusy || await Context.SavedSql.ChooseAsync(selection ?? Form.Sql, L) is not { } chosen) return;
         // The editor keeps its text, so running a statement again does not fill the query tabs.
         if (chosen.Run) { await PreviewTextAsync(chosen.Sql); return; }
         try { Queries.Open(chosen.Sql); focusEditor = true; }

@@ -13,6 +13,8 @@ public sealed class BatchedChangeSession(string database, BatchedPlan plan, Func
     public BatchedPlan Plan { get; } = plan;
     public int Rows { get; set; } = BatchedChange.DefaultRows;
     public int Pause { get; set; }
+    /// <summary>Whether closing the window before the start goes back to where the statement was chosen.</summary>
+    public bool CanReturn { get; init; }
     public bool Valid => Rows is >= 1 and <= BatchedChange.MaximumRows && Pause is >= 0 and <= BatchedChange.MaximumPause;
     public bool Running { get; private set; }
     public bool Stopping => Running && cancellation.IsCancellationRequested;
@@ -43,10 +45,27 @@ public sealed class BatchedChangeSession(string database, BatchedPlan plan, Func
     }
 }
 
-/// <summary>Runs a large DELETE or UPDATE of the SQL editor in batches.</summary>
+/// <summary>Runs a large DELETE or UPDATE in batches.</summary>
 public sealed class BatchedChangeService(WorkspaceContext context)
 {
-    public Task RunAsync(string sql, Func<string, string, string> text) => context.Operations.RunAsync("Run in batches", async watch =>
+    /// <summary>Runs the SQL of the editor.</summary>
+    public Task RunAsync(string sql, Func<string, string, string> text) => context.Operations.RunAsync("Run in batches", _ => RunAsync(sql, text, canReturn: false));
+
+    /// <summary>Runs a saved statement. Called inside the shared operation gate. Returns false to choose again: nothing was run, and the reason was shown.</summary>
+    internal async Task<bool> RunSavedAsync(string sql, Func<string, string, string> text)
+    {
+        try { return await RunAsync(sql, text, canReturn: true); }
+        catch (OperationCanceledException) { context.State.SetStatus("Canceled. Nothing was changed.", "已取消，未修改任何数据。"); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError("Run in batches failed: {0}", ex);
+            context.State.SetStatus("Batches were not started. Nothing was changed.", "未开始分批执行，没有修改任何数据。");
+            await context.Dialogs.AlertAsync("Run in batches", ex.Message, "分批执行", ex.Chinese());
+        }
+        return false;
+    }
+
+    private async Task<bool> RunAsync(string sql, Func<string, string, string> text, bool canReturn)
     {
         var query = context.SqlWorkbench.Queries.Active;
         var database = context.Database;
@@ -56,13 +75,14 @@ public sealed class BatchedChangeService(WorkspaceContext context)
         bool delete = plan.Statement.IsDelete;
         if (plan.Rows == 0)
         {
+            context.State.SetStatus("No rows match the condition. Nothing was changed.", "没有符合条件的行，未修改任何数据。");
             await context.Dialogs.AlertAsync("Run in batches", "No rows match the condition. Nothing was changed.", "分批执行", "没有符合条件的行，未修改任何数据。");
-            return;
+            return false;
         }
-        var session = new BatchedChangeSession(context.State.Connection, plan, (rows, pause, report, cancellation) => BatchedChange.Run(connection, plan, rows, pause, report, cancellation));
+        var session = new BatchedChangeSession(context.State.Connection, plan, (rows, pause, report, cancellation) => BatchedChange.Run(connection, plan, rows, pause, report, cancellation)) { CanReturn = canReturn };
         context.State.SetStatus("Run in batches…", "分批执行…");
         await context.Dialogs.ShowAsync(session);
-        if (session.Outcome is not { } outcome) { context.State.SetStatus("Canceled. Nothing was changed.", "已取消，未修改任何数据。"); return; }
+        if (session.Outcome is not { } outcome) { context.State.SetStatus("Canceled. Nothing was changed.", "已取消，未修改任何数据。"); return false; }
 
         var progress = outcome.Progress;
         string english = (outcome.Error != null ? "Batches failed" : outcome.Stopped ? "Batches stopped" : "Batches completed") + $": {progress.Affected:N0} rows {(delete ? "deleted" : "updated")}.";
@@ -76,5 +96,6 @@ public sealed class BatchedChangeService(WorkspaceContext context)
         query.Tab = "messages"; query.Message = text(english, chinese);
         context.State.SetStatus(english, chinese);
         await context.SqlHistory.AddAsync(sql, (long)progress.Elapsed.TotalMilliseconds, progress.Affected, outcome.Error == null ? SqlHistoryEntry.Changed : SqlHistoryEntry.Failed);
-    });
+        return true;
+    }
 }

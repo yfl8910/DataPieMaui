@@ -44,6 +44,7 @@ else
     @if (Form.Items.Count > 0)
     {
         <button type="button" data-saved-insert disabled="@(!Form.Ready)" @onclick="() => Act(SavedSqlAction.Insert)">@L("Put in editor", "放入编辑器")</button>
+        @if (Form.CanBatch) { <button type="button" data-saved-batched disabled="@(!Form.Ready)" title="@L("Runs a large DELETE or UPDATE in small steps, so that the log stays small", "把大量删除或更新分成小批执行，避免日志变大")" @onclick="() => Act(SavedSqlAction.Batch)">@L("Run in batches…", "分批执行…")</button> }
         <button type="button" class="primary" data-accept disabled="@(!Form.Ready)" @onclick="() => Act(SavedSqlAction.Run)">@L("Run", "运行")</button>
     }
 </div>
