@@ -43,7 +43,7 @@ namespace DBUtil
                 var parameter = command.CreateParameter(); parameter.ParameterName = entry.Name; parameter.Value = entry.Value; command.Parameters.Add(parameter);
             }
             using var reader = command.ExecuteReader();
-            if (!reader.Read()) throw new InvalidOperationException("Object no longer available. Reconnect to refresh the list or check permissions.");
+            if (!reader.Read()) throw new RefusedOperationException("Object no longer available. Reconnect to refresh the list or check permissions.", "对象已不存在或没有权限。请重新连接以刷新列表，或检查权限。");
             bool Flag(int column) => !reader.IsDBNull(column) && Convert.ToInt32(reader[column]) == 1;
             string sql = reader.IsDBNull(0) ? "" : reader.GetString(0);
             (string restriction, string chinese) = DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SqlServer) && sql.Length > 0 ? ("The database connection is read-only.", "此数据库连接为只读。") : sql.Length == 0 ? (Flag(1) ? ("The definition is encrypted.", "定义已加密，无法查看。") : reader.GetString(2).Trim() == "PC" ? ("CLR procedures do not have a T-SQL definition.", "CLR 存储过程没有 T-SQL 定义。") : ("Definition unavailable. Check VIEW DEFINITION permission.", "无法读取定义，请检查 VIEW DEFINITION 权限。")) :
@@ -62,7 +62,7 @@ namespace DBUtil
         public ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft)
         {
             DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
-            if (!original.CanEdit) throw new InvalidOperationException("This definition is read-only.");
+            if (!original.CanEdit) throw new RefusedOperationException("This definition is read-only.", "此定义为只读。");
             string sql = DataPieCore.DefinitionSqlValidator.PrepareAlter(item, draft, original.QuotedIdentifier);
             if (conn.State != ConnectionState.Open) conn.Open();
             using var transaction = conn.BeginTransaction();
@@ -92,7 +92,7 @@ namespace DBUtil
                     command.ExecuteNonQuery(); // ALTER only; never EXEC the procedure body.
                 }
                 var saved = ReadDefinition(item, transaction);
-                if (string.IsNullOrEmpty(saved.Sql)) throw new InvalidOperationException("Saved definition could not be verified.");
+                if (string.IsNullOrEmpty(saved.Sql)) throw new RefusedOperationException("Saved definition could not be verified.", "无法核对保存后的定义，未保存任何更改。");
                 transaction.Commit();
                 return saved;
             }
@@ -107,7 +107,7 @@ namespace DBUtil
         {
             if (original.Sql != current.Sql || original.Version != current.Version ||
                 original.QuotedIdentifier != current.QuotedIdentifier || original.AnsiNulls != current.AnsiNulls)
-                throw new InvalidOperationException("The database definition changed after it was opened. Close and reopen to review the latest version; your draft has not been saved.");
+                throw new RefusedOperationException("The database definition changed after it was opened. Close and reopen to review the latest version; your draft has not been saved.", "打开之后，数据库中的定义已被修改。请关闭后重新打开查看最新版本；您的草稿尚未保存。");
         }
         public DbSchema ShowDbSchema()
         {
@@ -195,7 +195,7 @@ WHERE c.object_id=@id ORDER BY c.column_id";
             command.CommandText = sql; command.CommandTimeout = 30;
             command.Parameters.AddWithValue("@schema", schema); command.Parameters.AddWithValue("@name", name);
             using var reader = command.ExecuteReader();
-            return ReadTableSchema(reader).SingleOrDefault() ?? throw new InvalidOperationException("The selected table is no longer available. Refresh the schema.");
+            return ReadTableSchema(reader).SingleOrDefault() ?? throw new RefusedOperationException("The selected table is no longer available. Refresh the schema.", "所选的表已不存在，请刷新列表。");
         }
 
         internal static List<TableStruct> ReadTableSchema(IDataReader reader)

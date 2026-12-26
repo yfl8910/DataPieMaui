@@ -25,7 +25,7 @@ public static class SQLiteDefinitionValidator
             if (SqlText.StartsBlockComment(sql, i))
             {
                 i = SqlText.BlockCommentEnd(sql, i, nested: false);
-                if (i < 0) throw new ArgumentException("Unterminated SQL comment.");
+                if (i < 0) throw new InvalidInputException("Unterminated SQL comment.", "SQL 中有未结束的注释。");
                 continue;
             }
             if (c == ';') { if (tokens.Count > 0) { result.Add(tokens); text.Add(sql.Substring(statementStart, i - statementStart)); } tokens = new(); statementStart = ++i; continue; }
@@ -33,7 +33,7 @@ public static class SQLiteDefinitionValidator
             if (c is '\'' or '"' or '`' or '[')
             {
                 i = SqlText.QuoteEnd(sql, start, bracketEscape: false);
-                if (i < 0) throw new ArgumentException("Unterminated SQL literal or identifier.");
+                if (i < 0) throw new InvalidInputException("Unterminated SQL literal or identifier.", "SQL 中有未结束的引号或方括号。");
             }
             else if (char.IsLetterOrDigit(c) || c is '_' or '@' or ':' or '$' or '?')
                 while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_')) i++;
@@ -41,7 +41,7 @@ public static class SQLiteDefinitionValidator
             tokens.Add(sql.Substring(start, i - start));
         }
         if (tokens.Count > 0) { result.Add(tokens); text.Add(sql.Substring(statementStart)); }
-        if (result.Count == 0) throw new ArgumentException("SQL cannot be empty.");
+        if (result.Count == 0) throw new InvalidInputException("SQL cannot be empty.", "SQL 不能为空。");
         return result;
     }
 
@@ -52,22 +52,22 @@ public static class SQLiteDefinitionValidator
         {
             foreach (var statement in statements)
                 if (!new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH" }.Contains(statement[0].ToUpperInvariant()))
-                    throw new ArgumentException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements only. Schema, transaction and connection commands are not allowed.");
+                    throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements only. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，不能包含修改结构、事务或连接的命令。");
             return sql;
         }
         if (target.Kind != "View" || target.Schema != "main" || statements.Count != 1)
-            throw new ArgumentException("Provide one CREATE VIEW statement for the selected main view.");
+            throw new InvalidInputException("Provide one CREATE VIEW statement for the selected main view.", "请为所选视图提供一个 CREATE VIEW 语句。");
         var t = statements[0];
         if (t.Count < 5 || !t[0].Equals("CREATE", StringComparison.OrdinalIgnoreCase) || !t[1].Equals("VIEW", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Provide CREATE VIEW without TEMP or IF NOT EXISTS.");
+            throw new InvalidInputException("Provide CREATE VIEW without TEMP or IF NOT EXISTS.", "请使用 CREATE VIEW，不要加 TEMP 或 IF NOT EXISTS。");
         int nameIndex = 2;
         if (t.Count > 4 && t[3] == ".")
         {
-            if (!SQLiteTableSql.Unquote(t[2]).Equals("main", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Only main views can be edited.");
+            if (!SQLiteTableSql.Unquote(t[2]).Equals("main", StringComparison.OrdinalIgnoreCase)) throw new InvalidInputException("Only main views can be edited.", "只能编辑主数据库中的视图。");
             nameIndex = 4;
         }
         if (!SQLiteTableSql.Unquote(t[nameIndex]).Equals(target.Name, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The view name must match the selected object.");
+            throw new InvalidInputException("The view name must match the selected object.", "视图名称必须与所选对象一致。");
         return sql;
     }
 }

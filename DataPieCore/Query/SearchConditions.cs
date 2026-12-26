@@ -8,7 +8,10 @@ namespace DataPieCore;
 
 public sealed record SearchCondition(string Column, string Text);
 public sealed record SearchField(string Key, string Name, string Hint = "Contains text");
-public sealed record SearchColumn(string Name, Type Type, string Expression);
+public sealed record SearchColumn(string Name, Type Type, string Expression, string DisplayName = null)
+{
+    public string Label => DisplayName ?? Name;
+}
 public sealed record SearchParameter(string Name, object Value);
 public sealed record SearchPredicate(string Sql, IReadOnlyList<SearchParameter> Parameters);
 
@@ -24,7 +27,7 @@ public static class SearchConditions
             string name = "@filter" + clauses.Count;
             if (string.IsNullOrEmpty(condition.Column) && allTextColumns != null)
             {
-                if (allTextColumns.Count == 0) throw new ArgumentException("No text fields are available for searching.");
+                if (allTextColumns.Count == 0) throw new InvalidInputException("No text fields are available for searching.", "没有可以搜索的文本字段。");
                 clauses.Add("(" + string.Join(" OR ", allTextColumns.Select(c => c.Expression + " LIKE " + name + " ESCAPE '!'")) + ")");
                 parameters.Add(new(name, ContainsValue(condition.Text, provider)));
                 continue;
@@ -48,7 +51,7 @@ public static class SearchConditions
                     clauses.Add(column.Expression + " = " + name); parameters.Add(new(name, value));
                 }
                 catch (Exception ex) when (ex is FormatException or OverflowException)
-                { throw new SearchValueException($"Invalid search value for {column.Name} ({column.Type.Name}).", $"{column.Name} 的搜索值无效，请输入与字段类型一致的值。", ex); }
+                { throw new InvalidInputException($"Invalid search value for {column.Name} ({column.Type.Name}).", $"{column.Name} 的搜索值无效，请输入与字段类型一致的值。", ex); }
             }
         }
         return new(string.Join(" AND ", clauses), parameters);

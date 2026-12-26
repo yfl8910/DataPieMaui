@@ -44,9 +44,7 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
             foreach (var input in Inputs)
             {
                 if (input.Mode == "Omit") continue;
-                try { values.Add(input.Parameter.Bind(input.Mode, input.Text)); }
-                catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
-                { throw new ArgumentException(input.Parameter.Name + ": " + ex.Message); }
+                values.Add(input.Parameter.Bind(input.Mode, input.Text));
             }
             approved = values.ToArray();
             Summary = string.Join(Environment.NewLine, Inputs.Select(p => p.Parameter.Name + " = " + (p.Mode == "Omit" ? "[omitted; server default if available]" : p.Mode == "NULL" ? "NULL" : "\"" + p.Text + "\"")));

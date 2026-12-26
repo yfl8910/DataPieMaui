@@ -50,10 +50,61 @@ internal static class DataTransferChecks
             try { reader.Read(); throw new Exception("Expected length failure"); }
             catch (InvalidOperationException ex)
             {
-                Check(ex.Message.Contains("source.xlsx") && ex.Message.Contains("数据行号：4")
-                    && ex.Message.Contains("列名：Name") && ex.Message.Contains("实际长度：4")
-                    && ex.Message.Contains("允许长度：2"), "Missing error context");
+                string chinese = (ex as ILocalizedError)?.ChineseMessage ?? "";
+                Check(chinese.Contains("source.xlsx") && chinese.Contains("数据行号：4")
+                    && chinese.Contains("列名：Name") && chinese.Contains("实际长度：4")
+                    && chinese.Contains("允许长度：2"), "Missing error context");
+                Check(ex.Message.Contains("source.xlsx") && ex.Message.Contains("data row: 4") && ex.Message.Contains("column: Name")
+                    && ex.Message.Contains("length: 4") && ex.Message.Contains("allowed: 2"), "Missing English error context");
             }
+            return Task.CompletedTask;
+        });
+        await test("Errors that the user can correct are explained in English and Chinese", () =>
+        {
+            void Expect(string english, string chinese, Action action)
+            {
+                try { action(); }
+                catch (Exception ex)
+                {
+                    string translated = (ex as ILocalizedError)?.ChineseMessage ?? "";
+                    Check(ex.Message.Contains(english) && !ex.Message.Any(c => c is >= '一' and <= '鿿'), "Wrong English message: " + ex.Message);
+                    Check(translated.Contains(chinese), "Wrong Chinese message: " + translated);
+                    return;
+                }
+                throw new Exception("Expected an error: " + english);
+            }
+            var file = Path.Combine(root, "messages.db"); SQLiteConnection.CreateFile(file);
+            Sql(file, "CREATE TABLE Words (Id INTEGER PRIMARY KEY, Word TEXT UNIQUE)");
+            using var data = new DataTable(); data.Columns.Add("Word"); data.Rows.Add("a"); data.Rows.Add("b"); data.Rows.Add("a");
+            Expect("failed at data row 3", "第 3 行数据（不含表头）", () =>
+            {
+                using var access = DbAccessFactory.Create(Connection(file), "SQLITE"); using var reader = data.CreateDataReader();
+                access.BulkInsert("Words", reader);
+            });
+            var book = Path.Combine(root, "messages.xlsx");
+            void Header(params string[] names) { File.Delete(book); MiniExcelLibs.MiniExcel.SaveAs(book, new[] { names.Select((name, i) => (name, i)).ToDictionary(x => "c" + x.i, x => (object)x.name) }, printHeader: false, sheetName: "S"); }
+            Header("A", ""); Expect("empty column names", "空的列名", () => ExcelTableSql.Generate(book, "S", "SQLITE"));
+            Header("A", "a"); Expect("duplicate column names", "重复的列名", () => ExcelTableSql.Generate(book, "S", "SQLITE"));
+            Expect("no longer exists", "已不存在", () => ExcelTableSql.Generate(book, "Other", "SQLITE"));
+            File.WriteAllText(book, "<table><tr><td>not Excel</td></tr></table>");
+            Expect("cannot be read as an Excel file", "无法按 Excel 格式读取", () => ExcelTableSql.Sheets(book));
+            foreach (bool mini in new[] { true, false })
+                Expect("cannot be read as an Excel file", "无法按 Excel 格式读取", () => ExcelIO.ReadImportHeaders(book, "S", new() { UseMiniExcel = mini }));
+            using (var wide = new DataTable())
+            {
+                wide.Columns.Add("Notes"); wide.Rows.Add(new string('x', 32768));
+                using var reader = wide.CreateDataReader(); using var exporter = new ExcelExporter(Path.Combine(root, "messages-out.xlsx"));
+                Expect("column Notes", "Notes 列中有内容超过", () => exporter.WriteSheet("S", reader));
+            }
+            // A result column is identified by its position, but the message must name it.
+            Expect("Invalid value for Amount", "“Amount”的值无效", () => AnalysisFilters.Build(
+                new([new([new("r", "0", "Equals", ["x"])])]), "SQLITE", _ => new SearchColumn("0", typeof(int), "0", "Amount")));
+            var number = new ProcedureParameter("@count", SqlDbType.Int, 0, 0, 0, ParameterDirection.Input);
+            Expect("@count: \"x\" is not a valid Int value.", "@count：“x”不是有效的 Int 值。", () => number.Bind("Value", "x"));
+            var session = new DataPieMaui.Services.Shared.ProcedureExecutionSession("db", new("Procedure", "dbo", "Run"), [number], (_, _) => throw new Exception("Must not run"));
+            session.Inputs[0].Mode = "Value"; session.Inputs[0].Text = "x"; session.Review();
+            Check(session.Error.StartsWith("@count: \"x\"") && session.ChineseError.StartsWith("@count：“x”"), "Parameter name is repeated or not translated: " + session.ChineseError);
+            Expect("Remove GO", "删除 GO", () => DefinitionSqlValidator.PrepareAlter(new("View", "dbo", "V"), "ALTER VIEW dbo.V AS SELECT 1 AS A\nGO"));
             return Task.CompletedTask;
         });
         var path = Path.Combine(root, "source.db"); SQLiteConnection.CreateFile(path);

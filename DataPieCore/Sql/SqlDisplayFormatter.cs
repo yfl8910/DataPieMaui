@@ -10,7 +10,7 @@ public static class SqlDisplayFormatter
     private record Token(string Text, bool Protected, bool Line = false);
     public static string Format(string sql)
     {
-        if (sql.Length > 2_000_000) throw new InvalidOperationException("SQL is too large to format.");
+        if (sql.Length > 2_000_000) throw new RefusedOperationException("SQL is too large to format.", "SQL 太长，无法格式化。");
         var tokens = Scan(sql);
         var output = new StringBuilder();
         int depth = 0;
@@ -61,7 +61,7 @@ public static class SqlDisplayFormatter
         }
         var formatted = output.ToString().Trim();
         if (!tokens.Select(t => t.Text).SequenceEqual(Scan(formatted).Select(t => t.Text)))
-            throw new InvalidOperationException("Formatting could not preserve all SQL tokens. Original text retained.");
+            throw new RefusedOperationException("Formatting could not preserve all SQL tokens. Original text retained.", "格式化无法保证 SQL 内容不变，已保留原文。");
         return formatted;
     }
     private static List<Token> Scan(string sql)
@@ -82,14 +82,14 @@ public static class SqlDisplayFormatter
             if (SqlText.StartsBlockComment(sql, i))
             {
                 i = SqlText.BlockCommentEnd(sql, i, nested: true);
-                if (i < 0) throw new InvalidOperationException("Unclosed SQL comment. Original text retained.");
+                if (i < 0) throw new RefusedOperationException("Unclosed SQL comment. Original text retained.", "SQL 中有未结束的注释，已保留原文。");
                 result.Add(new Token(sql.Substring(start,i-start),true)); continue;
             }
             if ((sql[i] is 'N' or 'n' or 'X' or 'x') && i+1 < sql.Length && sql[i+1]=='\'') i++;
             if (sql[i] is '\'' or '"' or '[' or '`')
             {
                 i = SqlText.QuoteEnd(sql, i, bracketEscape: true);
-                if (i < 0) throw new InvalidOperationException("Unclosed SQL string or identifier. Original text retained.");
+                if (i < 0) throw new RefusedOperationException("Unclosed SQL string or identifier. Original text retained.", "SQL 中有未结束的引号或方括号，已保留原文。");
                 result.Add(new Token(sql.Substring(start,i-start),true)); continue;
             }
             if (sql[i] is '(' or ')' or ',' or ';') i++;

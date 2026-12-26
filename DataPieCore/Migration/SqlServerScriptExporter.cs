@@ -31,8 +31,8 @@ public static class SqlServerScriptExporter
         using (var reader = check.ExecuteReader())
         {
             reader.Read();
-            if (reader.GetInt32(0) < 13) throw new NotSupportedException("SQL Server script export requires SQL Server 2016 or later.");
-            if (reader.IsDBNull(1) || reader.GetInt32(1) != 1) throw new InvalidOperationException("Database VIEW DEFINITION permission is required to export the database object list reliably.");
+            if (reader.GetInt32(0) < 13) throw new RefusedOperationException("SQL Server script export requires SQL Server 2016 or later.", "导出 SQL Server 脚本需要 SQL Server 2016 或更高版本。");
+            if (reader.IsDBNull(1) || reader.GetInt32(1) != 1) throw new RefusedOperationException("Database VIEW DEFINITION permission is required to export the database object list reliably.", "需要数据库的 VIEW DEFINITION 权限，才能完整导出数据库对象。");
         }
         using var command = new SqlCommand(MetadataSql, connection) { CommandTimeout = 120 };
         using var data = command.ExecuteReader();

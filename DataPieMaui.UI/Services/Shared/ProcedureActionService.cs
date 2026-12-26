@@ -105,7 +105,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
                 item.Name + " · " + (item.Failure is OperationCanceledException && canceled
                     ? sqlite ? (chinese ? "已取消，未修改数据" : "Canceled; nothing was changed") : (chinese ? "已取消，未提交的事务已撤销，请核对已产生的更改" : "Canceled; an uncommitted transaction was rolled back, check for changes")
                     : item.Failure != null
-                    ? (chinese ? "失败，请核对已产生的更改：" : "Failed; check for changes: ") + item.Failure.Message
+                    ? (chinese ? "失败，请核对已产生的更改：" + item.Failure.Chinese() : "Failed; check for changes: " + item.Failure.Message)
                     : string.IsNullOrEmpty(item.Warning) ? (chinese ? "成功" : "Succeeded") : item.Warning))
                 .Concat(selected.Skip(outcomes.Count).Select(item => item.DisplayName + (chinese ? " · 未执行" : " · Not run"))));
             if (canceled) State.SetStatus("Running the procedures was canceled.", "已取消运行存储过程。");

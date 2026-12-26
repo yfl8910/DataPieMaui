@@ -67,6 +67,7 @@ public sealed class TableEditorSession : IDisposable
     public bool CanEdit => !ConnectionReadOnly && (sqliteRowId != null || Data.Columns.Cast<DataColumn>().Any(CanCompare));
     public bool CanInsert => !ConnectionReadOnly && Data.Columns.Count > 0;
     public string ReadOnlyReason => ConnectionReadOnly ? "This connection is read-only." : "No supported columns are available to identify this record safely.";
+    public string ChineseReadOnlyReason => ConnectionReadOnly ? "此连接为只读。" : "没有可用于安全标识记录的受支持字段。";
     public string IdentityNotice => sqliteRowId != null ? "Records are located using SQLite rowid and original values."
         : keys.Count > 0 ? "Records are located using their key and original values."
         : "No unique key: original comparable values identify each record. Changes matching zero or multiple rows are rolled back.";
@@ -93,7 +94,7 @@ public sealed class TableEditorSession : IDisposable
     {
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         var table = (access is SqlServerDbAccess sqlServer ? sqlServer.ReadTable(schema, name) : ((SQLiteDbAccess)access).ReadTable(name))
-            ?? throw new InvalidOperationException("The selected table is no longer available. Refresh the table list.");
+            ?? throw new RefusedOperationException("The selected table is no longer available. Refresh the table list.", "所选的表已不存在，请刷新表列表。");
         var editor = new TableEditorSession(connectionString, databaseType, table);
         editor.deferCount = deferCount || countOnDemand;
         editor.countOnDemand = countOnDemand;
@@ -153,7 +154,7 @@ public sealed class TableEditorSession : IDisposable
 
     private SearchColumn ResolveSearchColumn(string name)
     {
-        if (string.IsNullOrEmpty(name) || !IsSearchable(name)) throw new ArgumentException("Select a searchable column: " + name);
+        if (string.IsNullOrEmpty(name) || !IsSearchable(name)) throw new InvalidInputException("Select a searchable column: " + name, "此字段不能搜索：" + name);
         string expression = databaseType == DatabaseTypes.SqlServer && metadata.TryGetValue(name, out var field) && field.SqlType is "text" or "ntext"
             ? "CONVERT(nvarchar(max)," + Quote(name) + ")" : Quote(name);
         return new SearchColumn(name, Data.Columns[name].DataType, expression);
@@ -532,7 +533,7 @@ public sealed class TableEditorSession : IDisposable
         && (!Data.Columns[column].AllowDBNull || keys.Contains(column));
     public object Parse(string column, string text, bool isNull, bool forInsert = false)
     {
-        if (!(forInsert ? IsInsertable(column) : IsEditable(column))) throw new InvalidOperationException($"Column {column} is read-only.");
+        if (!(forInsert ? IsInsertable(column) : IsEditable(column))) throw new RefusedOperationException($"Column {column} is read-only.", $"{column} 列为只读。");
         var dataColumn = Data.Columns[column];
         if (isNull)
         {
@@ -565,14 +566,14 @@ public sealed class TableEditorSession : IDisposable
         EnsureRow(original);
         if (changes.Count == 0) return;
         foreach (var column in changes.Keys)
-            if (!IsEditable(column)) throw new InvalidOperationException($"Column {column} is read-only.");
+            if (!IsEditable(column)) throw new RefusedOperationException($"Column {column} is read-only.", $"{column} 列为只读。");
         Write(new[] { original }, changes);
     }
     public void Insert(IReadOnlyDictionary<string, object> values)
     {
-        if (!CanInsert) throw new InvalidOperationException(ReadOnlyReason);
+        if (!CanInsert) throw new RefusedOperationException(ReadOnlyReason, ChineseReadOnlyReason);
         foreach (var column in values.Keys)
-            if (!IsInsertable(column)) throw new InvalidOperationException($"Column {column} is generated or read-only.");
+            if (!IsInsertable(column)) throw new RefusedOperationException($"Column {column} is generated or read-only.", $"{column} 列为只读或由数据库自动生成。");
         foreach (DataColumn column in Data.Columns)
             if (IsRequiredForInsert(column.ColumnName) && (!values.TryGetValue(column.ColumnName, out var value) || value is null or DBNull))
                 throw new RefusedOperationException($"{column.ColumnName} is required.", $"请填写 {column.ColumnName}。");
@@ -592,7 +593,7 @@ public sealed class TableEditorSession : IDisposable
         }
         command.CommandText = values.Count == 0 ? $"INSERT INTO {destination} DEFAULT VALUES"
             : $"INSERT INTO {destination} ({string.Join(",", values.Keys.Select(Quote))}) VALUES ({string.Join(",", Enumerable.Range(0, values.Count).Select(i => "@p" + i))})";
-        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("The inserted record could not be verified. No changes were committed.");
+        if (command.ExecuteNonQuery() != 1) throw new RefusedOperationException("The inserted record could not be verified. No changes were committed.", "无法核对新增的记录，未提交任何更改。");
         transaction.Commit();
     }
     public void Delete(IReadOnlyList<DataRow> originals)
@@ -605,7 +606,7 @@ public sealed class TableEditorSession : IDisposable
     private void EnsureRow(DataRow row)
     {
         if (!CanEdit || !ReferenceEquals(row.Table, Data) || row.RowState != DataRowState.Unchanged)
-            throw new InvalidOperationException("Reload the table before editing this record.");
+            throw new RefusedOperationException("Reload the table before editing this record.", "请先刷新表，再编辑这条记录。");
     }
     private void Write(IReadOnlyList<DataRow> originals, IReadOnlyDictionary<string, object> changes)
     {
@@ -647,11 +648,11 @@ public sealed class TableEditorSession : IDisposable
             }));
             if (sqliteRowId != null)
             {
-                if (!rowIds.TryGetValue(original, out var id)) throw new InvalidOperationException("Refresh before editing this record.");
+                if (!rowIds.TryGetValue(original, out var id)) throw new RefusedOperationException("Refresh before editing this record.", "请先刷新，再编辑这条记录。");
                 var parameter = command.CreateParameter(); parameter.ParameterName = "@rowId"; parameter.Value = id; command.Parameters.Add(parameter);
                 predicate = Quote(sqliteRowId) + "=@rowId" + (predicate.Length > 0 ? " AND " + predicate : "");
             }
-            if (predicate.Length == 0) throw new InvalidOperationException(ReadOnlyReason);
+            if (predicate.Length == 0) throw new RefusedOperationException(ReadOnlyReason, ChineseReadOnlyReason);
             command.CommandText = changes == null ? $"DELETE FROM {destination} WHERE {predicate}" : $"UPDATE {destination} SET {assignments} WHERE {predicate}";
             if (command.ExecuteNonQuery() != 1)
                 throw new RefusedOperationException("The record changed, was deleted, or matches multiple rows. No changes were committed. Refresh before retrying; duplicate records require a primary key or unique identifier.", "记录已被修改、删除，或与多条记录完全相同，未提交任何更改。请刷新后重试；表中有重复记录时，需要主键或唯一键才能编辑。");

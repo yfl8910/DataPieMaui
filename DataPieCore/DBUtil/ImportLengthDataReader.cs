@@ -1,3 +1,4 @@
+using DataPieCore;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -41,7 +42,12 @@ namespace DBUtil
             foreach (var limit in limits)
             {
                 if (Reader.GetValue(limit.Ordinal) is string value && value.Length > limit.Length)
-                    throw new InvalidOperationException($"导入字段长度超限。文件：{sourceFile ?? "（未提供）"}；数据行号：{rowNumber}（不含表头）；列名：{Reader.GetName(limit.Ordinal)}；实际长度：{value.Length}；允许长度：{limit.Length}（UTF-16 单元）。");
+                {
+                    string column = Reader.GetName(limit.Ordinal);
+                    throw new RefusedOperationException(
+                        $"A value is too long for its column. File: {sourceFile ?? "(not provided)"}; data row: {rowNumber} (header not counted); column: {column}; length: {value.Length}; allowed: {limit.Length} (UTF-16 units).",
+                        $"导入字段长度超限。文件：{sourceFile ?? "（未提供）"}；数据行号：{rowNumber}（不含表头）；列名：{column}；实际长度：{value.Length}；允许长度：{limit.Length}（UTF-16 单元）。");
+                }
             }
             return true;
         }

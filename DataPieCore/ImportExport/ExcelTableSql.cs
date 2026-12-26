@@ -22,7 +22,7 @@ public static class ExcelTableSql
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        try { return ExcelReaderFactory.CreateReader(stream); }
+        try { return ExcelIO.OpenExcel(stream); }
         catch { stream.Dispose(); throw; }
     }
     public static string[] Sheets(string path)
@@ -42,11 +42,11 @@ public static class ExcelTableSql
         using (stream)
         {
             while (reader.Name != sheet)
-                if (!reader.NextResult()) throw new InvalidOperationException("The selected worksheet no longer exists.");
-            if (!reader.Read() || reader.FieldCount == 0) throw new InvalidOperationException("The worksheet has no header row.");
+                if (!reader.NextResult()) throw new RefusedOperationException("The selected worksheet no longer exists.", "所选工作表已不存在，请重新选择文件。");
+            if (!reader.Read() || reader.FieldCount == 0) throw new RefusedOperationException("The worksheet has no header row.", "工作表没有标题行，请在第一行填写列名。");
             var names = Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture)?.Trim() ?? "").ToArray();
-            if (names.Any(string.IsNullOrWhiteSpace)) throw new InvalidOperationException("The first row contains empty column names. Update the Excel header row first.");
-            if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length) throw new InvalidOperationException("The first row contains duplicate column names. Update the Excel header row first.");
+            if (names.Any(string.IsNullOrWhiteSpace)) throw new RefusedOperationException("The first row contains empty column names. Update the Excel header row first.", "第一行有空的列名，请先在 Excel 中补全标题行。");
+            if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length) throw new RefusedOperationException("The first row contains duplicate column names. Update the Excel header row first.", "第一行有重复的列名，请先在 Excel 中修改标题行。");
             var kinds = new string[names.Length];
             var maxLengths = new int[names.Length];
             var needsBigInt = new bool[names.Length];

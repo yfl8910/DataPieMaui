@@ -124,11 +124,11 @@ namespace DataPieCore
             }
             catch (SqlException ex) when (ex.Number == -2)
             {
-                string operation = currentTable == null
-                    ? "opening the SQL Server connection"
-                    : $"reading table '{currentTable}' (query timeout: {commandTimeoutSeconds}s)";
-                throw new TimeoutException($"Migration timed out while {operation}. " +
-                    $"Rows committed across all tables: {rowsCopied}. Restart the migration after resolving the timeout.", ex);
+                var (operation, chineseOperation) = currentTable == null
+                    ? ("opening the SQL Server connection", "连接 SQL Server")
+                    : ($"reading table '{currentTable}' (query timeout: {commandTimeoutSeconds}s)", $"读取表“{currentTable}”（查询时限 {commandTimeoutSeconds} 秒）");
+                throw new RefusedOperationException($"Migration timed out while {operation}. No file was written. Run the migration again after resolving the timeout.",
+                    $"迁移时{chineseOperation}超时，没有写入文件。请解决超时问题后重新迁移。", ex);
             }
             return rowsCopied;
         }

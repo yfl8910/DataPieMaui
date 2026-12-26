@@ -18,12 +18,12 @@ public sealed record ProcedureParameter(string Name, SqlDbType Type, int Size, b
     public string Description => Type is SqlDbType.Decimal ? $"{Type}({Precision},{Scale})" : Size != 0 ? $"{Type}({(Size == -1 ? "max" : Size.ToString())})" : Type.ToString();
     public SqlParameter Bind(string mode, string text)
     {
-        if (!Supported) throw new ArgumentException($"{Name}: unsupported parameter type {Type}.");
+        if (!Supported) throw new InvalidInputException($"{Name}: unsupported parameter type {Type}.", $"{Name}：不支持的参数类型 {Type}。");
         object value = DBNull.Value;
         if (mode == "Value")
         {
             var culture = CultureInfo.InvariantCulture;
-            value = Type switch
+            try { value = Type switch
             {
                 SqlDbType.BigInt => long.Parse(text, culture), SqlDbType.Int => int.Parse(text, culture),
                 SqlDbType.SmallInt => short.Parse(text, culture), SqlDbType.TinyInt => byte.Parse(text, culture),
@@ -35,16 +35,18 @@ public sealed record ProcedureParameter(string Name, SqlDbType Type, int Size, b
                 SqlDbType.Time => TimeSpan.Parse(text, culture),
                 SqlDbType.Date or SqlDbType.DateTime or SqlDbType.DateTime2 or SqlDbType.SmallDateTime => DateTime.Parse(text, culture),
                 _ => text
-            };
-            if (value is string s && Size > 0 && s.Length > Size) throw new ArgumentException($"{Name}: maximum length is {Size}.");
-            if (value is double d && !double.IsFinite(d) || value is float f && !float.IsFinite(f)) throw new ArgumentException($"{Name}: enter a finite number.");
-            if (value is TimeSpan time && (time < TimeSpan.Zero || time >= TimeSpan.FromDays(1))) throw new ArgumentException($"{Name}: time must be between 00:00:00 and 24:00:00.");
+            }; }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            { throw new InvalidInputException($"{Name}: \"{text}\" is not a valid {Description} value.", $"{Name}：“{text}”不是有效的 {Description} 值。", ex); }
+            if (value is string s && Size > 0 && s.Length > Size) throw new InvalidInputException($"{Name}: maximum length is {Size}.", $"{Name}：最多 {Size} 个字符。");
+            if (value is double d && !double.IsFinite(d) || value is float f && !float.IsFinite(f)) throw new InvalidInputException($"{Name}: enter a finite number.", $"{Name}：请输入有效的数字。");
+            if (value is TimeSpan time && (time < TimeSpan.Zero || time >= TimeSpan.FromDays(1))) throw new InvalidInputException($"{Name}: time must be between 00:00:00 and 24:00:00.", $"{Name}：时间必须在 00:00:00 到 24:00:00 之间。");
             if (value is decimal number && Type == SqlDbType.Decimal && Precision > 0)
             {
                 string digits = Math.Abs(number).ToString("0.############################", culture);
                 string[] parts = digits.Split('.');
                 int integers = parts[0].TrimStart('0').Length;
-                if (integers > Precision - Scale || parts.Length > 1 && parts[1].Length > Scale) throw new ArgumentException($"{Name}: value exceeds {Description}.");
+                if (integers > Precision - Scale || parts.Length > 1 && parts[1].Length > Scale) throw new InvalidInputException($"{Name}: value exceeds {Description}.", $"{Name}：数值超出 {Description} 的范围。");
             }
         }
         else if (mode != "NULL") throw new ArgumentException("Invalid parameter mode.");
@@ -71,7 +73,7 @@ public partial class SqlServerDbAccess
             identity.Parameters.Add("@name", SqlDbType.NVarChar, 776).Value = QualifiedProcedureName(target);
             object id = identity.ExecuteScalar();
             if (id is not int objectId || target.Id > 0 && objectId != target.Id)
-                throw new InvalidOperationException("Procedure is missing, inaccessible, unsupported, or was recreated. Reconnect to refresh the list.");
+                throw new RefusedOperationException("Procedure is missing, inaccessible, unsupported, or was recreated. Reconnect to refresh the list.", "存储过程不存在、无权访问、不受支持或已重新创建，请重新连接以刷新列表。");
         }
         SqlCommandBuilder.DeriveParameters(command);
         return command.Parameters.Cast<SqlParameter>().Where(p => p.Direction != ParameterDirection.ReturnValue)
@@ -80,7 +82,7 @@ public partial class SqlServerDbAccess
     public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<SqlParameter> values, System.Threading.CancellationToken cancellation = default)
     {
         DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
-        if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new InvalidOperationException("Procedure parameters changed. Close and reopen the parameter window.");
+        if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new RefusedOperationException("Procedure parameters changed. Close and reopen the parameter window.", "存储过程的参数已改变，请关闭参数窗口后重新打开。");
         using var connection = new SqlConnection(ConnectionString);
         using var command = new SqlCommand(QualifiedProcedureName(target), connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = 120 };
         foreach (var value in values) command.Parameters.Add((SqlParameter)((ICloneable)value).Clone());

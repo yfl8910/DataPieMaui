@@ -82,7 +82,7 @@
     private SearchColumn ResolvePreviewColumn(string name)
     {
         if (previewSnapshot == null || !int.TryParse(name, out int index) || index < 0 || index >= previewSnapshot.ColumnCount || !SupportedPreviewType(previewSnapshot.GetColumnType(index))) throw new ArgumentException("Select a supported preview column.");
-        return new SearchColumn(name, previewSnapshot.GetColumnType(index), name);
+        return new SearchColumn(name, previewSnapshot.GetColumnType(index), name, previewSnapshot.GetColumnName(index));
     }
     private Func<Func<string, object>, bool> PreviewMatcher(AnalysisFilterConfig config, out IReadOnlyCollection<string> matchColumns) =>
         AnalysisFilters.CreatePreviewMatcher(config, ResolvePreviewColumn,

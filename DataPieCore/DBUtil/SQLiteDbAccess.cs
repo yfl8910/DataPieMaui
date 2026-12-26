@@ -112,7 +112,7 @@ namespace DBUtil
             for (int i = 0; i < names.Length; i++)
             {
                 if (!destinationColumns.TryGetValue(names[i], out var destination)) continue;
-                if (!matchedNames.Add(destination.Name)) throw new InvalidOperationException($"Multiple source columns match destination column '{destination.Name}'.");
+                if (!matchedNames.Add(destination.Name)) throw new RefusedOperationException($"Multiple source columns match destination column '{destination.Name}'.", $"文件中有多个列对应目标表的“{destination.Name}”列，请只保留一个。");
                 matched.Add(i);
                 blankAsNull[i] = NumericOrDateColumn(destination.Type);
             }
@@ -154,8 +154,9 @@ namespace DBUtil
                 }
                 catch (Exception ex)
                 {
-                    var location = column >= 0 ? ", column " + names[column] : "";
-                    throw new InvalidOperationException($"Import into {tableName} failed at data row {rowNumber}{location}: {ex.Message}", ex);
+                    var (location, chineseLocation) = column >= 0 ? (", column " + names[column], $"，{names[column]} 列") : ("", "");
+                    throw new RefusedOperationException($"Import into {tableName} failed at data row {rowNumber} (header not counted){location}: {ex.Message}",
+                        $"导入 {tableName} 失败，出错位置：第 {rowNumber} 行数据（不含表头）{chineseLocation}。原因：{ex.Message}", ex);
                 }
             }
             cancellation.ThrowIfCancellationRequested();

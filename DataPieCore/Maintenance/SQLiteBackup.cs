@@ -41,7 +41,7 @@ public static class SQLiteBackup
             using (var copy = SQLiteConnections.Create(For(connectionString, staging, create: true)))
                 if (!Copy(live, copy, progress, cancellation)) cancellation.ThrowIfCancellationRequested();
             cancellation.ThrowIfCancellationRequested();
-            if (!Verify(connectionString, staging, cancellation)) throw new IOException("The backup failed its integrity check and was removed.");
+            if (!Verify(connectionString, staging, cancellation)) throw new RefusedOperationException("The backup failed its integrity check and was removed.", "备份未通过完整性检查，已删除。");
             cancellation.ThrowIfCancellationRequested();
             File.Move(staging, target);
         }

@@ -69,6 +69,6 @@
             Validate?.Invoke(config);
             await OnApply.InvokeAsync(config);
         }
-        catch (ArgumentException ex) { error = ex.Message; }
+        catch (ArgumentException ex) { error = L(ex); }
     }
 }

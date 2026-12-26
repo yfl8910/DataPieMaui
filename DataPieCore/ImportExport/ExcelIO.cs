@@ -48,7 +48,7 @@ namespace DataPieCore
                 case ".csv": ReadCsv(path, options.SampleCsv, ReadNames); break;
                 case ".xlsx" when options.UseMiniExcel: ReadXlsx(path, worksheet, ReadNames); break;
                 case ".xls" or ".xlsx": ReadExcel(path, worksheet, ReadNames); break;
-                default: throw new NotSupportedException("Unsupported file format: " + path);
+                default: throw new RefusedOperationException("Unsupported file format: " + path, "不支持的文件格式：" + path);
             }
             return names;
         }
@@ -61,10 +61,20 @@ namespace DataPieCore
             read(headerReader);
         }
 
+        internal static IExcelDataReader OpenExcel(Stream stream)
+        {
+            try { return ExcelReaderFactory.CreateReader(stream); }
+            catch (Exception ex) when (ex is ExcelDataReader.Exceptions.ExcelReaderException or InvalidDataException) { throw NotExcel(ex); }
+        }
+
+        private static RefusedOperationException NotExcel(Exception cause) => new(
+            "The file cannot be read as an Excel file. It may be damaged, protected by a password, or another type of file with an Excel extension. Open it in Excel and save it as .xlsx.",
+            "无法按 Excel 格式读取该文件。文件可能已损坏、设有密码，或只是扩展名为 Excel 的其他文件。请用 Excel 打开后另存为 .xlsx。", cause);
+
         private static void ReadExcel(string path, string worksheet, Action<IDataReader> read, CancellationToken cancellation = default)
         {
             using var stream = OpenReadStream(path, cancellation);
-            using var reader = ExcelReaderFactory.CreateReader(stream);
+            using var reader = OpenExcel(stream);
             SelectWorksheet(reader, worksheet);
             using var headerReader = new HeaderRowDataReader(reader);
             read(headerReader);
@@ -73,10 +83,12 @@ namespace DataPieCore
         private static void ReadXlsx(string path, string worksheet, Action<IDataReader> read, CancellationToken cancellation = default)
         {
             using var stream = OpenReadStream(path, cancellation);
-            var sheetNames = MiniExcel.GetSheetNames(stream);
+            List<string> sheetNames;
+            try { sheetNames = MiniExcel.GetSheetNames(stream); }
+            catch (InvalidDataException ex) { throw NotExcel(ex); }
             string sheetName = sheetNames.Count == 1 ? sheetNames[0] : worksheet;
             if (!sheetNames.Contains(sheetName))
-                throw new ArgumentException($"Worksheet '{sheetName}' was not found in the workbook.", "tableName");
+                throw new RefusedOperationException($"Worksheet '{sheetName}' was not found in the workbook.", $"文件中没有名为“{sheetName}”的工作表。");
 
             stream.Position = 0;
             using var reader = MiniExcel.GetReader(stream, true, sheetName: sheetName);
@@ -176,7 +188,7 @@ namespace DataPieCore
                 if (reader.Name == sheetName) return;
             }
             while (reader.NextResult());
-            throw new ArgumentException($"Worksheet '{sheetName}' was not found.", nameof(sheetName));
+            throw new RefusedOperationException($"Worksheet '{sheetName}' was not found.", $"文件中没有名为“{sheetName}”的工作表。");
         }
 
         private static IExcelDataReader CreateCsvReader(Stream stream, bool sampleCsv)

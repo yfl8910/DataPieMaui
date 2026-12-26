@@ -84,7 +84,7 @@ public sealed class ExcelExporter : IDisposable
     {
         ArgumentNullException.ThrowIfNull(reader);
         int count = reader.FieldCount;
-        if (count is < 1 or > 16384) throw new InvalidOperationException("Excel supports 1 to 16,384 columns.");
+        if (count is < 1 or > 16384) throw new RefusedOperationException("Excel supports 1 to 16,384 columns.", "Excel 工作表最多支持 16,384 列，请减少导出的列或导出为 CSV。");
         sheets.Add(SafeSheetName(name, sheets));
         var names = Enumerable.Range(0, count).Select(reader.GetName).ToArray();
         var columnNames = Enumerable.Range(0, count).Select(Column).ToArray();
@@ -111,7 +111,7 @@ public sealed class ExcelExporter : IDisposable
         {
             StartCell(column, row, style); Attr("t", "inlineStr"); Start("is"); Start("t");
             xml.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
-            if (value.Length > 32767) throw new InvalidOperationException("A cell exceeds Excel's 32,767 character limit.");
+            if (value.Length > 32767) throw new RefusedOperationException($"A value in column {names[column]} exceeds Excel's 32,767 character limit for a cell. Export to CSV instead.", $"{names[column]} 列中有内容超过 Excel 单元格的 32,767 个字符上限，请导出为 CSV。");
             xml.WriteString(ExcelText(value)); xml.WriteEndElement(); xml.WriteEndElement(); xml.WriteEndElement();
         }
         var kinds = new ColumnKind[count];
@@ -154,7 +154,7 @@ public sealed class ExcelExporter : IDisposable
                     continue;
                 }
                 if (value is double d && !double.IsFinite(d) || value is float f && !float.IsFinite(f))
-                    throw new InvalidOperationException("Excel cannot store a nonfinite numeric value.");
+                    throw new RefusedOperationException($"Column {names[c]} contains NaN or infinity, which Excel cannot store. Export to CSV instead.", $"{names[c]} 列中有 NaN 或无穷大，Excel 无法保存，请导出为 CSV。");
                 string text = value switch
                 {
                     DateTime date => date.ToOADate().ToString("R", Invariant),

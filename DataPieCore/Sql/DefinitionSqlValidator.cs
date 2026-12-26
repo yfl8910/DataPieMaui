@@ -47,7 +47,7 @@ public static class DefinitionSqlValidator
 
     public static string PrepareAlter(DefinitionObject target, string sql, bool quotedIdentifier = true)
     {
-        if (string.IsNullOrWhiteSpace(sql)) throw new ArgumentException("Enter a definition.");
+        if (string.IsNullOrWhiteSpace(sql)) throw new InvalidInputException("Enter a definition.", "请输入定义。");
         var tokens = Scan(sql, quotedIdentifier);
         int position = 0;
         bool Take(string word)
@@ -55,13 +55,13 @@ public static class DefinitionSqlValidator
             if (position >= tokens.Count || !tokens[position].Is(word)) return false;
             position++; return true;
         }
-        if (tokens.Count == 0) throw new ArgumentException("Enter a definition.");
+        if (tokens.Count == 0) throw new InvalidInputException("Enter a definition.", "请输入定义。");
         var first = tokens[0];
         if (Take("CREATE"))
         {
-            if (Take("OR") && !Take("ALTER")) throw new ArgumentException("Expected CREATE OR ALTER.");
+            if (Take("OR") && !Take("ALTER")) throw new InvalidInputException("Expected CREATE OR ALTER.", "开头应为 CREATE OR ALTER。");
         }
-        else if (!Take("ALTER")) throw new ArgumentException("Start with CREATE, ALTER or CREATE OR ALTER.");
+        else if (!Take("ALTER")) throw new InvalidInputException("Start with CREATE, ALTER or CREATE OR ALTER.", "请以 CREATE、ALTER 或 CREATE OR ALTER 开头。");
         int declarationEnd = tokens[position - 1].Start + tokens[position - 1].Length;
         bool correctKind = target.Kind switch
         {
@@ -69,19 +69,19 @@ public static class DefinitionSqlValidator
             "Procedure" => Take("PROCEDURE") || Take("PROC"),
             _ => false
         };
-        if (!correctKind) throw new ArgumentException("Only a definition of the selected object type can be saved.");
+        if (!correctKind) throw new InvalidInputException("Only a definition of the selected object type can be saved.", "只能保存与所选对象类型相同的定义。");
         if (position + 2 >= tokens.Count || !tokens[position].Identifier || !tokens[position + 1].Symbol(".") || !tokens[position + 2].Identifier ||
             tokens[position].Text != target.Schema || tokens[position + 2].Text != target.Name)
-            throw new ArgumentException($"The definition must target the selected object: {target.DisplayName}. Include its schema and preserve the exact name.");
+            throw new InvalidInputException($"The definition must target the selected object: {target.DisplayName}. Include its schema and preserve the exact name.", $"定义必须针对所选对象：{target.DisplayName}。请写上架构名，并保持名称完全一致。");
         position += 3;
         if (position >= tokens.Count || tokens[position].Symbol(".") || tokens[position].Symbol(";"))
-            throw new ArgumentException("Multipart or numbered module names are not supported; include a definition body.");
-        if (tokens.Any(t => t.Is("GO"))) throw new ArgumentException("Remove GO batch separators before saving.");
+            throw new InvalidInputException("Multipart or numbered module names are not supported; include a definition body.", "不支持多段名称或带编号的名称，并且需要写出定义内容。");
+        if (tokens.Any(t => t.Is("GO"))) throw new InvalidInputException("Remove GO batch separators before saving.", "保存前请删除 GO 分隔符。");
         // Conservative: quoted identifiers and strings are exempt; bare option keywords
         // are excluded throughout the module, including unusual header forms.
         if (tokens.Skip(position).Any(t => t.Is("ENCRYPTION") || t.Is("NATIVE_COMPILATION") || t.Is("EXTERNAL")))
-            throw new ArgumentException("Encrypted, natively compiled and CLR definitions are not supported.");
-        if (!tokens.Skip(position).Any(t => t.Is("AS"))) throw new ArgumentException("Include AS and a definition body.");
+            throw new InvalidInputException("Encrypted, natively compiled and CLR definitions are not supported.", "不支持加密、本机编译或 CLR 的定义。");
+        if (!tokens.Skip(position).Any(t => t.Is("AS"))) throw new InvalidInputException("Include AS and a definition body.", "请写出 AS 和定义内容。");
         if (target.Kind == "View") GuardView(tokens, position);
         // Procedure statements remain part of its body. Do not split or execute them.
         // Preserve comments, literals and body text; replace declaration keywords only.
@@ -104,20 +104,20 @@ public static class DefinitionSqlValidator
         for (int i = start; i < tokens.Count; i++)
         {
             var token = tokens[i];
-            if (forbidden.Any(token.Is)) throw new ArgumentException("Views must contain only their SELECT query; additional commands are not supported.");
+            if (forbidden.Any(token.Is)) throw new InvalidInputException("Views must contain only their SELECT query; additional commands are not supported.", "视图只能包含 SELECT 查询，不支持其他命令。");
             if (token.Symbol(";") && i != tokens.Count - 1)
-                throw new ArgumentException("Submit one view definition, with no additional statements.");
+                throw new InvalidInputException("Submit one view definition, with no additional statements.", "请只提交一个视图定义，不要包含其他语句。");
             if (token.Symbol("(")) depth++;
-            if (token.Symbol(")") && --depth < 0) throw new ArgumentException("Unbalanced parentheses.");
+            if (token.Symbol(")") && --depth < 0) throw new InvalidInputException("Unbalanced parentheses.", "括号不匹配。");
             if (token.Is("SELECT") && depth == 0)
             {
                 bool setOperator = i > 0 && (tokens[i - 1].Is("UNION") || tokens[i - 1].Is("INTERSECT") || tokens[i - 1].Is("EXCEPT") ||
                     i > 1 && tokens[i - 1].Is("ALL") && tokens[i - 2].Is("UNION"));
-                if (selectAtDepthZero && !setOperator) throw new ArgumentException("Additional SELECT statements are not supported.");
+                if (selectAtDepthZero && !setOperator) throw new InvalidInputException("Additional SELECT statements are not supported.", "不支持多个 SELECT 语句。");
                 selectAtDepthZero = true;
             }
         }
-        if (depth != 0 || tokens[^1].Is("SELECT") || tokens[^1].Is("AS")) throw new ArgumentException("Incomplete view definition.");
+        if (depth != 0 || tokens[^1].Is("SELECT") || tokens[^1].Is("AS")) throw new InvalidInputException("Incomplete view definition.", "视图定义不完整。");
     }
 
     private static List<Token> Scan(string sql, bool quotedIdentifier)
@@ -132,14 +132,14 @@ public static class DefinitionSqlValidator
             if (SqlText.StartsBlockComment(sql, i))
             {
                 i = SqlText.BlockCommentEnd(sql, i, nested: true);
-                if (i < 0) throw new ArgumentException("Unterminated SQL comment.");
+                if (i < 0) throw new InvalidInputException("Unterminated SQL comment.", "SQL 中有未结束的注释。");
                 continue;
             }
             int start = i++;
             if (c is '[' or '"' or '\'')
             {
                 i = SqlText.QuoteEnd(sql, start, bracketEscape: true);
-                if (i < 0) throw new ArgumentException("Unterminated SQL literal or identifier.");
+                if (i < 0) throw new InvalidInputException("Unterminated SQL literal or identifier.", "SQL 中有未结束的引号或方括号。");
                 bool identifier = c == '[' || c == '"' && quotedIdentifier;
                 string value = sql[start..i];
                 tokens.Add(new(identifier ? SqlText.Unquote(value, bracketEscape: true) : value, start, i - start, false, identifier));

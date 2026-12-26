@@ -24,7 +24,7 @@ namespace DBUtil
             command.CommandTimeout = 30;
             command.CommandText = "SELECT sql FROM main.sqlite_schema WHERE type='view' AND name=@name";
             var parameter = command.CreateParameter(); parameter.ParameterName = "@name"; parameter.Value = item.Name; command.Parameters.Add(parameter);
-            string sql = command.ExecuteScalar() as string ?? throw new InvalidOperationException("View no longer available. Reconnect to refresh the list.");
+            string sql = command.ExecuteScalar() as string ?? throw new RefusedOperationException("View no longer available. Reconnect to refresh the list.", "视图已不存在，请重新连接以刷新列表。");
             command.CommandText = "PRAGMA main.schema_version";
             string version = Convert.ToString(command.ExecuteScalar());
             return new(sql) { CanEdit = !new SQLiteConnectionStringBuilder(ConnectionString).ReadOnly, Version = version, EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" };
@@ -40,7 +40,7 @@ namespace DBUtil
             using var transaction = conn.BeginTransaction(IsolationLevel.Serializable);
             var current = ReadDefinition(item);
             if (!current.CanEdit || original.Sql != current.Sql || original.Version != current.Version)
-                throw new InvalidOperationException("The definition changed or is read-only. Reopen it before editing.");
+                throw new RefusedOperationException("The definition changed or is read-only. Reopen it before editing.", "定义已被修改或为只读，请重新打开后再编辑。");
             using var command = conn.CreateCommand();
             command.Transaction = transaction;
             command.CommandTimeout = 30;
@@ -78,7 +78,7 @@ namespace DBUtil
             command.CommandText = "DROP VIEW main." + quoted; command.ExecuteNonQuery();
             command.CommandText = draft; command.ExecuteNonQuery();
             if (triggers.Count > 0 && !originalColumns.SequenceEqual(Columns(), StringComparer.OrdinalIgnoreCase))
-                throw new InvalidOperationException("This view has triggers. Keep its column names and order unchanged when editing.");
+                throw new RefusedOperationException("This view has triggers. Keep its column names and order unchanged when editing.", "此视图带有触发器，编辑时请保持列名和顺序不变。");
             foreach (string trigger in triggers) { command.CommandText = trigger; command.ExecuteNonQuery(); }
             CheckView(item.Name);
             foreach (string view in validViews) CheckView(view);

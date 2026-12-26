@@ -81,12 +81,12 @@ public static class AnalysisFilters
     {
         if (config?.Groups == null || config.Groups.Any(g => g?.Rules == null || g.Rules.Any(r => r == null)))
             throw new ArgumentException("Invalid filter configuration.");
-        if (config.Groups.Sum(g => g.Rules.Count) > 100) throw new ArgumentException("Use at most 100 conditions.");
+        if (config.Groups.Sum(g => g.Rules.Count) > 100) throw new InvalidInputException("Use at most 100 conditions.", "最多可以使用 100 个条件。");
         var parameters = new List<SearchParameter>(); var groups = new List<string>();
         string Add(object value)
         {
             int limit = provider == DatabaseTypes.SQLite ? 900 : 1800;
-            if (parameters.Count >= limit) throw new ArgumentException("Too many filter values. Bound-value limit: " + limit);
+            if (parameters.Count >= limit) throw new InvalidInputException("Too many filter values. Bound-value limit: " + limit, "筛选值太多，最多 " + limit + " 个。");
             string id = "@af" + parameters.Count; parameters.Add(new(id, value)); return id;
         }
         foreach (var group in config.Groups)
@@ -97,12 +97,12 @@ public static class AnalysisFilters
                 if (!Operations.Contains(rule.Operation)) throw new ArgumentException("Unsupported filter operator.");
                 bool all = string.IsNullOrEmpty(rule.Column);
                 var column = all ? new SearchColumn("All text fields", typeof(string), "") : resolve(rule.Column);
-                if (all && (rule.Operation != "Contains" || allText == null || allText.Count == 0)) throw new ArgumentException("All text fields supports Contains only.");
-                if (rule.Operation == "Contains" && column.Type != typeof(string)) throw new ArgumentException("Contains requires a text field.");
+                if (all && (rule.Operation != "Contains" || allText == null || allText.Count == 0)) throw new InvalidInputException("All text fields supports Contains only.", "“所有文本字段”只支持“包含”，并且至少要有一个文本字段。");
+                if (rule.Operation == "Contains" && column.Type != typeof(string)) throw new InvalidInputException("Contains requires a text field.", "“包含”只能用于文本字段。");
                 IReadOnlyList<string> input = rule.Values ?? Array.Empty<string>();
                 if (rule.Operation is "IsNull" or "IsNotNull") { clauses.Add(column.Expression + (rule.Operation == "IsNull" ? " IS NULL" : " IS NOT NULL")); continue; }
                 if (rule.Operation == "In") input = input.Where(v => !string.IsNullOrEmpty(v)).ToArray();
-                if (input.Count == 0) throw new ArgumentException("Enter a value for " + column.Name);
+                if (input.Count == 0) throw new InvalidInputException("Enter a value for " + column.Label, "请输入“" + column.Label + "”的值。");
                 if (input.Any(v => v == null)) throw new ArgumentException("Filter values cannot be null; use IsNull.");
                 object Parse(string value)
                 {
@@ -115,20 +115,20 @@ public static class AnalysisFilters
                         if (column.Type == typeof(TimeSpan)) return TimeSpan.Parse(value, CultureInfo.InvariantCulture);
                         return Convert.ChangeType(value, column.Type, CultureInfo.InvariantCulture);
                     }
-                    catch (Exception ex) when (ex is FormatException or OverflowException) { throw new ArgumentException("Invalid value for " + column.Name + ".", ex); }
+                    catch (Exception ex) when (ex is FormatException or OverflowException) { throw new InvalidInputException("Invalid value for " + column.Label + ".", "“" + column.Label + "”的值无效，请输入与字段类型一致的值。", ex); }
                 }
                 string expression = column.Expression;
                 if (rule.Operation == "In")
                 {
-                    if (input.Count > 500) throw new ArgumentException("A multi-value filter supports at most 500 values.");
+                    if (input.Count > 500) throw new InvalidInputException("A multi-value filter supports at most 500 values.", "多值条件最多支持 500 个值。");
                     clauses.Add(expression + " IN (" + string.Join(",", input.Distinct(StringComparer.Ordinal).Select(v => Add(Parse(v)))) + ")"); continue;
                 }
                 if (rule.Operation == "Range")
                 {
-                    if (input.Count != 2 || input.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("Enter both range bounds for " + column.Name);
-                    if (column.Type == typeof(string) || column.Type == typeof(bool) || column.Type == typeof(Guid)) throw new ArgumentException("Ranges require a numeric or date field.");
+                    if (input.Count != 2 || input.Any(string.IsNullOrWhiteSpace)) throw new InvalidInputException("Enter both range bounds for " + column.Label, "请输入“" + column.Label + "”范围的起始值和结束值。");
+                    if (column.Type == typeof(string) || column.Type == typeof(bool) || column.Type == typeof(Guid)) throw new InvalidInputException("Ranges require a numeric or date field.", "“范围”只能用于数字或日期字段。");
                     var start = Parse(input[0]); var end = Parse(input[1]);
-                    if (((IComparable)start).CompareTo(end) > 0) throw new ArgumentException("Range start exceeds its end: " + column.Name);
+                    if (((IComparable)start).CompareTo(end) > 0) throw new InvalidInputException("Range start exceeds its end: " + column.Label, "“" + column.Label + "”范围的起始值大于结束值。");
                     bool dateOnly = (column.Type == typeof(DateTime) || column.Type == typeof(DateTimeOffset)) && DateTime.TryParseExact(input[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
                     if (dateOnly)
                     {
@@ -137,7 +137,7 @@ public static class AnalysisFilters
                     }
                     clauses.Add("(" + expression + ">=" + Add(start) + " AND " + expression + (dateOnly ? "<" : "<=") + Add(end) + ")"); continue;
                 }
-                if (input.Count != 1) throw new ArgumentException("Enter one value for " + column.Name);
+                if (input.Count != 1) throw new InvalidInputException("Enter one value for " + column.Label, "请为“" + column.Label + "”输入一个值。");
                 if (rule.Operation == "Contains")
                 {
                     string parameter = Add(SearchConditions.ContainsValue(input[0], provider));
