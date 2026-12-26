@@ -48,7 +48,7 @@ public sealed class WorkspaceContext
 
     public WorkspaceContext(IDesktopServices desktop, string storePath)
     {
-        Desktop = desktop;
+        Desktop = new ReportedPickers(desktop, State);
         StorePath = storePath;
         Form = new() { Queries = SqlWorkbench.Queries };
         Operations = new WorkspaceOperationRunner(State, Dialogs);

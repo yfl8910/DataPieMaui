@@ -58,7 +58,7 @@ Encrypted connections use `Microsoft.Data.Sqlite.Core` and `SQLitePCLRaw.bundle_
 
 The current project targets Windows only.
 
-The project uses .NET 11. MAUI Controls and Blazor WebView.Maui use `11.0.10`. The base Blazor WebView and Microsoft.Extensions.Logging.Debug packages use `11.0.0`. Use a Visual Studio version that supports .NET 11.
+The project uses .NET 11. MAUI Controls and Blazor WebView.Maui use `11.0.20`. The base Blazor WebView and Microsoft.Extensions.Logging.Debug packages use `11.0.1`. Use a Visual Studio version that supports .NET 11.
 
 Visual Studio needs the SDK installed system-wide (normally under `C:\Program Files\dotnet`), plus the matching MAUI workload. An SDK installed only in `tmp/net11/sdk/` is sufficient for explicit command-line validation but is not automatically discovered by Visual Studio. `global.json` selects an installed SDK; it does not install one.
 

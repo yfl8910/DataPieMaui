@@ -12,7 +12,9 @@ public sealed class TableImportOptions(string table, Func<Task<string?>> browse,
     public string Path { get; set; } = "";
     public string Folder { get; set; } = "";
     public bool Batch { get; set; }
-    public bool ValidateLengths { get; set; }
+    /// <summary>SQLite does not limit the length of its columns, so there is nothing to check.</summary>
+    public bool CanValidateLengths { get; set; } = true;
+    public bool ValidateLengths { get => field && CanValidateLengths; set; }
     public bool SampleCsv { get; set; }
     public bool LowMemoryXlsx { get; set; } = true;
     internal ImportReadOptions ReadOptions => new(SampleCsv, UseMiniExcel: !LowMemoryXlsx);
@@ -77,7 +79,7 @@ public sealed class TableActionService(WorkspaceContext context)
     {
         context.Database.EnsureWritable();
         table = Resolve(table);
-        var options = new TableImportOptions(TableSelection.Label(table, Type), () => context.Desktop.OpenAsync(".xlsx", ".xls", ".csv", ".db"), () => context.Desktop.FolderAsync());
+        var options = new TableImportOptions(TableSelection.Label(table, Type), () => context.Desktop.OpenAsync(".xlsx", ".xls", ".csv", ".db"), () => context.Desktop.FolderAsync()) { CanValidateLengths = Type == DatabaseTypes.SqlServer };
         if (!await context.Dialogs.ShowAsync(options)) return;
         if (options.Batch)
         {

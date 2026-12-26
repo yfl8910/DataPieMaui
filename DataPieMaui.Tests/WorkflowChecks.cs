@@ -170,6 +170,8 @@ internal static class WorkflowChecks
                     Check(Convert.ToInt32(target.Rows("SELECT COUNT(*) FROM Stock").Rows[0][0]) == (cancelable ? 2 : 0), "Rows were kept");
                     Check(DatabaseOperations.Import(good, "dbo.Stock", target, true, null, default, token) == 2, "Row count");
                 }
+                string longText = Expect(() => DatabaseOperations.Import(Csv("server-long.csv", "Sku,Qty\nA,1\n" + new string('长', 21) + ",2\n"), "dbo.Stock", target));
+                Check(longText.Contains("too long for the column") && longText.Contains("第 2 行数据（不含表头），Sku 列。原因：") && longText.Contains("太长，超过了此列的长度上限"), longText);
                 try { target.ExecuteSql("CREATE TABLE Stock(A int)"); throw new Exception("Created twice"); }
                 catch (SqlException ex) { Check(DatabaseMessages.Chinese(ex) == "数据库中已有名为 Stock 的对象，请换一个名称。", DatabaseMessages.Chinese(ex)); }
             }

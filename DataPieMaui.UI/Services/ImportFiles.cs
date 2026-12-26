@@ -9,6 +9,8 @@ namespace DataPieMaui.Services
             if (!Directory.Exists(directoryPath)) return new List<FileInfo>();
             var searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
             return new DirectoryInfo(directoryPath).EnumerateFiles("*", searchOption)
+                // Excel keeps a file such as "~$Sales.xlsx" next to a workbook while it is open.
+                .Where(file => !file.Name.StartsWith("~$", StringComparison.Ordinal))
                 .Where(file => string.IsNullOrEmpty(extension)
                     ? file.Extension.Equals(".csv", StringComparison.OrdinalIgnoreCase)
                         || file.Extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)

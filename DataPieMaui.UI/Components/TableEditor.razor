@@ -40,8 +40,8 @@
         <ColumnHeader Context="column">@Session.Data.Columns[column].ColumnName</ColumnHeader>
         <LeadingCell Context="row"><input type="checkbox" aria-label="@L("Select record", "选择记录")" checked="@selected.Contains(row)" @onchange="e => Select(row, e.Value is true)" disabled="@(Session.IsBusy || DialogOpen)" /></LeadingCell>
     </TableDataGrid>
-    <footer><span role="status" style="white-space:pre-wrap">@(message ?? InitialMessage)</span>
-        @if (exported != null && ReferenceEquals(message, exported.Value.Message))
+    <footer><span role="status" style="white-space:pre-wrap">@(message is { } reported ? L(reported.English, reported.Chinese) : InitialMessage)</span>
+        @if (exported != null && message == exported.Value.Message)
         {
             <span class="exported-actions">
                 <button data-open-exported @onclick="() => OpenExportedAsync(false)">@L("Open file", "打开文件")</button>
@@ -160,7 +160,7 @@ else if (DialogOpen)
     {
         if (!CanStop) return;
         running!.Cancel();
-        if (!importOpen && !searchDialogOpen) message = L("Canceling…", "正在取消…");
+        if (!importOpen && !searchDialogOpen) message = ("Canceling…", "正在取消…");
     }
     private bool rendered;
     protected override void OnAfterRender(bool firstRender) => rendered = true;
@@ -182,7 +182,7 @@ else if (DialogOpen)
     }
 
     // Most pages load at once. A button that comes and goes would only flicker, so it is offered after a moment.
-    private async Task LoadCancelableAsync(Action<CancellationToken> load, string status, (string, string) cancelText)
+    private async Task LoadCancelableAsync(Action<CancellationToken> load, (string, string) status, (string, string) cancelText)
     {
         using var source = new CancellationTokenSource();
         (running, stopText, stopShown) = (source, cancelText, false);
@@ -218,8 +218,8 @@ else if (DialogOpen)
             try
             {
                 var (files, rows) = await RunCancelableAsync(import.Run, ("Cancel import", "取消导入"));
-                importOpen = false; message = files == 1 ? L($"Imported {rows:N0} rows. Current search remains applied.", $"已导入 {rows:N0} 行，当前搜索条件仍有效。")
-                    : L($"Imported {rows:N0} rows from {files:N0} files. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，当前搜索条件仍有效。");
+                importOpen = false; message = files == 1 ? ($"Imported {rows:N0} rows. Current search remains applied.", $"已导入 {rows:N0} 行，当前搜索条件仍有效。")
+                    : ($"Imported {rows:N0} rows from {files:N0} files. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，当前搜索条件仍有效。");
             }
             catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
             catch (Exception ex) when (ex is UnknownFieldsException || ex.InnerException is UnknownFieldsException)
@@ -231,7 +231,7 @@ else if (DialogOpen)
             if (!import.Attempted) return;
             selected.Clear();
             try { await Task.Run(() => Session.LoadPage(Session.Page)); }
-            catch (Exception ex) { message = L("Refresh failed after import. Refresh before editing again. ", "导入后刷新失败，请先刷新再继续编辑。") + L(ex); }
+            catch (Exception ex) { message = Text("Refresh failed after import. Refresh before editing again. ", "导入后刷新失败，请先刷新再继续编辑。", ex); }
         });
     }
     private string DialogKey => confirmDelete ? "delete" : draft is { Adding: true } ? "new" : "edit";
@@ -251,19 +251,19 @@ else if (DialogOpen)
                 {
                     if (fromDialog) Session.SearchAdvanced(filters, cancellation);
                     else Session.Search(conditions, cancellation);
-                }, L("Searching the entire table…", "正在搜索整张表…"), ("Cancel search", "取消搜索"));
+                }, ("Searching the entire table…", "正在搜索整张表…"), ("Cancel search", "取消搜索"));
                 editorConditions = conditions;
                 selected.Clear();
                 if (fromDialog) CloseAdvancedSearch();
                 else if (conditions.Length == 0) dialogError = "";
-                message = fromDialog ? L("Advanced search applied to the entire table.", "已对整张表应用高级搜索。")
-                    : Session.Conditions.Count == 0 ? L("Search cleared.", "已清除搜索。")
-                    : L("AND search applied to the entire table. Text matching follows database rules.", "已对整张表应用全部搜索条件。文本匹配遵循数据库规则。");
+                message = fromDialog ? ("Advanced search applied to the entire table.", "已对整张表应用高级搜索。")
+                    : Session.Conditions.Count == 0 ? ("Search cleared.", "已清除搜索。")
+                    : ("AND search applied to the entire table. Text matching follows database rules.", "已对整张表应用全部搜索条件。文本匹配遵循数据库规则。");
             }
             catch (Exception ex)
             {
-                string text = ex is OperationCanceledException ? L("Search canceled. The previous records are still shown.", "已取消搜索，仍显示之前的记录。") : L(ex);
-                if (fromDialog) dialogError = text;
+                (string, string) text = ex is OperationCanceledException ? ("Search canceled. The previous records are still shown.", "已取消搜索，仍显示之前的记录。") : Text("", "", ex);
+                if (fromDialog) dialogError = L(text.Item1, text.Item2);
                 else message = text;
             }
         });
@@ -272,18 +272,19 @@ else if (DialogOpen)
         ? L("Double-click a record to edit it, or select records to delete them.", "双击记录可编辑，勾选后可一起删除。")
         : L("Page through the table to see all records.", "可通过翻页查看整张表。");
     // Null until an action reports something.
-    private string? message;
+    private (string English, string Chinese)? message;
     // The buttons belong to the export message and go away with it.
-    private (string Message, string Path)? exported;
+    private ((string English, string Chinese) Message, string Path)? exported;
+    private static (string, string) Text(string english, string chinese, Exception ex) => (english + ex.Message, chinese + ex.Chinese());
     private async Task OpenExportedAsync(bool folder)
     {
         if (exported is not { } file) return;
         try
         {
-            if (!File.Exists(file.Path)) { message = L("The file was moved or deleted: ", "文件已被移动或删除：") + file.Path; return; }
+            if (!File.Exists(file.Path)) { message = ("The file was moved or deleted: " + file.Path, "文件已被移动或删除：" + file.Path); return; }
             await Desktop.OpenFileAsync(file.Path, folder);
         }
-        catch (Exception ex) { ErrorLog.Write("Open exported file failed", ex); message = L("The file could not be opened: ", "无法打开文件：") + L(ex); }
+        catch (Exception ex) { ErrorLog.Write("Open exported file failed", ex); message = Text("The file could not be opened: ", "无法打开文件：", ex); }
     }
     public async Task ExportExcelAsync()
     {
@@ -294,14 +295,15 @@ else if (DialogOpen)
             {
                 var path = await Desktop.SaveAsync(Session.TableName, ".xlsx");
                 if (path == null) return;
-                message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
+                message = ("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
                 await RunCancelableAsync(cancellation => { Session.ExportExcel(path, FormattedExcel, cancellation); return true; }, ("Cancel export", "取消导出"));
                 path = System.IO.Path.GetFullPath(path);
-                message = L("Export completed · File: ", "导出完成，文件：") + path;
-                exported = (message, path);
+                var done = ("Export completed · File: " + path, "导出完成，文件：" + path);
+                message = done;
+                exported = (done, path);
             }
-            catch (OperationCanceledException) { message = L("Export canceled. No file was written.", "已取消导出，没有写入文件。"); }
-            catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = L("Export failed: ", "导出失败：") + L(ex); }
+            catch (OperationCanceledException) { message = ("Export canceled. No file was written.", "已取消导出，没有写入文件。"); }
+            catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = Text("Export failed: ", "导出失败：", ex); }
         });
     }
     public void Select(DataRow row, bool value) { if (Session.IsBusy || DialogOpen) return; if (value) selected.Add(row); else selected.Remove(row); }
@@ -330,7 +332,7 @@ else if (DialogOpen)
     }
     private void OpenDraft(DataRow? row) { draft = new(Session, row); dialogError = ""; confirmDiscard = false; }
     private void CloseDraft() { draft = null; Session.HasDraft = false; }
-    private void Cancel() { CloseDraft(); message = L("Draft discarded.", "已放弃草稿。"); }
+    private void Cancel() { CloseDraft(); message = ("Draft discarded.", "已放弃草稿。"); }
     public void RequestClose()
     {
         if (Session.IsBusy) return;
@@ -352,11 +354,11 @@ else if (DialogOpen)
                 {
                     if (refreshCount) Session.LoadPage(page, cancellation);
                     else Session.NavigateToPage(page, cancellation);
-                }, L("Loading the page…", "正在加载…"), ("Cancel loading", "取消加载"));
-                selected.Clear(); message = L("Table page loaded.", "已加载当前页。");
+                }, ("Loading the page…", "正在加载…"), ("Cancel loading", "取消加载"));
+                selected.Clear(); message = ("Table page loaded.", "已加载当前页。");
             }
-            catch (OperationCanceledException) { message = L("Loading canceled. The previous records are still shown.", "已取消加载，仍显示之前的记录。"); }
-            catch (Exception ex) { ErrorLog.Write("Load table page failed", ex); message = L(ex); }
+            catch (OperationCanceledException) { message = ("Loading canceled. The previous records are still shown.", "已取消加载，仍显示之前的记录。"); }
+            catch (Exception ex) { ErrorLog.Write("Load table page failed", ex); message = Text("", "", ex); }
         });
     }
     public async Task SaveAsync()
@@ -370,9 +372,9 @@ else if (DialogOpen)
                 bool inserting = draft.Adding;
                 await Task.Run(draft.Prepare());
                 CloseDraft(); selected.Clear();
-                message = inserting ? L("Record added. Refresh or page through the table to locate the new record.", "已新增记录。可通过刷新或翻页查找。") : L("Changes saved.", "已保存更改。");
+                message = inserting ? ("Record added. Refresh or page through the table to locate the new record.", "已新增记录。可通过刷新或翻页查找。") : ("Changes saved.", "已保存更改。");
                 try { await Task.Run(() => Session.LoadPage(inserting ? 0 : Session.Page)); }
-                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = (inserting ? L("Record added", "已新增记录") : L("Changes saved", "已保存更改")) + L(", but refresh failed. Refresh before editing again. ", "，但刷新失败，请先刷新再继续编辑。") + L(ex); }
+                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = Text((inserting ? "Record added" : "Changes saved") + ", but refresh failed. Refresh before editing again. ", (inserting ? "已新增记录" : "已保存更改") + "，但刷新失败，请先刷新再继续编辑。", ex); }
             }
             catch (Exception ex) { ErrorLog.Write("Save record failed", ex); dialogError = L(ex); }
         });
@@ -388,13 +390,13 @@ else if (DialogOpen)
                 var rows = selected.ToArray();
                 await Task.Run(() => Session.Delete(rows));
                 selected.Clear(); confirmDelete = false;
-                message = L($"Deleted {rows.Length} records.", $"已删除 {rows.Length} 条记录。");
+                message = ($"Deleted {rows.Length} records.", $"已删除 {rows.Length} 条记录。");
                 try
                 {
                     await Task.Run(() => Session.LoadPage(Session.Page));
                     if (Session.Data.Rows.Count == 0 && Session.Page > 0) await Task.Run(() => Session.LoadPage(Session.Page - 1));
                 }
-                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message += L(" Refresh failed. Refresh before editing again. ", "刷新失败，请先刷新再继续编辑。") + L(ex); }
+                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = Text($"Deleted {rows.Length} records. Refresh failed. Refresh before editing again. ", $"已删除 {rows.Length} 条记录。刷新失败，请先刷新再继续编辑。", ex); }
             }
             catch (Exception ex) { ErrorLog.Write("Delete records failed", ex); dialogError = L(ex); }
         });

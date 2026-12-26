@@ -51,6 +51,7 @@ public sealed class TableEditorSession : IDisposable
         importer(access, databaseType == DatabaseTypes.SqlServer ? destination : sourceTableName, sourceTableName);
     }
     public const int PageSize = 100;
+    public bool IsSqlServer => databaseType == DatabaseTypes.SqlServer;
     public DataTable Data { get; private set; } = new();
     public int Page { get; private set; }
     public bool HasNext { get; private set; }

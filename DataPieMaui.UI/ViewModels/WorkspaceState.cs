@@ -8,6 +8,8 @@ public class WorkspaceState
     public string? DatabaseType { get; set => Set(ref field, value); }
     public bool IsConnected => DatabaseType is DatabaseTypes.SqlServer or DatabaseTypes.SQLite;
     public bool Busy { get; set => Set(ref field, value); }
+    /// <summary>Whether a window of the system for choosing a file or folder is open.</summary>
+    public bool ChoosingFile { get; set => Set(ref field, value); }
     public bool Converting { get; set => Set(ref field, value); }
     public string Connection { get; set => Set(ref field, value); } = "Not connected";
 

@@ -8,7 +8,7 @@ internal sealed class TableEditorImport(TableEditorSession session, IDesktopServ
     private readonly Dictionary<string, BatchImportProgress> batches = new(StringComparer.OrdinalIgnoreCase);
     private BatchImportProgress? batch;
 
-    public TableImportOptions Options { get; } = new(session.TableName, () => desktop.OpenAsync(".xlsx", ".xls", ".csv", ".db"), () => desktop.FolderAsync());
+    public TableImportOptions Options { get; } = new(session.TableName, () => desktop.OpenAsync(".xlsx", ".xls", ".csv", ".db"), () => desktop.FolderAsync()) { CanValidateLengths = session.IsSqlServer };
     /// <summary>Whether the last run reached the database, so the page has to be read again.</summary>
     public bool Attempted { get; private set; }
     public (string English, string Chinese) Stopped => batch?.Stopped ?? WorkspaceOperationRunner.ImportStopped;

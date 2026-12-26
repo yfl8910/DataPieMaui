@@ -169,8 +169,10 @@ namespace DBUtil
             catch (Exception ex) when (DatabaseMessages.WrongType(ex) is { } wrong)
             {
                 var (location, chineseLocation) = checkedReader == null ? ("", "") : ($"data row {checkedReader.RowNumber} (header not counted), ", $"第 {checkedReader.RowNumber} 行数据（不含表头），");
-                throw new RefusedOperationException($"Import into {tableName} failed at {location}column {wrong.Column}: \"{wrong.Value}\" is not a valid {wrong.Type} value.",
-                    $"导入 {tableName} 失败，出错位置：{chineseLocation}{wrong.Column} 列。原因：“{wrong.Value}”不是有效的 {wrong.Type} 值。", ex);
+                // Text fits every text column unless it is too long.
+                bool tooLong = wrong.Type.Contains("char", StringComparison.OrdinalIgnoreCase);
+                throw new RefusedOperationException($"Import into {tableName} failed at {location}column {wrong.Column}: \"{wrong.Value}\" is " + (tooLong ? "too long for the column." : $"not a valid {wrong.Type} value."),
+                    $"导入 {tableName} 失败，出错位置：{chineseLocation}{wrong.Column} 列。原因：“{wrong.Value}”" + (tooLong ? "太长，超过了此列的长度上限。" : $"不是有效的 {wrong.Type} 值。"), ex);
             }
             cancellation.ThrowIfCancellationRequested();
             long rowsCopied = bulkCopy.RowsCopied64;

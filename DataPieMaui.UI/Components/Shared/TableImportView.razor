@@ -20,9 +20,14 @@ else
     <div class="import-source-row"><label>@L("Source file", "源文件")<input @bind="Form.Path" @bind:event="oninput" placeholder="@L("Select a file to import", "选择要导入的文件")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse file", "浏览文件")</button></div>
 }
 <p class="muted">@L("Auto-generated ID columns are skipped and filled by the database.", "自动生成的 ID 列由数据库填写，导入时会跳过这些列。")</p>
+@if (Form.CanValidateLengths || ReadsXlsx || ReadsCsv)
+{
 <details class="import-options">
 <summary>@L("Advanced options", "高级选项")@if (EnabledOptions.Length > 0) { <span>@EnabledOptions</span> }</summary>
-<label class="option-check"><input type="checkbox" @bind="Form.ValidateLengths" disabled="@Busy" /> @L("Validate field lengths before importing", "导入前验证字段长度")</label>
+@if (Form.CanValidateLengths)
+{
+    <label class="option-check"><input type="checkbox" @bind="Form.ValidateLengths" disabled="@Busy" /> @L("Validate field lengths before importing", "导入前验证字段长度")</label>
+}
 @if (ReadsXlsx)
 {
     <label class="option-check"><input type="checkbox" @bind="Form.LowMemoryXlsx" disabled="@Busy" />
@@ -37,6 +42,7 @@ else
     <p class="muted">@L("Use when the first rows represent the file’s encoding, separator, and column count.", "仅在文件前部能代表整份文件的编码、分隔符和列数时启用。")</p>
 }
 </details>
+}
 @if (!string.IsNullOrEmpty(error)) { <p role="alert">@error</p> }
 <div class="actions dialog-actions">
     @if (!Embedded) { <button data-dismiss @onclick="() => CanStop ? OnStop.InvokeAsync() : OnComplete.InvokeAsync(false)" disabled="@(Busy && !CanStop)">@L("Cancel", "取消")</button> }

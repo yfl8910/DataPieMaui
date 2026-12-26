@@ -157,7 +157,9 @@ internal static class RecordValueChecks
             Check(await Import(() => context.TableActions.ImportDirectoryAsync(Path.Combine(folder, "many"), table, false, default), true) == 1 && Count() == "3", "Folder: " + Count());
 
             // The table editor accepts a second click for the same file only.
-            using var session = TableEditorSession.Open(cs, "SQLITE", "", "T"); var import = new TableEditorImport(session, new NoFiles()); import.Options.Path = extra;
+            var lengths = new TableImportOptions("", () => Task.FromResult<string?>(null), () => Task.FromResult<string?>(null)) { ValidateLengths = true };
+            Check(lengths.ValidateLengths, "Length check"); lengths.CanValidateLengths = false; Check(!lengths.ValidateLengths, "SQLite has no lengths to check");
+            using var session = TableEditorSession.Open(cs, "SQLITE", "", "T"); var import = new TableEditorImport(session, new NoFiles()); Check(!import.Options.CanValidateLengths, "The editor offers a length check for SQLite"); import.Options.Path = extra;
             for (int i = 0; i < 2; i++) Check(Refused(() => import.Run(default)).Contains("Extra") && Count() == "3", "The editor skipped a column");
             import.SkipUnknownFields(); Check(import.Run(default) == (1, 1) && Count() == "4" && Refused(() => import.Run(default)).Contains("Extra"), "The editor did not ask again for the next import");
         });

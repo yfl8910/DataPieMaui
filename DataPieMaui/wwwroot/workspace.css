@@ -32,6 +32,9 @@ button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 button.danger { color: var(--danger); border-color: var(--danger-border); }
 /* Quick operations disable the page for a moment. Dimming starts later, so the screen does not flash. */
 button:disabled { opacity: .45; cursor: default; transition: opacity 0s .2s, background 0s .2s, border-color 0s .2s; }
+pre, code { font-family: Consolas, monospace; }
+/* Windows and panels take the focus only so that the keyboard works in them. */
+[tabindex="-1"]:focus { outline: none; }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workspace-body { height: 100vh; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 .sidebar { display: flex; flex-direction: column; padding: 18px 12px 14px; background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto; }

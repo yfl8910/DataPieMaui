@@ -45,6 +45,11 @@ public sealed class DefinitionService(WorkspaceContext context)
                     return access.SaveDefinition(key, original, draft);
                 });
             }, draft => DataPieCore.SQLiteDefinitionValidator.Prepare(key, draft));
+            if (key.Kind == "Procedure" && result.CanEdit) result = result with
+            {
+                Notice = result.Notice.Trim() + " Saving edits the script file only; parameters, local initializers and conversion warnings are retained.",
+                ChineseNotice = result.ChineseNotice + "保存只修改脚本文件，参数、变量初始值和转换说明保持不变。"
+            };
         }
         await context.Dialogs.ShowDefinitionAsync(TableSelection.Label(key, current.DatabaseType), result.Sql, result.Notice, editor, result.ChineseNotice);
     });

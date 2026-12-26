@@ -139,7 +139,7 @@
     private WorkspaceTabs Tabs => Controller.Tabs;
     private SqlQueryTabs Queries => Controller.Context.SqlWorkbench.Queries;
     /// <summary>Whether the operation waits for the user in a window instead of working.</summary>
-    private bool WaitingForUser => Controller.Context is { Dialogs.Current: { } dialog } context && dialog.Form is not IDialogTask { Running: true }
+    private bool WaitingForUser => Controller.Context.State.ChoosingFile || Controller.Context is { Dialogs.Current: { } dialog } context && dialog.Form is not IDialogTask { Running: true }
         && context.State.Status.EndsWith('…') && !context.State.Converting && !context.Operations.CanCancel && !context.Preview.IsRunning;
     private void RestoreQuery()
     {

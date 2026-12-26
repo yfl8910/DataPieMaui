@@ -17,6 +17,12 @@
 </section>
 
 @code {
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        Form.ImportOptions.CanValidateLengths = State.DatabaseType != DataPieCore.DatabaseTypes.SQLite;
+    }
+
     private bool HasTarget => !string.IsNullOrEmpty(Form.ImportTable);
     private bool HasPendingBatch => HasTarget && Form.ImportOptions.Batch && Context.TableActions.HasPendingBatch(Form.ImportFolder, Form.ImportTable);
 
@@ -63,9 +69,9 @@
                     }
                     else names = ExcelIO.ReadImportHeaders(file, table.Name, readOptions, cancellation);
                     var matched = names.Where(target.Contains);
-                    var unmatched = names.Where(name => !target.Contains(name));
+                    var unmatched = names.Where(name => !target.Contains(name)).ToArray();
                     return Path.GetFileName(file) + "\n" + L("Matching names: ", "匹配字段名：") + string.Join(", ", matched)
-                        + "\n" + L("Unmatched source fields: ", "未匹配的源字段：") + string.Join(", ", unmatched);
+                        + (unmatched.Length == 0 ? "" : "\n" + L("Unmatched source fields: ", "未匹配的源字段：") + string.Join(", ", unmatched));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { return Path.GetFileName(file) + " · " + L(ex); }
             }).ToArray();

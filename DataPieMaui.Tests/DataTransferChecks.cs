@@ -243,7 +243,9 @@ internal static class DataTransferChecks
         await test("Folder import includes only supported batch formats", () =>
         {
             File.WriteAllText(Path.Combine(root, "ignored.txt"), "ignore");
+            File.WriteAllText(Path.Combine(root, "~$open.xlsx"), "lock file of Excel");
             var files = ImportFiles.GetFiles(root);
+            Check(files.All(f => f.Name != "~$open.xlsx"), "The lock file of an open workbook would be imported");
             Check(files.Any(f => f.Name == "items.csv") && files.All(f => f.Extension is ".csv" or ".xlsx"), "Batch filter changed");
             return Task.CompletedTask;
         });

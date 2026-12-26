@@ -29,8 +29,8 @@ internal static partial class SQLiteProcedureScripts
             string sql = reader.ReadToEnd();
             if (sql != script.Sql) throw new IOException("Script changed while loading. Reopen the definition.");
             string warnings = string.Join(" | ", metadata.Warnings);
-            return new(sql, "Converted SQLite script. Saving edits the script file only; parameters, local initializers and conversion warnings are retained. " + warnings)
-            { ChineseNotice = "这是转换后的 SQLite 脚本。保存只修改脚本文件，参数、变量初始值和转换说明保持不变。" + (warnings.Length == 0 ? "" : "转换说明：" + MigrationMessages.ChineseList(warnings) + "。"), CanEdit = true, Version = Revision(bytes), EditRestriction = "" };
+            return new(sql, "Converted SQLite script. " + warnings)
+            { ChineseNotice = "这是转换后的 SQLite 脚本。" + (warnings.Length == 0 ? "" : "转换说明：" + MigrationMessages.ChineseList(warnings) + "。"), CanEdit = true, Version = Revision(bytes), EditRestriction = "" };
         }
     }
 
