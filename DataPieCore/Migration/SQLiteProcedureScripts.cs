@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
 using DBUtil;
@@ -35,6 +36,12 @@ internal static partial class SQLiteProcedureScripts
         public string Initializer { get; set; }
         public string SourceVariable { get; set; }
         public long Offset { get; set; }
+        /// <summary>For a local variable, the number of conditional assignments that run before it gets its value.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int After { get; set; }
+        /// <summary>The SQL Server type. Only known during the conversion.</summary>
+        [JsonIgnore]
+        public string SqlType { get; set; }
     }
 
     internal sealed class Metadata

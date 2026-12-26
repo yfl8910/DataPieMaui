@@ -29,12 +29,24 @@ internal static partial class SQLiteProcedureScripts
                 value = parameter.HasDefault ? DefaultValue(parameter) : throw new ArgumentException($"Required parameter: {parameter.Name}");
             Add(parameter, value);
         }
-        foreach (var local in script.Metadata.Locals)
-            Add(local, AddOffset(local, local.SourceVariable != null ? variables[local.SourceVariable].Value : InitialValue(local, now)) ?? DBNull.Value);
-        foreach (var assignment in script.Metadata.Assignments)
-            if (IsMet(assignment, variables))
+        foreach (object step in Steps(script.Metadata))
+            if (step is Parameter local)
+                Add(local, AddOffset(local, local.SourceVariable != null ? variables[local.SourceVariable].Value : InitialValue(local, now)) ?? DBNull.Value);
+            else if (step is ConditionalAssignment assignment && IsMet(assignment, variables))
                 variables[assignment.Target].Value = (object)Evaluate(assignment.Expression, variables) ?? DBNull.Value;
         return bound.ToArray();
+    }
+
+    /// <summary>The local variables and conditional assignments in the order in which they are computed.</summary>
+    private static IEnumerable<object> Steps(Metadata metadata)
+    {
+        int done = 0;
+        foreach (var local in metadata.Locals)
+        {
+            for (; done < Math.Min(local.After, metadata.Assignments.Count); done++) yield return metadata.Assignments[done];
+            yield return local;
+        }
+        for (; done < metadata.Assignments.Count; done++) yield return metadata.Assignments[done];
     }
 
     private static Dictionary<string, object> SuppliedValues(Metadata metadata, IDataParameter[] supplied)

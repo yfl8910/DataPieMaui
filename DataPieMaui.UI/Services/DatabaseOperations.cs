@@ -142,8 +142,8 @@ internal sealed class DatabaseOperations
         int indexes = SqlServerToSQLite.CreateIndexes(schema, output.DatabasePath, null, migration.IndexErrors,
             index => progress(new("", rows, index)), cancellation);
         output.Publish(cancellation);
-        var warnings = migration.IndexErrors.Concat(migration.ViewErrors).Concat(migration.ProcedureErrors).ToArray();
-        return $"Copied {rows:N0} rows and created {indexes:N0} indexes. Index conversion issues: {migration.IndexErrors.Count}; view conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
+        var warnings = migration.DefaultErrors.Concat(migration.IndexErrors).Concat(migration.ViewErrors).Concat(migration.ProcedureErrors).ToArray();
+        return $"Copied {rows:N0} rows and created {indexes:N0} indexes. Default value issues: {migration.DefaultErrors.Count}; index conversion issues: {migration.IndexErrors.Count}; view conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
             + (warnings.Length == 0 ? "" : Environment.NewLine + string.Join(Environment.NewLine, warnings));
     }
 }

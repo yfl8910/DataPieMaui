@@ -105,7 +105,7 @@ internal static class SqlServerValueChecks
             var steps = new List<string>();
             string summary = context.Database.ConvertToSqlite(converted, CancellationToken.None, step => { if (step.Index != null) steps.Add(step.Index); });
             using var sqlite = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = converted, Pooling = false }.ToString(), "SQLITE");
-            Check(summary.Contains("created 4 indexes. Index conversion issues: 1;") && summary.Contains("dbo.Big.XI: XML indexes are not supported by SQLite; skipped.") && steps.Count == 4, "Index summary is wrong: " + summary);
+            Check(summary.Contains("created 4 indexes. Default value issues: 0; index conversion issues: 1;") && summary.Contains("dbo.Big.XI: XML indexes are not supported by SQLite; skipped.") && steps.Count == 4, "Index summary is wrong: " + summary);
             var indexes = QueryPreview.Load(sqlite, "SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name", 20);
             string created = string.Join("\n", Enumerable.Range(0, indexes.RowCount).Select(i => indexes.FormatCell(i, 0)));
             Check(created == """

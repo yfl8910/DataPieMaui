@@ -164,7 +164,7 @@ Under **Table from Excel**, select an Excel file and worksheet. The first row su
 
 Under **Database migration**:
 
-- With SQL Server connected, choose a destination to convert to SQLite. Indexes and unique constraints are converted too; those that differ or are skipped are listed in the results. Keep the generated `StoredProcedures` folder and review conversion warnings. You can cancel at any time; if you cancel or the conversion fails, no file is written and an existing file stays unchanged. A destination that another program is using is reported before the conversion starts.
+- With SQL Server connected, choose a destination to convert to SQLite. Indexes and unique constraints are converted too; those that differ or are skipped are listed in the results. Procedures can use parameters, local variables, simple assignments such as `SET @a = 3`, and queries; unsupported statements such as loops and temporary tables are skipped with a note. Keep the generated `StoredProcedures` folder and review conversion warnings. You can cancel at any time; if you cancel or the conversion fails, no file is written and an existing file stays unchanged. A destination that another program is using is reported before the conversion starts.
 - With SQL Server connected, generate a SQL Server object script containing supported schemas, tables, primary keys, defaults, views, and procedures. It excludes data, other indexes and constraints, functions, triggers, and user-defined types. Review warnings and dependencies.
 - With SQLite connected, generate a SQL Server structure and supported procedure script. It neither copies data nor executes SQL. Review inferred types, omitted objects, and warnings.
 

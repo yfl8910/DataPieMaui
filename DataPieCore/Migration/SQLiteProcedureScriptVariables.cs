@@ -22,20 +22,40 @@ internal static partial class SQLiteProcedureScripts
         if (!reader.Take("PROCEDURE") && !reader.Take("PROC")) throw new NotSupportedException("Expected PROCEDURE.");
         reader.Next();
         if (reader.Take(".")) reader.Next();
+        bool enclosed = reader.Take("(");
         while (reader.AtVariable)
         {
             ReadParameter(reader, metadata);
             if (!reader.Take(",")) break;
         }
-        if (!reader.Take("AS")) throw new NotSupportedException("Output/table parameters and procedure options are not supported.");
+        if (enclosed && !reader.Take(")")) throw new NotSupportedException("Unsupported parameter list.");
+        SkipOptions(reader);
+        if (!reader.Take("AS")) throw new NotSupportedException("Unsupported parameter or procedure option: " + reader.Next());
         return tokens.Skip(reader.Position).ToList();
+    }
+
+    // These options only matter to SQL Server: they concern query plans, permissions and replication.
+    private static void SkipOptions(TokenReader reader)
+    {
+        if (reader.Take("WITH"))
+            do
+            {
+                if (reader.Take("EXECUTE") || reader.Take("EXEC"))
+                {
+                    if (reader.Take("AS")) reader.Next();
+                }
+                else if (!reader.Take("RECOMPILE") && !reader.Take("ENCRYPTION"))
+                    throw new NotSupportedException("Unsupported procedure option: " + reader.Next());
+            } while (reader.Take(","));
+        if (reader.Take("FOR") && !reader.Take("REPLICATION")) throw new NotSupportedException("Unsupported procedure option: " + reader.Next());
     }
 
     private static void ReadParameter(TokenReader reader, Metadata metadata)
     {
         var parameter = new Parameter { Name = reader.Next() };
         reader.Take("AS");
-        parameter.Type = ParameterType(reader.Next());
+        parameter.SqlType = reader.Next();
+        parameter.Type = ParameterType(parameter.SqlType);
         SkipSize(reader, "Unsupported parameter type specification.", "Invalid parameter type.");
         if (reader.Take("=")) SetDefault(parameter, reader.Next(), reader, "Only literal parameter defaults are supported.");
         if (Find(metadata.Parameters, parameter.Name) != null) throw new NotSupportedException("Duplicate parameter.");
@@ -46,39 +66,54 @@ internal static partial class SQLiteProcedureScripts
     }
 
     /// <summary>Reads the DECLARE statements at the start of the body and removes them from it.</summary>
-    private static void ReadLocals(List<string> body, Metadata metadata)
+    private static void ReadLocals(List<string> body, Variables variables)
     {
         var reader = new TokenReader(body, "Incomplete DECLARE.");
         while (true)
         {
             while (reader.Take(";")) { }
             if (!reader.Take("DECLARE")) break;
-            do metadata.Locals.Add(ReadLocal(reader, metadata.Parameters.Concat(metadata.Locals).ToList()));
+            do variables.Add(ReadLocal(reader, variables));
             while (reader.Take(","));
         }
         body.RemoveRange(0, reader.Position);
     }
 
-    // Works on copies, so a declaration that cannot be read adds no variables.
-    private static void ReadDeclare(List<string> statement, Metadata metadata)
+    // A declaration that cannot be read adds no variables.
+    private static void ReadDeclare(List<string> statement, Variables variables)
     {
-        var locals = new Metadata { Parameters = metadata.Parameters, Locals = new List<Parameter>(metadata.Locals) };
-        var declaration = new List<string>(statement);
-        ReadLocals(declaration, locals);
-        if (declaration.Count != 0) throw new NotSupportedException("Unsupported local initializer expression.");
-        metadata.Locals = locals.Locals;
+        var locals = variables.Metadata.Locals;
+        int declared = locals.Count;
+        try
+        {
+            var declaration = new List<string>(statement);
+            ReadLocals(declaration, variables);
+            if (declaration.Count != 0) throw new NotSupportedException("Unsupported local initializer expression.");
+        }
+        catch (NotSupportedException)
+        {
+            locals.RemoveRange(declared, locals.Count - declared);
+            throw;
+        }
     }
 
-    private static Parameter ReadLocal(TokenReader reader, List<Parameter> declared)
+    private static Parameter ReadLocal(TokenReader reader, Variables variables)
     {
         string name = reader.Next();
-        if (!Regex.IsMatch(name, @"^@[\p{L}_][\p{L}\p{N}_]*$") || Find(declared, name) != null)
+        if (!Regex.IsMatch(name, @"^@[\p{L}_][\p{L}\p{N}_]*$") || Find(variables.All, name) != null)
             throw new NotSupportedException($"Invalid or duplicate local variable: {name}");
         reader.Take("AS");
         string type = reader.Next();
-        var local = new Parameter { Name = name, Type = ParameterType(type), HasDefault = true };
+        var local = new Parameter { Name = name, Type = ParameterType(type), SqlType = type, HasDefault = true };
         SkipSize(reader, "Unsupported local variable type.", "Invalid local variable type.");
-        if (reader.Take("=")) ReadInitializer(reader, local, type.ToUpperInvariant(), declared);
+        if (reader.Take("=")) ReadValue(reader, local, variables);
+        return local;
+    }
+
+    // Reads a value, to which integers can be added.
+    private static void ReadValue(TokenReader reader, Parameter local, Variables variables)
+    {
+        ReadInitializer(reader, local, variables);
         while (reader.At("+") || reader.At("-"))
         {
             if (!IsNumeric(local.Type)) throw new NotSupportedException("Initializer arithmetic requires a numeric type.");
@@ -88,11 +123,10 @@ internal static partial class SQLiteProcedureScripts
             try { local.Offset = checked(local.Offset + (operation == "-" ? -amount : amount)); }
             catch (OverflowException ex) { throw new NotSupportedException("Initializer offset overflow.", ex); }
         }
-        return local;
     }
 
     // The value is a date function, an earlier variable or a literal.
-    private static void ReadInitializer(TokenReader reader, Parameter local, string type, List<Parameter> declared)
+    private static void ReadInitializer(TokenReader reader, Parameter local, Variables variables)
     {
         string value = reader.Next();
         string function = value.ToUpperInvariant();
@@ -101,13 +135,14 @@ internal static partial class SQLiteProcedureScripts
             bool now = function == "GETDATE";
             bool complete = reader.Take("(") && (now || reader.Take("GETDATE") && reader.Take("(") && reader.Take(")")) && reader.Take(")");
             if (!complete) throw new NotSupportedException("Only GETDATE() and YEAR/MONTH/DAY(GETDATE()) initializers are supported.");
+            string type = local.SqlType.ToUpperInvariant();
             if (now ? type is not ("DATETIME" or "DATETIME2") : type is not ("INT" or "BIGINT"))
                 throw new NotSupportedException("Date initializers require datetime/datetime2; date parts require int/bigint.");
             local.Initializer = function;
         }
         else if (IsVariable(value))
         {
-            var source = Find(declared, value);
+            var source = variables.FindAvailable(value);
             if (source == null || !IsNumeric(source.Type) || source.Type != local.Type)
                 throw new NotSupportedException("Local initializer requires a previously declared numeric variable of the same type.");
             local.SourceVariable = source.Name;

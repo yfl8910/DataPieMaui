@@ -242,7 +242,7 @@ internal static class ConversionChecks
             Check(!SQLiteProcedureScripts.Load(Connection(path), "Defaults").Metadata.Parameters.Any(p => p.Name == "@unused"), "An unused parameter is still asked for");
             Refused("Required parameter: @id", () => Run("Defaults", day));
             Refused("Unknown or non-input parameter: @other", () => Run("Defaults", day, new SQLiteParameter("@other", 1)));
-            Check(Run("Partial", day, new SQLiteParameter("@id", 4L)) == "4", "A supported statement was lost");
+            Check(Run("Partial", day, new SQLiteParameter("@id", 4L)) == "3", "A supported statement was lost");
             return Task.CompletedTask;
         });
         await test("Conversion creates indexes and unique constraints and reports those that differ", () =>
@@ -292,6 +292,60 @@ internal static class ConversionChecks
             }
             Run("INSERT INTO Parent VALUES(5,'a',3,0)", false); Run("INSERT INTO Parent VALUES(5,'c',3,1)", false); Run("INSERT INTO Parent VALUES(5,'c',3,0)", true);
             Run("INSERT INTO Child VALUES(1,'c')", true); Run("INSERT INTO Child VALUES(2,'none')", false);
+            return Task.CompletedTask;
+        });
+        await test("Procedure options, enclosed parameters and SET assignments are converted, and default values are kept", () =>
+        {
+            var directory = Path.Combine(root, "procedure-set"); Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "set.db");
+            Column Field(string name, string type, string value) => new() { Name = name, Type = type, Default = value, IsNullable = true };
+            Proc Procedure(string name, string sql) => new() { Name = name, SchemaName = "dbo", CreateSql = $"CREATE PROC dbo.{name} {sql}" };
+            var schema = new DbSchema
+            {
+                Name = "Set",
+                Tables = new() { new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = new()
+                {
+                    Field("Id", "int", ""), Field("A", "nvarchar", "(N'待审核')"), Field("B", "nvarchar", "(N'it''s (5) ok')"), Field("C", "varchar", "('GETDATE')"), Field("D", "int", "((-1))"),
+                    Field("E", "datetime", "(getdate())"), Field("F", "nvarchar", "(NULL)"), Field("G", "uniqueidentifier", "(newid())"), Field("H", "int", "((1)+(2))"), Field("I", "nvarchar", "(N'5')")
+                } } },
+                Procedures = new()
+                {
+                    Procedure("Options", "(@id int, @n int = 2) WITH RECOMPILE, EXECUTE AS 'dbo' AS SET NOCOUNT ON BEGIN SELECT @id, @n SET NOCOUNT OFF END"),
+                    Procedure("Simple", "AS DECLARE @a int, @t nvarchar(20) SET @a = 3 SET @t = N'x;y' SELECT @a, @t"),
+                    // A variable that changes between two queries has two values.
+                    Procedure("Changed", "@id int AS SELECT @id AS V; SET @id = @id + 1; SELECT @id AS V; SET @id = 9; UPDATE T SET D = @id; SELECT @id AS V"),
+                    // The assignments run in the order in which they were written.
+                    Procedure("LastMonth", "AS DECLARE @y int, @m int; SET @y = YEAR(GETDATE()); SET @m = MONTH(GETDATE()) - 1; IF @m = 0 SET @y = @y - 1; DECLARE @old int = @y; IF @m = 0 SET @m = 12; SET @y = @y + 1; SELECT @old, @m, @y"),
+                    Procedure("Skipped", "@id int AS DECLARE @a int = 1, @b int; SET @a = @id * 2; SELECT @a; SET @b = @a; SELECT @b; SELECT @id; SET @a = 5; SELECT @a"),
+                    // Without semicolons: CASE is part of the query, IF starts a statement that is not supported.
+                    Procedure("Case", "@id int AS SELECT CASE WHEN @id > 3 THEN 1 ELSE 0 END SET @id = 9 SELECT @id IF @id > 1 SET @id = 0; SELECT @id"),
+                    Procedure("Option", "WITH SCHEMABINDING AS SELECT 1")
+                }
+            };
+            var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
+            Check(result.DefaultErrors.SequenceEqual(["dbo.T.G: default value (newid()) is not supported; created without it.", "dbo.T.H: default value ((1)+(2)) is not supported; created without it."]), "Default messages differ: " + string.Join(" / ", result.DefaultErrors));
+            Check(result.ProcedureErrors.Count == 3 && result.ProcedureErrors[0].StartsWith("dbo.Skipped: partial") && result.ProcedureErrors[1].StartsWith("dbo.Case: partial") && result.ProcedureErrors[2] == "dbo.Option: Unsupported procedure option: SCHEMABINDING", "Procedure messages differ: " + string.Join(" / ", result.ProcedureErrors));
+            using var db = new SQLiteConnection(Connection(path)); db.Open();
+            string Rows(string sql, params IDataParameter[] parameters)
+            {
+                using var command = new SQLiteCommand(sql, db); command.Parameters.AddRange(parameters.Cast<SQLiteParameter>().ToArray());
+                using var reader = command.ExecuteReader(); var rows = new List<string>();
+                do while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i])))); while (reader.NextResult());
+                return string.Join(" ", rows);
+            }
+            string Run(string name, params IDataParameter[] supplied)
+            {
+                var script = SQLiteProcedureScripts.Load(Connection(path), name);
+                return Rows(script.Sql, SQLiteProcedureScripts.Bind(script, supplied, new DateTime(2026, 1, 15)).ToArray());
+            }
+            Rows("INSERT INTO T(Id) VALUES(1)");
+            Check(Rows("SELECT A,B,C,D,F IS NULL,length(E),I FROM T") == "待审核|it's (5) ok|GETDATE|-1|1|19|5", "Default values differ: " + Rows("SELECT A,B,C,D,F IS NULL,length(E),I FROM T"));
+            Check(Run("Options", new SQLiteParameter("@id", 7L)) == "7|2" && Run("Simple") == "3|x;y", "Options or simple assignments differ");
+            Check(Run("Changed", new SQLiteParameter("@id", 4L)) == "4 5 9" && Rows("SELECT D FROM T") == "9", "A changed variable has the wrong value: " + Run("Changed", new SQLiteParameter("@id", 4L)));
+            Check(Run("LastMonth") == "2025|12|2026", "Assignments ran in the wrong order: " + Run("LastMonth"));
+            Check(Run("Skipped", new SQLiteParameter("@id", 4L)) == "4 5", "A value that is not known was used: " + Run("Skipped", new SQLiteParameter("@id", 4L)));
+            Check(Run("Case", new SQLiteParameter("@id", 4L)) == "1 9", "Statements were separated wrongly: " + Run("Case", new SQLiteParameter("@id", 4L)));
+            Check(SQLiteSqlServerExporter.Generate(Connection(path)).Procedures == 4, "Converted procedures cannot be turned back");
             return Task.CompletedTask;
         });
         await test("SQLite SQL Server export writes schema only and keeps source data intact", () =>

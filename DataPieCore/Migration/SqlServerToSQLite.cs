@@ -17,6 +17,7 @@ namespace DataPieCore
     {
         public List<string> ViewErrors { get; } = new List<string>();
         public List<string> ProcedureErrors { get; } = new List<string>();
+        public List<string> DefaultErrors { get; } = new List<string>();
         public List<string> IndexErrors { get; } = new List<string>();
     }
 
@@ -429,6 +430,9 @@ namespace DataPieCore
                 command.ExecuteNonQuery();
             }
             var result = new SQLiteMigrationResult();
+            foreach (var table in schema.Tables)
+                foreach (var column in table.Columns.Where(LosesDefault))
+                    result.DefaultErrors.Add($"{table.TableSchemaName}.{table.Name}.{column.Name}: default value {column.Default} is not supported; created without it.");
             cancellation.ThrowIfCancellationRequested();
             if (createViews) result.ViewErrors.AddRange(SQLiteViewMigration.Create(connection, schema));
             cancellation.ThrowIfCancellationRequested();
@@ -580,76 +584,44 @@ namespace DataPieCore
             if (!col.IsNullable)
                 sb.Append(" NOT NULL");
 
-
-
-            string defval = StripParens(col.Default);
-            defval = DiscardNational(defval);
-
-            if (defval != string.Empty && defval.ToUpper().Contains("GETDATE"))
-            {
-                sb.Append(" DEFAULT (CURRENT_TIMESTAMP)");
-            }
-            else if (defval != string.Empty && IsValidDefaultValue(defval))
-                sb.Append(" DEFAULT " + defval);
+            string defaultValue = ConvertDefault(col.Default);
+            if (defaultValue != null) sb.Append(" DEFAULT " + defaultValue);
 
             return sb.ToString();
         }
 
-
         /// <summary>
-        /// Strip any parentheses from the string.
+        /// Converts a default value. Returns null if there is none, or if SQLite does not support it.
         /// </summary>
-        /// <param name="value">The string to strip</param>
-        /// <returns>The stripped string</returns>
-        private static string StripParens(string value)
+        private static string ConvertDefault(string definition)
         {
-            Regex rx = new Regex(@"\(([^\)]*)\)");
-            Match m = rx.Match(value);
-            if (!m.Success)
-                return value;
-            else
-                return StripParens(m.Groups[1].Value);
+            string value = StripParentheses(definition ?? "");
+            if (Regex.IsMatch(value, @"^[Nn]?'(?:''|[^'])*'$")) return value.TrimStart('N', 'n');
+            if (value.Contains("GETDATE", StringComparison.OrdinalIgnoreCase)) return "(CURRENT_TIMESTAMP)";
+            return double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _) ? value : null;
         }
 
-        /// <summary>
-        /// Discards the national prefix if exists (e.g., N'sometext') which is not
-        /// supported in SQLite.
-        /// </summary>
-        /// <param name="value">The value.</param>
-        /// <returns></returns>
-        private static string DiscardNational(string value)
-        {
-            Regex rx = new Regex(@"N\'([^\']*)\'");
-            Match m = rx.Match(value);
-            if (m.Success)
-                return m.Groups[1].Value;
-            else
-                return value;
-        }
-
-        /// <summary>
-        /// Check if the DEFAULT clause is valid by SQLite standards
-        /// </summary>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        private static bool IsValidDefaultValue(string value)
-        {
-            if (IsSingleQuoted(value))
-                return true;
-
-            double testnum;
-            if (!double.TryParse(value, out testnum))
-                return false;
-            return true;
-        }
-
-        private static bool IsSingleQuoted(string value)
+        // SQL Server encloses defaults, for example ((0)) or (N'text'). Text may contain parentheses, too.
+        private static string StripParentheses(string value)
         {
             value = value.Trim();
-            if (value.StartsWith("'") && value.EndsWith("'"))
-                return true;
-            return false;
+            while (value.StartsWith('('))
+            {
+                int depth = 0, end = 0;
+                bool quoted = false;
+                for (; end < value.Length; end++)
+                {
+                    if (value[end] == '\'') quoted = !quoted;
+                    else if (!quoted && value[end] == '(') depth++;
+                    else if (!quoted && value[end] == ')' && --depth == 0) break;
+                }
+                if (end != value.Length - 1) break;
+                value = value[1..end].Trim();
+            }
+            return value;
         }
 
+        private static bool LosesDefault(Column column) => ConvertDefault(column.Default) == null &&
+            StripParentheses(column.Default ?? "") is { Length: > 0 } value && !value.Equals("NULL", StringComparison.OrdinalIgnoreCase);
     }
 }

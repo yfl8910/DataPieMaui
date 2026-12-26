@@ -47,18 +47,14 @@ internal static partial class SQLiteProcedureScripts
                 string clock="@__DataPieNow";
                 while(variables.Any(v=>v.Name.Equals(clock,StringComparison.OrdinalIgnoreCase)))clock+="_";
                 if(metadata.Locals.Any(p=>p.Initializer!=null))declarations.Add("DECLARE "+clock+" DATETIME2 = GETDATE();");
-                foreach(var local in metadata.Locals)
+                foreach(object step in Steps(metadata))
                 {
+                    if(step is ConditionalAssignment assignment){declarations.Add(AssignmentSql(assignment,variables));continue;}
+                    var local=(Parameter)step;
                     string initial=local.SourceVariable??(local.Initializer switch {null=>DefaultLiteral(local),"GETDATE"=>clock,"YEAR"=>"YEAR("+clock+")","MONTH"=>"MONTH("+clock+")","DAY"=>"DAY("+clock+")",_=>throw new NotSupportedException("Unsupported initializer.")});
                     if(local.SourceVariable!=null && !variables.Any(v=>v.Name.Equals(local.SourceVariable,StringComparison.OrdinalIgnoreCase)))throw new NotSupportedException("Unknown local source variable.");
                     if(local.Offset!=0)initial="("+initial+") + ("+local.Offset.ToString(CultureInfo.InvariantCulture)+")";
                     declarations.Add("DECLARE "+local.Name+" "+ReverseType(local.Type)+" = "+initial+";");
-                }
-                foreach(var assignment in metadata.Assignments)
-                {
-                    if(!variables.Any(v=>v.Name==assignment.Target)||!new[]{"=","<>","!=","<",">","<=",">="}.Contains(assignment.Operator))throw new NotSupportedException("Invalid conditional assignment.");
-                    string expressions=SQLiteToTSql.Body("SELECT "+assignment.Left+", "+assignment.Right+", "+assignment.Expression,variables.Select(v=>v.Name).ToArray());
-                    declarations.Add("IF "+SQLiteToTSql.Expression(assignment.Left)+" "+assignment.Operator+" "+SQLiteToTSql.Expression(assignment.Right)+" SET "+assignment.Target+" = "+SQLiteToTSql.Expression(assignment.Expression)+";");
                 }
                 string parameters=string.Join(",\n",metadata.Parameters.Select(p=>p.Name+" "+ReverseType(p.Type)+(p.HasDefault?" = "+DefaultLiteral(p):"")));
                 result.Add("CREATE OR ALTER PROCEDURE [dbo]."+SqlQueryBuilder.SqlServerName(name)+"\n"+parameters+"\nAS\nBEGIN\nSET NOCOUNT ON;\n"+string.Join("\n",declarations)+"\n"+body+";\nEND;");
@@ -68,6 +64,12 @@ internal static partial class SQLiteProcedureScripts
             {warnings.Add(name+": skipped; "+ex.Message);}
         }
         return result;
+    }
+    private static string AssignmentSql(ConditionalAssignment assignment,List<Parameter> variables)
+    {
+        if(!variables.Any(v=>v.Name==assignment.Target)||!new[]{"=","<>","!=","<",">","<=",">="}.Contains(assignment.Operator))throw new NotSupportedException("Invalid conditional assignment.");
+        string expressions=SQLiteToTSql.Body("SELECT "+assignment.Left+", "+assignment.Right+", "+assignment.Expression,variables.Select(v=>v.Name).ToArray());
+        return "IF "+SQLiteToTSql.Expression(assignment.Left)+" "+assignment.Operator+" "+SQLiteToTSql.Expression(assignment.Right)+" SET "+assignment.Target+" = "+SQLiteToTSql.Expression(assignment.Expression)+";";
     }
     private static string ReverseType(DbType type)=>type switch
     {
