@@ -13,7 +13,7 @@ using System.Threading;
 
 namespace DataPieCore
 {
-    internal readonly record struct ImportReadOptions(bool SampleCsv, bool UseMiniExcel);
+    internal readonly record struct ImportReadOptions(bool SampleCsv, bool UseMiniExcel, bool RefuseUnknownFields = false);
 
     public static class ExcelIO
     {

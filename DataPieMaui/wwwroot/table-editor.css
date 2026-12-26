@@ -17,7 +17,9 @@
 .dialog-body h3 { font-size: 15px; }
 .workspace-session .dialog-actions { border-top: 1px solid var(--border); justify-content: flex-end; }
 .edit-fields { display: grid; gap: 16px; }
-.edit-field { min-width: 0; }
+.edit-field { position: relative; min-width: 0; }
+.edit-field .edit-field-null { position: absolute; top: 0; right: 0; min-height: 0; padding: 0 4px; border-color: transparent; background: transparent; color: var(--muted); font-size: 12px; line-height: 20px; }
+.edit-field .edit-field-null:hover:not(:disabled) { color: var(--green); }
 .editor-dialog[data-wide=true] .edit-fields { gap: 12px 20px; }
 .editor-dialog[data-wide=true] .edit-field textarea { min-height: 44px; }
 .editor-dialog[data-wide=true] .edit-field-long { grid-column: 1 / -1; }

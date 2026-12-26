@@ -66,6 +66,7 @@ internal static class QueryBatch
     {
         int skipped = omitted;
         long? changed = null;
+        long? before = TotalChanges(connection);
         QueryPreview.Execute(connection, command, 1000, cancellation, (running, reader) =>
         {
             do
@@ -87,8 +88,20 @@ internal static class QueryBatch
             return true;
         });
         omitted = skipped;
+        // After statements such as CREATE TABLE, SQLite reports the rows of an earlier statement again.
+        if (changed > 0 && before != null && TotalChanges(connection) == before) changed = 0;
         if (changed != null) affected = (affected ?? 0) + changed;
         return index;
+    }
+
+    // Null for other databases, which count per statement.
+    private static long? TotalChanges(IDbConnection connection)
+    {
+        if (connection is Microsoft.Data.SqlClient.SqlConnection) return null;
+        if (connection.State != ConnectionState.Open) connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT total_changes()";
+        return Convert.ToInt64(command.ExecuteScalar());
     }
 
     /// <summary>Splits SQL that contains nothing but independent queries. Returns null for anything else.</summary>

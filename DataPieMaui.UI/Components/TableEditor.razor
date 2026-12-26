@@ -222,6 +222,11 @@ else if (DialogOpen)
                     : L($"Imported {rows:N0} rows from {files:N0} files. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，当前搜索条件仍有效。");
             }
             catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
+            catch (Exception ex) when (ex is UnknownFieldsException || ex.InnerException is UnknownFieldsException)
+            {
+                import.SkipUnknownFields();
+                dialogError = L(ex) + "\n" + L("Import again to skip these columns.", "再次点击导入，将忽略这些列并继续。");
+            }
             catch (Exception ex) { dialogError = L(ex); }
             if (!import.Attempted) return;
             selected.Clear();

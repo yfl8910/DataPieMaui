@@ -11,6 +11,8 @@ public sealed class RecordDraft
     private readonly DataRow? original;
     private readonly Dictionary<string, string> values = new();
     private readonly HashSet<string> touched = [];
+    // Text that the user set to NULL. An empty text is a value of its own.
+    private readonly HashSet<string> nulls = [];
 
     public RecordDraft(TableEditorSession session, DataRow? original)
     {
@@ -22,7 +24,7 @@ public sealed class RecordDraft
     }
 
     public bool Adding => original == null;
-    public bool Dirty => Adding ? touched.Count > 0 : values.Any(x => x.Value != Original(x.Key));
+    public bool Dirty => Adding ? touched.Count > 0 : values.Any(x => x.Value != Original(x.Key) || IsNull(x.Key) != WasNull(x.Key));
     public bool IsEditable(string column) => Adding ? session.IsInsertable(column) : session.IsEditable(column);
 
     /// <summary>The text of an editable column.</summary>
@@ -33,9 +35,24 @@ public sealed class RecordDraft
         {
             if (!values.ContainsKey(column)) return;
             values[column] = value;
+            nulls.Remove(column);
             touched.Add(column);
             session.HasDraft = Dirty;
         }
+    }
+
+    /// <summary>Whether an edited field is saved as NULL: a field that is empty and was NULL, was set to NULL or has no empty value.</summary>
+    public bool IsNull(string column) => values.TryGetValue(column, out var value) && value.Length == 0
+        && (WasNull(column) || nulls.Contains(column) || session.Data.Columns[column]!.DataType != typeof(string));
+    /// <summary>Whether NULL has to be chosen, because clearing the field leaves an empty text.</summary>
+    public bool CanSetNull(string column) => !Adding && session.Data.Columns[column] is { AllowDBNull: true } field && field.DataType == typeof(string)
+        && IsEditable(column) && !IsNull(column);
+    public void SetNull(string column)
+    {
+        if (!CanSetNull(column)) return;
+        this[column] = "";
+        nulls.Add(column);
+        session.HasDraft = Dirty;
     }
 
     public bool WasNull(string column) => original != null && original.IsNull(column);
@@ -54,12 +71,14 @@ public sealed class RecordDraft
     {
         if (original is not { } row)
         {
-            var inserted = values.Where(x => touched.Contains(x.Key) || session.IsRequiredForInsert(x.Key))
+            // An empty field uses the default of the database or NULL.
+            if (values.FirstOrDefault(x => x.Value.Length == 0 && session.IsRequiredForInsert(x.Key)).Key is { } required)
+                throw new RefusedOperationException($"{required} is required.", $"请填写 {required}。");
+            var inserted = values.Where(x => x.Value.Length > 0)
                 .ToDictionary(x => x.Key, x => session.Parse(x.Key, x.Value, false, forInsert: true));
             return () => session.Insert(inserted);
         }
-        // An untouched NULL stays NULL.
-        var changes = values.ToDictionary(x => x.Key, x => session.Parse(x.Key, x.Value, row.IsNull(x.Key) && x.Value.Length == 0))
+        var changes = values.ToDictionary(x => x.Key, x => session.Parse(x.Key, x.Value, IsNull(x.Key)))
             .Where(x => !Equals(x.Value, row[x.Key])).ToDictionary(x => x.Key, x => x.Value);
         return () => session.Save(row, changes);
     }

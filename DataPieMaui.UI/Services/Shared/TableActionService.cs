@@ -33,14 +33,34 @@ public sealed class TableActionService(WorkspaceContext context)
     internal async Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch)
     {
         long rows = 0;
-        await context.Operations.ImportAsync(cancellation =>
+        await ImportKnownFieldsAsync(readOptions, watch, options => context.Operations.ImportAsync(cancellation =>
         {
             table = Resolve(table);
             using var access = context.Database.OpenAccess();
-            rows = DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, readOptions, cancellation);
-        });
+            rows = DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, options, cancellation);
+        }), () => WorkspaceOperationRunner.ImportStopped);
         watch.Stop();
         context.State.SetStatus($"Import completed · {rows:N0} rows · {watch.Elapsed.TotalSeconds:F1} s.", $"数据导入完成 · 共 {rows:N0} 行 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
+    }
+
+    /// <summary>Asks before columns of a file are skipped because the table does not have them. A folder asks once.</summary>
+    private async Task ImportKnownFieldsAsync(ImportReadOptions options, Stopwatch watch, Func<ImportReadOptions, Task> import, Func<(string English, string Chinese)> stopped)
+    {
+        try { await import(options with { RefuseUnknownFields = true }); }
+        catch (Exception ex) when ((ex as UnknownFieldsException ?? ex.InnerException as UnknownFieldsException) is { } unknown)
+        {
+            watch.Stop();
+            string file = ex is BatchImportException batch ? batch.File : "";
+            if (!await context.Dialogs.ConfirmAsync("Columns not in the table",
+                (file.Length == 0 ? "" : file + "\n") + unknown.Message + "\nTheir data will not be imported." + (file.Length == 0 ? "" : " The same applies to the remaining files."), "Skip them and import",
+                "表中没有的列", (file.Length == 0 ? "" : file + "\n") + unknown.ChineseMessage + "\n这些列的数据不会导入。" + (file.Length == 0 ? "" : "其余文件也按此处理。"), "忽略并导入"))
+            {
+                var (english, chinese) = stopped();
+                throw new StoppedException(english, chinese, ex);
+            }
+            watch.Start();
+            await import(options);
+        }
     }
 
     internal bool HasPendingBatch(string folder, string table)
@@ -82,15 +102,15 @@ public sealed class TableActionService(WorkspaceContext context)
             batches.Add(key, batch = BatchImportProgress.Open(folder));
         watch.Start();
         string type = Type;
-        await context.Operations.ImportAsync(cancellation =>
+        await ImportKnownFieldsAsync(readOptions, watch, options => context.Operations.ImportAsync(cancellation =>
         {
             using var access = DbAccessFactory.CreateBatchImportAccess(key.Connection, type);
-            batch.Run(path => DatabaseOperations.Import(path, key.Table, access, validateLengths, table.Name, readOptions, cancellation), (index, count, name) =>
+            batch.Run(path => DatabaseOperations.Import(path, key.Table, access, validateLengths, table.Name, options, cancellation), (index, count, name) =>
             {
                 cancellation.ThrowIfCancellationRequested();
                 context.State.SetStatus($"Importing {index}/{count}: {name}", $"正在导入 {index}/{count} · {name}");
             });
-        }, () => batch.Stopped);
+        }, () => batch.Stopped), () => batch.Stopped);
         batches.Remove(key);
         watch.Stop();
         context.State.SetStatus($"Batch import completed · {batch.Count:N0} files · {batch.Rows:N0} rows · {watch.Elapsed.TotalSeconds:F1} s.",

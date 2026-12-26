@@ -87,6 +87,8 @@ internal sealed class DatabaseOperations
     /// <summary>Imports one file and returns the number of rows.</summary>
     public static long Import(string path, string table, IDbAccess access, bool validateFieldLengths = false, string? sourceTableName = null, ImportReadOptions options = default, CancellationToken cancellation = default)
     {
+        if (access is SqlServerDbAccess target) target.RefuseUnknownFields = options.RefuseUnknownFields;
+        else if (access is SQLiteDbAccess file) file.RefuseUnknownFields = options.RefuseUnknownFields;
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
             case ".xlsx" when options.UseMiniExcel: return ExcelIO.MiniExcelReaderImport(path, table, access, validateFieldLengths, sourceTableName, cancellation);

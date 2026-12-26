@@ -13,11 +13,11 @@
                             <span>@(rules.IndexOf(rule) == 0 ? "" : L("AND", "且"))</span>
                             <label>@L("Field", "字段")<select value="@rule.Column" @onchange="e => ChangeField(rule, e.Value?.ToString() ?? string.Empty)"><option value="">@L("All text fields", "所有文本字段")</option>@foreach (var field in Fields) { <option value="@field.Name">@(string.IsNullOrEmpty(field.DisplayName) ? field.Name : field.DisplayName)</option> }</select></label>
                             <label>@L("Operator", "运算符")<select value="@rule.Operation" @onchange="e => ChangeOperation(rule, e.Value?.ToString() ?? string.Empty)">@foreach (string operation in Choices(rule)) { <option value="@operation">@FilterOperation(operation)</option> }</select></label>
-                            <button @onclick="() => rules.Remove(rule)" aria-label="@L("Remove condition", "移除条件")">×</button>
                             @if (rule.Operation is not ("IsNull" or "IsNotNull"))
                             {
                                 <AdvancedSearchValues Kind="@Kind(rule)" Operation="@rule.Operation" Values="rule.Values" ValueChanged="v => ChangeValues(rule, v)" Label="@rule.Column" />
                             }
+                            <button @onclick="() => rules.Remove(rule)" aria-label="@L("Remove condition", "移除条件")">×</button>
                         </div>
                     }
                     <button @onclick="AddRule">@L("Add condition", "添加条件")</button>

@@ -1,9 +1,11 @@
 namespace DataPieMaui.Services.Shared;
 
-internal sealed class BatchImportException(string message, string chineseMessage, Exception cause)
+internal sealed class BatchImportException(string message, string chineseMessage, string file, Exception cause)
     : InvalidOperationException(message, cause), DataPieCore.ILocalizedError
 {
     public string ChineseMessage { get; } = chineseMessage;
+    /// <summary>The name of the file that failed.</summary>
+    public string File { get; } = file;
 }
 
 // A retry uses the original file list and resumes at the first uncommitted file.
@@ -45,7 +47,7 @@ internal sealed class BatchImportProgress(string[] files)
                     $"Imported: {Names(imported, "None")}\nFailed: {failed}\nPending: {Names(pending, "None")}\n" +
                     $"Retry this folder and table in the same window to resume.\n{ex.Message}",
                     $"已导入：{Names(imported, "无")}\n失败：{failed}\n待处理：{Names(pending, "无")}\n" +
-                    $"在同一窗口对同一文件夹和表重试，即可继续导入。\n{ex.Chinese()}", ex);
+                    $"在同一窗口对同一文件夹和表重试，即可继续导入。\n{ex.Chinese()}", failed, ex);
             }
             next++;
         }

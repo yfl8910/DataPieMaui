@@ -16,6 +16,7 @@
             }
             else { <input value="@(Draft.Adding ? L("Generated / read-only", "自动生成 / 只读") : Draft.OriginalText(name))" readonly aria-label="@name" /> }
         </label>
+        @if (Draft.CanSetNull(name)) { <button type="button" class="edit-field-null" data-set-null="@name" disabled="@Session.IsBusy" aria-label="@L($"Set {name} to NULL", $"将 {name} 设为 NULL")" @onclick="() => SetNullAsync(name)">@L("Set to NULL", "设为 NULL")</button> }
     </div>
 }
 </div>
@@ -23,7 +24,8 @@
     [Parameter, EditorRequired] public TableEditorSession Session { get; set; } = default!;
     [Parameter, EditorRequired] public RecordDraft Draft { get; set; } = default!;
     [Parameter] public EventCallback OnChange { get; set; }
-    private string? Placeholder(string name) => !Draft.Adding ? Draft.WasNull(name) ? "NULL" : null
+    private Task SetNullAsync(string name) { Draft.SetNull(name); return OnChange.InvokeAsync(); }
+    private string? Placeholder(string name) => !Draft.Adding ? Draft.IsNull(name) ? "NULL" : L("Empty text", "空文本")
         : Session.HasDefault(name) ? L("Database default", "数据库默认值")
         : Session.IsRequiredForInsert(name) ? L("Required", "必填") : L("Leave blank for NULL", "留空表示 NULL");
 }

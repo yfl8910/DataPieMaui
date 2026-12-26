@@ -38,16 +38,22 @@ public static class SearchConditions
                 clauses.Add(column.Expression + " LIKE " + name + " ESCAPE '!'");
                 parameters.Add(new(name, ContainsValue(condition.Text, provider)));
             }
-            else if (column.Type == typeof(DateTime) && DateTime.TryParseExact(condition.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
-            {
-                clauses.Add("(" + column.Expression + " >= " + name + " AND " + column.Expression + " < " + name + "End)");
-                parameters.Add(new(name, day)); parameters.Add(new(name + "End", day.AddDays(1)));
-            }
             else
             {
                 try
                 {
                     object value = ParseValue(condition.Text, column.Type);
+                    if (DateFilter.IsDate(column.Type))
+                    {
+                        int part = 0;
+                        clauses.Add(DateFilter.Build(column.Expression, "=", condition.Text, value, provider, bound =>
+                        {
+                            string id = name + "_" + part++;
+                            parameters.Add(new(id, bound));
+                            return id;
+                        }));
+                        continue;
+                    }
                     clauses.Add(column.Expression + " = " + name); parameters.Add(new(name, value));
                 }
                 catch (Exception ex) when (ex is FormatException or OverflowException)

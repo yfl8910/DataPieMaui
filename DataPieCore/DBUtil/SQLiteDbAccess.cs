@@ -17,6 +17,9 @@ namespace DBUtil
 
         private readonly bool reuseBulkConnection;
 
+        /// <summary>Whether an import stops when the source has columns that the table does not have. They are skipped otherwise.</summary>
+        internal bool RefuseUnknownFields { get; set; }
+
         internal SQLiteDbAccess(string connectionString, bool reuseBulkConnection)
         {
             this.reuseBulkConnection = reuseBulkConnection;
@@ -119,6 +122,16 @@ namespace DBUtil
                 matched.Add(i);
                 blankAsNull[i] = NumericOrDateColumn(destination.Type);
                 kinds[i] = ImportKindOf(destination.Type);
+            }
+            if (RefuseUnknownFields && matched.Count > 0 && matched.Count < names.Length)
+            {
+                // Unlike table_info, this lists generated columns as well.
+                using var all = connection.CreateCommand();
+                all.Transaction = transaction;
+                all.CommandText = "PRAGMA table_xinfo(" + SQLiteName(tableName) + ")";
+                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var columns = all.ExecuteReader()) while (columns.Read()) known.Add(Convert.ToString(columns[1]));
+                UnknownFieldsException.Check(reader, known.Contains);
             }
             if (matched.Count == 0) throw new DataPieCore.RefusedOperationException("No matching columns were found in the destination table.", "文件中没有与目标表同名的字段。请检查文件首行的字段名和所选的目标表。");
             var ordinals = matched.Where(i => !string.Equals(names[i], identity, StringComparison.OrdinalIgnoreCase)).ToArray();

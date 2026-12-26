@@ -13,28 +13,38 @@ internal sealed class TableEditorImport(TableEditorSession session, IDesktopServ
     public bool Attempted { get; private set; }
     public (string English, string Chinese) Stopped => batch?.Stopped ?? WorkspaceOperationRunner.ImportStopped;
 
+    // The file or folder whose unknown columns the user agreed to skip.
+    private string? accepted;
+    private string Source => Options.Batch ? Options.Folder : Options.Path;
+    /// <summary>Lets the next run of the same file or folder skip columns that the table does not have.</summary>
+    public void SkipUnknownFields() => accepted = Source;
+
     /// <summary>Returns the number of files and rows.</summary>
     public (int Files, long Rows) Run(CancellationToken cancellation)
     {
         Attempted = false;
         batch = null;
+        var readOptions = Options.ReadOptions with { RefuseUnknownFields = accepted != Source };
         if (!Options.Batch)
         {
             if (!File.Exists(Options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
-            return (1, ImportFile(Options.Path));
+            long imported = ImportFile(Options.Path);
+            accepted = null;
+            return (1, imported);
         }
         string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Options.Folder));
         if (!batches.TryGetValue(folder, out batch))
             batches.Add(folder, batch = BatchImportProgress.Open(folder));
         batch.Run(ImportFile);
         batches.Remove(folder);
+        accepted = null;
         return (batch.Count, batch.Rows);
 
         long ImportFile(string path)
         {
             Attempted = true;
             long rows = 0;
-            session.Import((access, target, table) => rows = DatabaseOperations.Import(path, target, access, Options.ValidateLengths, table, Options.ReadOptions, cancellation));
+            session.Import((access, target, table) => rows = DatabaseOperations.Import(path, target, access, Options.ValidateLengths, table, readOptions, cancellation));
             return rows;
         }
     }

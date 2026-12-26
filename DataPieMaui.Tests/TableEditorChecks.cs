@@ -378,7 +378,7 @@ internal static class TableEditorChecks
                 await editor.SaveAsync(); editor.Render();
                 Check(!rendered.ToHtmlString().Contains("aria-modal") && !session.HasDraft && session.Data.Rows.Count == 2, "Insert did not close and refresh");
                 var inserted = session.Data.Rows.Cast<DataRow>().Single(r => (string)r["Name"] == "new row");
-                Check((string)inserted["Optional"] == "" && (string)inserted["Note"] == "default note", "Empty text or untouched default changed");
+                Check(inserted.IsNull("Optional") && (string)inserted["Note"] == "default note", "An empty field was not left to the database");
             });
             session.Data.Dispose();
         });

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using Microsoft.Data.SqlClient;
 using DataPieCore;
 
@@ -23,6 +24,9 @@ namespace DBUtil
         public IDbConnection conn { get; }
 
         private readonly bool reuseBulkConnection;
+
+        /// <summary>Whether an import stops when the source has columns that the table does not have. They are skipped otherwise.</summary>
+        internal bool RefuseUnknownFields { get; set; }
 
         internal SqlServerDbAccess(string connectionString, bool reuseBulkConnection)
         {
@@ -117,6 +121,9 @@ namespace DBUtil
             using (var schemaReader = ReadSchema(schemaCmd))
             {
                 using var schema = schemaReader.GetSchemaTable();
+                var known = Enumerable.Range(0, schemaReader.FieldCount).Select(schemaReader.GetName).ToHashSet(StringComparer.Ordinal);
+                if (RefuseUnknownFields && Enumerable.Range(0, reader.FieldCount).Any(i => known.Contains(reader.GetName(i))))
+                    UnknownFieldsException.Check(reader, known.Contains);
                 for (int i = 0; i < schemaReader.FieldCount; i++)
                 {
                     if (schema.Rows[i]["IsAutoIncrement"] is true) continue;

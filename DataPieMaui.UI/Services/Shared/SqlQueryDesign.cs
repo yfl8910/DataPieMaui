@@ -1,4 +1,5 @@
 using DataPieCore;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace DataPieMaui.Services.Shared;
@@ -44,7 +45,9 @@ public static class SqlDesignRelationships
         foreach (var earlier in design.Tables.TakeWhile(t => t.Id != added.Id))
         {
             var earlierColumns = earlier.Columns.ToLookup(c => c.Name, StringComparer.OrdinalIgnoreCase);
-            foreach (var left in earlier.Columns.Where(c => !c.Name.Equals("Id", StringComparison.OrdinalIgnoreCase)
+            // A key shared by two copies of one table would match every row with many others.
+            bool sameTable = earlier.Name == added.Name && earlier.Schema == added.Schema;
+            foreach (var left in earlier.Columns.Where(c => !sameTable && !c.Name.Equals("Id", StringComparison.OrdinalIgnoreCase)
                 && KeySuffixes.Any(s => c.Name.EndsWith(s, StringComparison.OrdinalIgnoreCase))))
                 Add(earlier, Unique(earlierColumns, left.Name), Unique(addedColumns, left.Name), 1);
             var earlierId = Unique(earlierColumns, "Id");
@@ -92,6 +95,29 @@ public static partial class SqlDesignBuilder
     [GeneratedRegex(@"\A[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex NumberLiteral();
 
+    // A value without a time means the whole day, because the column may hold times as well.
+    private static string DateCondition(string field, string operation, string text, bool sqlServer)
+    {
+        if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.NoCurrentDateDefault, out var value) || value.Year < 1753 || value.Date == DateTime.MaxValue.Date)
+            throw new InvalidOperationException("Enter a date such as 2026-01-31 or 2026-01-31 08:30.");
+        string Day(DateTime day) => "'" + day.ToString(sqlServer ? "yyyyMMdd" : "yyyy-MM-dd", CultureInfo.InvariantCulture) + "'";
+        if (!text.Contains(':'))
+        {
+            string start = Day(value), end = Day(value.AddDays(1));
+            return operation switch
+            {
+                "=" => $"{field} >= {start} AND {field} < {end}",
+                "<>" => $"({field} < {start} OR {field} >= {end})",
+                ">" => $"{field} >= {end}",
+                "<=" => $"{field} < {end}",
+                _ => $"{field} {operation} {start}"
+            };
+        }
+        if (sqlServer) return $"{field} {operation} '{value.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)}'";
+        // SQLite keeps dates as text in several forms. The function brings them into one.
+        return $"strftime('%Y-%m-%d %H:%M:%f', {field}) {operation} '{value.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)}'";
+    }
+
     public static string Build(SqlQueryDesign design, string provider)
     {
         if (design.Tables.Count == 0 || design.Outputs.Count == 0)
@@ -125,6 +151,11 @@ public static partial class SqlDesignBuilder
             string left = Field(condition.Table, condition.Field) + " " + condition.Operator;
             if (condition.Operator is "IS NULL" or "IS NOT NULL") { conditions.Add(left); continue; }
             string value = condition.Value;
+            if (condition.Operator != "LIKE" && (column.Type == typeof(DateTime) || column.Type == typeof(DateTimeOffset)))
+            {
+                conditions.Add(DateCondition(Field(condition.Table, condition.Field), condition.Operator, value, provider == DatabaseTypes.SqlServer));
+                continue;
+            }
             if (Type.GetTypeCode(column.Type) is TypeCode.Byte or TypeCode.SByte or TypeCode.Int16 or TypeCode.UInt16 or TypeCode.Int32 or TypeCode.UInt32 or TypeCode.Int64 or TypeCode.UInt64 or TypeCode.Single or TypeCode.Double or TypeCode.Decimal)
             {
                 value = value.Trim();

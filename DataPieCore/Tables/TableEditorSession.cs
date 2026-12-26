@@ -30,6 +30,9 @@ public sealed class TableEditorSession : IDisposable
     private long? sqliteSchemaVersion;
     private readonly string rowIdAlias = "__editor_" + Guid.NewGuid().ToString("N");
     private readonly Dictionary<DataRow, object> rowIds = new();
+    // SQLite keeps dates and decimals in several forms that read as the same value. The stored form finds the record again.
+    private IReadOnlyList<string> storedColumns = Array.Empty<string>();
+    private readonly Dictionary<DataRow, Dictionary<string, object>> storedValues = new();
     private readonly Dictionary<string, (string SqlType, bool ReadOnly, int Size)> metadata = new();
     private readonly HashSet<string> insertable = new(StringComparer.Ordinal);
     private readonly HashSet<string> defaults;
@@ -267,7 +270,10 @@ public sealed class TableEditorSession : IDisposable
             backwards = page < Page;
             offset = 0;
         }
-        string projection = sqliteRowId == null ? "*" : $"{Quote(sqliteRowId)} AS {Quote(rowIdAlias)},*";
+        var stored = !sqlite ? Array.Empty<string>() : schemaVersion == sqliteSchemaVersion ? storedColumns : ReadStoredColumns(access.conn);
+        // Without its column type a value is returned as it is stored.
+        string projection = string.Concat((sqliteRowId == null ? Array.Empty<string>() : new[] { $"{Quote(sqliteRowId)} AS {Quote(rowIdAlias)}," })
+            .Concat(stored.Select((name, i) => $"+{Quote(name)} AS {Quote(StoredAlias(i))},"))) + "*";
         command.CommandText = sqlite
             ? $"SELECT {projection} FROM {destination}{filter} ORDER BY {order} LIMIT {PageSize + 1} OFFSET {offset}"
             : $"SELECT * FROM {destination}{filter} ORDER BY {order} OFFSET {offset} ROWS FETCH NEXT {PageSize + 1} ROWS ONLY";
@@ -287,7 +293,7 @@ public sealed class TableEditorSession : IDisposable
             next = Reversed(next);
             hasNext = true;
         }
-        ShowRows(next);
+        ShowRows(next, stored);
         if (fields != null)
         {
             metadata.Clear(); foreach (var entry in fields.Info) metadata.Add(entry.Key, entry.Value);
@@ -349,7 +355,7 @@ public sealed class TableEditorSession : IDisposable
 
     private bool HasCurrentColumns(IDataReader reader)
     {
-        int firstColumn = sqliteRowId == null ? 0 : 1;
+        int firstColumn = Enumerable.Range(0, reader.FieldCount).TakeWhile(i => IsHelper(reader.GetName(i))).Count();
         return reader.FieldCount == Data.Columns.Count + firstColumn
             && Data.Columns.Cast<DataColumn>().Select((column, i) => (column, Index: i + firstColumn))
                 .All(item => item.column.ColumnName == reader.GetName(item.Index) && item.column.DataType == reader.GetFieldType(item.Index));
@@ -363,7 +369,7 @@ public sealed class TableEditorSession : IDisposable
         for (int i = 0; i < reader.FieldCount; i++)
         {
             string name = reader.GetName(i);
-            if (name == rowIdAlias) continue;
+            if (IsHelper(name)) continue;
             DataRow info = schema.Rows[i];
             bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
             string type = sqlite ? reader.GetDataTypeName(i).ToLowerInvariant() : SqlServerValueReader.IsClrType(reader.GetDataTypeName(i)) ? ClrType
@@ -385,7 +391,11 @@ public sealed class TableEditorSession : IDisposable
             if (databaseType != DatabaseTypes.SQLite) { next.Load(reader); return next; }
             // DataTable.Load imports provider constraints, including VARCHAR(n) lengths
             // and key comparisons that need not match SQLite's rules. Preserve every row.
-            for (int i = 0; i < reader.FieldCount; i++) next.Columns.Add(reader.GetName(i), reader.GetFieldType(i));
+            for (int i = 0; i < reader.FieldCount; i++) 
+            {
+                string name = reader.GetName(i);
+                next.Columns.Add(name, IsHelper(name) && name != rowIdAlias ? typeof(object) : reader.GetFieldType(i));
+            }
             while (reader.Read())
             {
                 var values = new object[reader.FieldCount];
@@ -439,10 +449,38 @@ public sealed class TableEditorSession : IDisposable
         return ascending;
     }
 
-    // Keeps the rowids aside and shows the rows.
-    private void ShowRows(DataTable next)
+    private string StoredAlias(int index) => rowIdAlias + "_" + index;
+    private bool IsHelper(string column) => column.StartsWith(rowIdAlias, StringComparison.Ordinal);
+
+    // Text, whole numbers and binary data have one form only.
+    private IReadOnlyList<string> ReadStoredColumns(IDbConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA table_xinfo(" + destination + ")";
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read())
+        {
+            string type = Convert.ToString(reader.GetValue(2)) ?? "";
+            bool hidden = Convert.ToInt32(reader.GetValue(6)) == 1;
+            if (!hidden && new[] { "DATE", "TIME", "DEC", "NUM", "REAL", "FLOA", "DOUB", "MONEY", "CURR" }.Any(part => type.Contains(part, StringComparison.OrdinalIgnoreCase)))
+                names.Add(reader.GetString(1));
+        }
+        return names;
+    }
+
+    // Keeps the rowids and stored values aside and shows the rows.
+    private void ShowRows(DataTable next, IReadOnlyList<string> stored)
     {
         rowIds.Clear();
+        storedValues.Clear();
+        storedColumns = stored;
+        if (stored.Count > 0)
+        {
+            foreach (DataRow row in next.Rows)
+                storedValues.Add(row, stored.Select((name, i) => (name, Value: row[StoredAlias(i)])).ToDictionary(item => item.name, item => item.Value));
+            for (int i = 0; i < stored.Count; i++) next.Columns.Remove(StoredAlias(i));
+        }
         if (sqliteRowId != null)
         {
             foreach (DataRow row in next.Rows) rowIds.Add(row, row[rowIdAlias]);
@@ -603,7 +641,7 @@ public sealed class TableEditorSession : IDisposable
         using var command = access.conn.CreateCommand(); command.Transaction = transaction; command.CommandTimeout = 30;
         foreach (var value in values)
         {
-            var parameter = command.CreateParameter(); parameter.ParameterName = "@p" + command.Parameters.Count; parameter.Value = value.Value ?? DBNull.Value;
+            var parameter = command.CreateParameter(); parameter.ParameterName = "@p" + command.Parameters.Count; parameter.Value = StoredForm(value.Key, value.Value ?? DBNull.Value, null);
             if (parameter is SqlParameter sql && Enum.TryParse<SqlDbType>(metadata[value.Key].SqlType, true, out var type)) sql.SqlDbType = type;
             command.Parameters.Add(parameter);
         }
@@ -624,6 +662,11 @@ public sealed class TableEditorSession : IDisposable
         if (!CanEdit || !ReferenceEquals(row.Table, Data) || row.RowState != DataRowState.Unchanged)
             throw new RefusedOperationException("Reload the table before editing this record.", "请先刷新表，再编辑这条记录。");
     }
+    // A SQLite date without a time stays without one, so that it equals the other dates of the column.
+    private object StoredForm(string column, object value, object before)
+        => databaseType == DatabaseTypes.SQLite && value is DateTime date && date.TimeOfDay == TimeSpan.Zero && (metadata[column].SqlType == "date" || before is string { Length: 10 })
+            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value;
+
     private void Write(IReadOnlyList<DataRow> originals, IReadOnlyDictionary<string, object> changes)
     {
         using var access = DbAccessFactory.Create(connectionString, databaseType);
@@ -646,10 +689,13 @@ public sealed class TableEditorSession : IDisposable
                     sql.SqlDbType = type switch { SqlDbType.Text => SqlDbType.VarChar, SqlDbType.NText => SqlDbType.NVarChar, SqlDbType.Image => SqlDbType.VarBinary, _ => type };
                 command.Parameters.Add(parameter); return name;
             }
-            string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, c.Value)));
+            var stored = storedValues.GetValueOrDefault(original);
+            string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, StoredForm(c.Key, c.Value, stored?.GetValueOrDefault(c.Key)))));
             // Compare the entire original row, including rowversion. Any conflict rolls back the batch.
             string predicate = string.Join(" AND ", Data.Columns.Cast<DataColumn>().Where(CanCompare).Select(c =>
             {
+                if (stored != null && stored.TryGetValue(c.ColumnName, out var exact))
+                    return Quote(c.ColumnName) + (exact is DBNull ? " IS NULL" : (exact is string ? " COLLATE BINARY=" : "=") + Parameter(c.ColumnName, exact));
                 if (original.IsNull(c)) return Quote(c.ColumnName) + " IS NULL";
                 string value = Parameter(c.ColumnName, original[c]);
                 // SQL Server cannot compare the old text, ntext and image types directly.
