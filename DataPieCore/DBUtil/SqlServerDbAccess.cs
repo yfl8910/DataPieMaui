@@ -61,6 +61,7 @@ namespace DBUtil
                         // A negative count means that nothing was counted.
                         if (count >= 0) affected = Math.Max(affected, 0) + count;
                     }
+                OpenTransaction.Refuse(conn);
                 return affected;
             }
             catch

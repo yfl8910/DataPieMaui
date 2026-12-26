@@ -49,6 +49,7 @@ internal static class QueryBatch
                 }
                 catch (Exception ex) when (sqlServer ? SqlErrorLocation.MarkLine(ex, sql, part, batch, batches.Count) : SqlErrorLocation.Mark(ex, part, i, parts.Count)) { throw; }
             }
+            OpenTransaction.Refuse(access.conn);
             // The only statement still shows an empty result.
             if (items.Count == 0) items.Add(new(QueryPreviewResult.FromRows([], [], [], false), sql, 0));
         }

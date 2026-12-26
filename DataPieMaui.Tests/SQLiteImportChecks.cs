@@ -78,6 +78,22 @@ internal static class SQLiteImportChecks
             Check(Convert.ToInt64(count[0]) == 4 && Convert.ToInt64(count[1]) == 2 && Convert.ToDouble(count[2]) == 4, "Excel import with numeric blanks failed");
             return Task.CompletedTask;
         });
+        await test("Numbers imported into SQLite text columns are written without a decimal point or exponent", () =>
+        {
+            var excel = Path.Combine(root, "text-numbers.xlsx");
+            MiniExcelLibs.MiniExcel.SaveAs(excel, new[] { new Dictionary<string, object?> { ["Code"] = 1001d, ["Phone"] = 13800138000d, ["Card"] = 622202123456789000d, ["Price"] = 1.5, ["Rate"] = 0.00001, ["Negative"] = -20d, ["Text"] = "007.0", ["Amount"] = 3d, ["Loose"] = 4d } }, sheetName: "T");
+            foreach (string password in new[] { "", "pw" })
+                foreach (bool mini in new[] { false, true })
+                {
+                    var text = new SQLiteConnectionStringBuilder { DataSource = Path.Combine(root, $"text-numbers{password}{mini}.db"), Pooling = false, FailIfMissing = false }; if (password.Length > 0) text.Password = password;
+                    using var target = DbAccessFactory.Create(text.ToString(), "SQLITE");
+                    target.ExecuteSql("CREATE TABLE T(Code TEXT, Phone VARCHAR(20), Card NVARCHAR(30), Price TEXT, Rate CLOB, Negative TEXT, Text TEXT, Amount REAL, Loose)");
+                    DatabaseOperations.Import(excel, "T", target, options: new ImportReadOptions(false, mini));
+                    using var reader = target.GetDataReader("SELECT Code||'|'||Phone||'|'||Card||'|'||Price||'|'||Rate||'|'||Negative||'|'||Text||'|'||typeof(Amount)||'|'||typeof(Loose) FROM T"); reader.Read();
+                    Check(reader.GetString(0) == "1001|13800138000|622202123456789000|1.5|0.00001|-20|007.0|real|real", "Wrong text: " + reader.GetString(0));
+                }
+            return Task.CompletedTask;
+        });
         await test("SQLite import errors identify the data row and roll back the file", () =>
         {
             var path = Path.Combine(root,"blank-rollback.db");

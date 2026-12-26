@@ -88,7 +88,7 @@ Click **Show structure**, then switch between **Columns** and **Indexes**:
 
 The complete SQL is shown before it runs. If the database rejects a change, everything is rolled back and your input is kept. Enclose text defaults in single quotes, for example `'New'`. Close the table's editing tab before changing its structure.
 
-In SQLite, changing a type, default, or empty-value rule rebuilds the table, which can take a while for large tables. A change to a numeric type is refused if it would alter codes with leading zeros, numbers longer than 15 digits, or non-numeric text. SQL Server converts data by its own rules, for example rounding when decimal places are reduced, and there is no automatic backup. After a rename, update SQL Server views, procedures, and external programs yourself.
+In SQLite, changing a type, default, or empty-value rule rebuilds the table, which can take a while for large tables. A change to a numeric type is refused if it would alter codes with leading zeros, numbers longer than 15 digits, or non-numeric text. A change to a date type is refused if the column holds empty text or dates that cannot be read, such as `2026/1/31`; write them like `2026-01-31` or set them to NULL first. SQL Server converts data by its own rules, for example rounding when decimal places are reduced, and there is no automatic backup. After a rename, update SQL Server views, procedures, and external programs yourself.
 
 **Clear data** preserves the table structure; **Drop table** deletes the structure and data. Check the destination database and object in the confirmation dialog.
 
@@ -110,6 +110,8 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
    Put quotes around text and dates in the SQL; quotes inside a value are handled. Numbers and lists such as `1,2,3` need no quotes and are used exactly as typed, so check the complete statement in the window before running it. Changes to data still ask first. A saved statement is offered for the current database only, unless you offer it for all databases of the same type. The SQL and the values used last are saved on this computer as plain text; do not include passwords.
 
    Press **Ctrl+F** to find and **Ctrl+H** to replace, or click **More → Find and replace**. Enter goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar. **Ctrl+Z** undoes a replacement.
+
+   When you use `BEGIN TRAN` (`BEGIN` in SQLite), include `COMMIT` in the same run. If it is missing, a message says so and the changes in the transaction are rolled back.
 
    To delete or update many rows in SQL Server, click **More → Run in batches**. It splits one `DELETE` or `UPDATE` into small batches that are committed one by one, which keeps the log small and affects other users less:
    - A saved `DELETE` or `UPDATE` can run this way too: choose it in **Saved SQL**, fill in the values, and click **Run in batches**.

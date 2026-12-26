@@ -95,6 +95,11 @@ internal static class MultiResultChecks
             query.Sql = string.Join(";", Enumerable.Range(1, 23).Select(i => "SELECT " + i)); await Within(page.PreviewTextAsync(null));
             Check(results.Items.Count == QueryBatch.MaxResults && results.Omitted == 3 && query.Message.Contains("3 more"), "Too many results were kept or not announced");
 
+            // The results show what the transaction did, but its changes are gone.
+            query.Sql = "BEGIN; DELETE FROM B; SELECT COUNT(*) N FROM B"; await Confirmed();
+            Check(query.Error!.Contains("without COMMIT") && results.Items.Count == 1 && Convert.ToInt32(results.Items[0].GetValue(0, 0)) == 0 && Convert.ToInt32(Scalar("SELECT COUNT(*) FROM B")) == 3, "A missing COMMIT was not reported: " + query.Error);
+            query.Sql = "BEGIN; DELETE FROM B WHERE Name='c'; COMMIT"; await Confirmed(); Check(query.Error == null && Convert.ToInt32(Scalar("SELECT COUNT(*) FROM B")) == 2, "A complete transaction was refused");
+
             // Nothing shows when the first result is ready, so a slow computer gets more time.
             foreach (int wait in new[] { 500, 2000, 8000 })
             {
@@ -104,6 +109,24 @@ internal static class MultiResultChecks
             Check(results.Items.Count == 1 && query.Error == null && query.Message.Contains("canceled") && query.Message.Contains("1"), "Canceling lost the finished result");
         });
 
+        await test("Running SQL without the COMMIT of its transaction is reported and changes nothing", () =>
+        {
+            foreach (string password in new[] { "", "pw" })
+            {
+                var text = new System.Data.SQLite.SQLiteConnectionStringBuilder { DataSource = Path.Combine(root, "open-transaction" + password + ".db"), Pooling = false, FailIfMissing = false }; if (password.Length > 0) text.Password = password;
+                using var access = DBUtil.DbAccessFactory.Create(text.ToString(), "SQLITE");
+                access.ExecuteSql("CREATE TABLE T(A INTEGER); INSERT INTO T VALUES(1),(2)");
+                long Rows() { using var reader = access.GetDataReader("SELECT COUNT(*) FROM T"); reader.Read(); return reader.GetInt64(0); }
+                foreach (string open in new[] { "BEGIN; DELETE FROM T", "SAVEPOINT s; DELETE FROM T" })
+                {
+                    try { access.ExecuteSql(open); throw new Exception("Not reported: " + open); } catch (RefusedOperationException ex) { Check(ex.ChineseMessage.Contains("COMMIT"), "Wrong message"); }
+                    Check(Rows() == 2, "The open transaction was kept");
+                }
+                access.ExecuteSql("BEGIN; DELETE FROM T WHERE A=1; COMMIT"); access.ExecuteSql("BEGIN; DELETE FROM T; ROLLBACK");
+                Check(Rows() == 1, "A complete transaction was handled wrongly");
+            }
+            return Task.CompletedTask;
+        });
         await test("A backup reports progress and can be canceled without leaving a file", async () =>
         {
             string big = Path.Combine(root, "big.db"), cipher = Path.Combine(root, "big-cipher.db"), password = "p;'w";

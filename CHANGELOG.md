@@ -20,6 +20,7 @@ Changes since 3.1.0, to be included in the next version.
 - When one of several statements fails, its number and line are shown, and **Select in editor** takes you there (SQL Server: only the approximate line).
 - Large SQLite scripts run faster: 40,000 statements take about 0.2 seconds instead of about 48. A script stops at the first error.
 - **Saved SQL** can be exported to a file and imported on another computer. The values used last are left out by default.
+- If SQL starts a transaction without `COMMIT`, a message says that its changes were rolled back, instead of reporting success.
 - In the SQL designer, a date without a time means the whole day, and text that is not a date is reported.
 
 ### Import and export
@@ -29,6 +30,7 @@ Changes since 3.1.0, to be included in the next version.
 - Imports and exports can be canceled. A canceled export leaves no incomplete file and keeps the existing one. A canceled import undoes the current file; files already finished in a folder import are kept.
 - If a file has columns that the table does not have, they are listed first and skipped only after you agree.
 - SQLite imports check numbers and dates. If a value is not valid, its row and column are shown and nothing from the file is written.
+- Numbers from Excel no longer get an extra `.0` in SQLite text columns, for example codes and phone numbers.
 - Folder imports skip the temporary `~$` files that Excel creates while a workbook is open.
 
 ### Table editing and stored procedures
@@ -36,6 +38,7 @@ Changes since 3.1.0, to be included in the next version.
 - Double-click a row to edit it. Text fields can be **Set to NULL**.
 - Slow searches, paging, and refreshes of large tables can be canceled; the previous records are still shown.
 - **Check dates** finds and repairs dates that SQLite cannot read, so that the table opens again.
+- Before a SQLite column is changed to a date type, its values are checked. The change is refused if a date cannot be read, because the whole table could no longer be opened.
 - Searching for a date without a time finds records at any time of that day.
 - Stored procedures show progress and can be canceled. SQLite procedures can run with parameters.
 

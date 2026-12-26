@@ -76,6 +76,9 @@ internal static class GoScriptChecks
                 const string definition = "SELECT 1\nGO\n\nCREATE PROC Bad AS\nSELECT 1\nSELEC 2 FROM";
                 Check(SqlErrorPlace.Find(Error(definition, query)!, definition, definition, 0) is { Batch: 2, Line: 6, WholeBatch: false }, "The line in a definition was not shown: " + SqlErrorPlace.Find(Error(definition, query)!, definition, definition, 0));
                 // A transaction lasts over several batches and does not survive an error.
+                foreach (string open in new[] { "BEGIN TRAN; INSERT T VALUES(77)", "SET IMPLICIT_TRANSACTIONS ON; INSERT T VALUES(77)", "BEGIN TRAN\nGO\nINSERT T VALUES(77)" })
+                    Check(Error(open, query) is DataPieCore.RefusedOperationException missing && missing.Message.Contains("without COMMIT") && Value("SET LOCK_TIMEOUT 2000; SELECT COUNT(*) FROM T WHERE A=77") == "0", "A missing COMMIT was not reported: " + open);
+                Check(Error("BEGIN TRAN; INSERT T VALUES(77); ROLLBACK", query) == null, "A transaction that was rolled back was reported");
                 Execute("BEGIN TRAN\nGO\nINSERT T VALUES(8)\nGO\nCOMMIT");
                 Check(Error("BEGIN TRAN\nGO\nINSERT T VALUES(9)\nGO\nSELECT 1/0\nGO\nCOMMIT", query) is SqlException && Value("SET LOCK_TIMEOUT 2000; SELECT COUNT(*) FROM T WHERE A=9") == "0" && Value("SELECT COUNT(*) FROM T WHERE A=8") == "1", "A transaction over several batches was lost or left open");
                 Execute("DELETE FROM T WHERE A=8");

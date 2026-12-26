@@ -55,6 +55,7 @@ namespace DBUtil
                     // A negative count means that nothing was counted.
                     if (count >= 0) affected = Math.Max(affected, 0) + count;
                 }
+                OpenTransaction.Refuse(conn);
                 return affected;
             }
             finally
@@ -182,7 +183,7 @@ namespace DBUtil
             return rowNumber;
         }
 
-        private enum ImportKind { Any, Integer, Number, Date, Time }
+        private enum ImportKind { Any, Integer, Number, Date, Time, Text }
         /// <summary>Null if the column does not hold dates or times, and otherwise whether it holds times only.</summary>
         internal static bool? DateColumn(string declaredType) => ImportKindOf(declaredType) switch { ImportKind.Date => false, ImportKind.Time => true, _ => null };
 
@@ -191,6 +192,7 @@ namespace DBUtil
         {
             var type = declaredType.ToUpperInvariant();
             if (type.Contains("INT")) return ImportKind.Integer;
+            if (type.Contains("CHAR") || type.Contains("CLOB") || type.Contains("TEXT")) return ImportKind.Text;
             if (!NumericOrDateColumn(type)) return ImportKind.Any;
             if (type.Contains("DATE") || type.Contains("TIMESTAMP")) return ImportKind.Date;
             if (type.Contains("TIME")) return ImportKind.Time;
@@ -201,8 +203,17 @@ namespace DBUtil
         private static object CheckValue(object value, ImportKind kind)
         {
             if (kind is ImportKind.Date or ImportKind.Time) return ReadableDate(value, kind);
+            if (kind == ImportKind.Text) return value is double or float ? NumberText((IFormattable)value) : value;
             if (kind != ImportKind.Any) CheckNumber(value, kind);
             return value;
+        }
+
+        // Excel keeps every number as a floating-point number, which SQLite would write as 1001.0 in a text column.
+        private static string NumberText(IFormattable number)
+        {
+            string text = number.ToString(null, CultureInfo.InvariantCulture);
+            return text.Contains('E') && decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal exact) && Math.Abs(exact) >= 0.00000000001m
+                ? exact.ToString("0.############################", CultureInfo.InvariantCulture) : text;
         }
 
         private static readonly string[] Times = { " HH:mm", " HH:mm:ss", " HH:mm:ss.FFFFFFF", "'T'HH:mm", "'T'HH:mm:ss", "'T'HH:mm:ss.FFFFFFF" };

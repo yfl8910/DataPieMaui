@@ -116,10 +116,23 @@ internal static class TableStructureChecks
             Rejects(() => orders.Execute(orders.EditColumn(code, Spec(code, type: "NUMERIC"))), "Long number was converted", "leading zeros");
             Query("UPDATE Orders SET Code='abc' WHERE Id=1");
             Rejects(() => orders.Execute(orders.EditColumn(code, Spec(code, type: "INTEGER"))), "Text was mixed into numbers", "not numbers");
+            foreach (string date in new[] { "2026/1/31", "", "N/A" })
+            {
+                Query($"UPDATE Orders SET Code='{date}' WHERE Id=1"); Query("UPDATE Orders SET Code='2026-01-31 08:30:0' || Id WHERE Id<>1");
+                foreach (string type in new[] { "DATE", "DATETIME", "TIME" })
+                    Rejects(() => orders.Execute(orders.EditColumn(code, Spec(code, type: type))), "An unreadable date was accepted", date.Length == 0 ? "1 values are not dates that SQLite can read, such as empty text" : $"1 values are not dates that SQLite can read, for example \"{date}\"");
+            }
+            Query("UPDATE Orders SET Code='x' || Id WHERE Id<>1");
             Query("UPDATE Orders SET Code=NULL WHERE Id=1");
             Rejects(() => orders.Execute(orders.EditColumn(code, Spec(code, nullable: false))), "NULL rows were accepted", "no value");
             Check((string)Query("SELECT group_concat(sql) FROM sqlite_schema")! == before && Query("SELECT Code FROM Orders WHERE Id=1") is DBNull, "Failed edit changed the database");
             Query("UPDATE Orders SET Code='9' WHERE Id=1"); Query("UPDATE Orders SET Code=Id+11 WHERE Id<>1");
+            string numbers = (string)Query("SELECT group_concat(Code) FROM Orders")!;
+            Query("CREATE TABLE Days(Id INTEGER PRIMARY KEY, D TEXT)"); Query("INSERT INTO Days VALUES(1,'2026-01-31'),(2,'2026-01-31 08:30:00'),(3,'20260131'),(4,NULL)");
+            var days = new TableStructure(connection, "SQLITE", null, "Days"); var day = Read("Days", "D");
+            days.Execute(days.EditColumn(day, Spec(day, type: "DATETIME")));
+            Check(Convert.ToInt32(Query("SELECT COUNT(D) FROM Days")) == 3 && Query("SELECT D FROM Days WHERE Id=2") is DateTime { Hour: 8 }, "Readable dates were refused or changed"); Query("DROP TABLE Days");
+            Check((string)Query("SELECT group_concat(Code) FROM Orders")! == numbers, "Another table changed");
             orders.Execute(orders.EditColumn(code, Spec(code, type: "INTEGER", nullable: false, value: "0")));
             Check((string)Query("SELECT typeof(Code) FROM Orders WHERE Id=1")! == "integer" && Read("Orders", "Code") is { IsNullable: false, Default: "0" }, "Safe conversion failed");
             var id = Read("Orders", "Id");

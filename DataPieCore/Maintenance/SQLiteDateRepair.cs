@@ -83,7 +83,7 @@ public static partial class SQLiteDateRepair
         return monthFirst == dayFirst ? null : monthFirst;
     }
 
-    private static bool IsReadable(string text)
+    internal static bool IsReadable(string text)
     {
         // Most values are like this, and the driver tries many forms.
         if (DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
@@ -136,7 +136,7 @@ public static partial class SQLiteDateRepair
     }
 
     // Read as text, because the driver would refuse the values. Binary values are left alone.
-    private static string AsText(string column) => $"CASE WHEN typeof({SQLiteName(column)})<>'blob' THEN CAST({SQLiteName(column)} AS TEXT) END";
+    internal static string AsText(string column) => $"CASE WHEN typeof({SQLiteName(column)})<>'blob' THEN CAST({SQLiteName(column)} AS TEXT) END";
 
     public static DateCheck Check(string connectionString, string table, CancellationToken cancellation = default)
     {
