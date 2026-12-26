@@ -50,6 +50,8 @@ public static class MigrationMessages
         // Default values
         ("default value {0} is not supported; created without it", "不支持默认值 {0}，建表时没有加上"),
         ("SQLite default omitted; translate it manually", "没有带上 SQLite 默认值，请手动补上"),
+        // Numbers
+        ("values rounded because SQLite stores about 15 digits: {0}", "{0} 个数字超过 SQLite 能保存的位数（约 15 位），已近似保存"),
         // Indexes
         ("{0} indexes are not supported by SQLite", "SQLite 不支持 {0} 索引"),
         ("values are no longer unique after conversion; created as a non-unique index", "转换后的值有重复，已建成普通索引"),

@@ -117,6 +117,7 @@ namespace DBUtil
             var destinationColumns = new HashSet<string>(StringComparer.Ordinal);
             var lengthLimits = new Dictionary<string, int>(StringComparer.Ordinal);
             var blankAsNullColumns = new HashSet<string>(StringComparer.Ordinal);
+            var textConverters = new Dictionary<string, Func<string, object>>(StringComparer.Ordinal);
             using (var schemaCmd = new SqlCommand($"SELECT TOP (0) * FROM {destination}", connection))
             using (DbCommandCancellation.Register(schemaCmd, cancellation))
             using (var schemaReader = ReadSchema(schemaCmd))
@@ -131,6 +132,7 @@ namespace DBUtil
                     destinationColumns.Add(schemaReader.GetName(i));
                     string type = schemaReader.GetDataTypeName(i);
                     if (BlankImportValuesBecomeNull(type)) blankAsNullColumns.Add(schemaReader.GetName(i));
+                    if (ImportText.ConverterFor(type) is { } converter) textConverters.Add(schemaReader.GetName(i), converter);
                     if (validateFieldLengths && (type == "nvarchar" || type == "nchar"))
                     {
                         int size = Convert.ToInt32(schema.Rows[i]["ColumnSize"]);
@@ -150,7 +152,7 @@ namespace DBUtil
                 return count;
             }
             using var bulkTransaction = connection.BeginTransaction();
-            using var bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.Default, bulkTransaction)
+            using var bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.CheckConstraints, bulkTransaction)
             {
                 DestinationTableName = destination,
                 BulkCopyTimeout = 600,
@@ -165,7 +167,17 @@ namespace DBUtil
                     && lengthLimits.Count == 0 && blankAsNullColumns.Count == 0)
                     Write(null, providerReader);
                 else
-                    Write(checkedReader = new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns), null);
+                    Write(checkedReader = new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns, textConverters), null);
+            }
+            catch (Exception ex) when (Cause<FieldValueException>(ex) is { } invalid && checkedReader?.WrongColumn != null)
+            {
+                throw new RefusedOperationException($"Import into {tableName} failed at data row {checkedReader.RowNumber} (header not counted), column {checkedReader.WrongColumn}: {invalid.Message}",
+                    $"导入 {tableName} 失败，出错位置：第 {checkedReader.RowNumber} 行数据（不含表头），{checkedReader.WrongColumn} 列。原因：{invalid.ChineseMessage}", ex);
+            }
+            catch (Exception ex) when (Cause<SqlException>(ex) is { Number: 547 } violated)
+            {
+                throw new RefusedOperationException($"Import into {tableName} failed and nothing was written. {violated.Message}",
+                    $"导入 {tableName} 失败，没有写入数据。{DatabaseMessages.Chinese(violated)}", ex);
             }
             catch (Exception ex) when (DatabaseMessages.WrongType(ex) is { } wrong)
             {
@@ -179,6 +191,8 @@ namespace DBUtil
             long rowsCopied = bulkCopy.RowsCopied64;
             bulkTransaction.Commit();
             return rowsCopied;
+
+            static T Cause<T>(Exception ex) where T : Exception => ex as T ?? ex.InnerException as T;
 
             // SqlBulkCopy cannot be stopped while it waits for the table. This takes the same lock before, without locking any row.
             void LockForWriting()

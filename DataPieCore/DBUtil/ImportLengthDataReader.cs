@@ -15,18 +15,24 @@ namespace DBUtil
         private readonly List<(int Ordinal, int Length)> limits = new();
         /// <summary>The data row being read, without the header.</summary>
         public long RowNumber { get; private set; }
+        /// <summary>The column whose text could not be converted.</summary>
+        public string WrongColumn { get; private set; }
         private readonly bool[] blankAsNull;
+        private readonly Func<string, object>[] converters;
 
-        public ImportLengthDataReader(IDataReader reader, IReadOnlyDictionary<string, int> lengthLimits, string sourceFile, IReadOnlyCollection<string> blankAsNullColumns = null)
+        public ImportLengthDataReader(IDataReader reader, IReadOnlyDictionary<string, int> lengthLimits, string sourceFile, IReadOnlyCollection<string> blankAsNullColumns = null,
+            IReadOnlyDictionary<string, Func<string, object>> textConverters = null)
         {
             Reader = reader;
             this.sourceFile = sourceFile;
             blankAsNull = new bool[reader.FieldCount];
+            converters = new Func<string, object>[reader.FieldCount];
             var mappedNames = lengthLimits.Count == 0 ? null : new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < Reader.FieldCount; i++)
             {
                 string name = Reader.GetName(i);
                 if (blankAsNullColumns != null && blankAsNullColumns.Contains(name)) blankAsNull[i] = true;
+                if (textConverters != null && textConverters.TryGetValue(name, out var converter)) converters[i] = converter;
                 if (mappedNames != null && mappedNames.Add(name) && lengthLimits.TryGetValue(name, out int length) && length >= 0)
                     limits.Add((i, length));
             }
@@ -53,6 +59,13 @@ namespace DBUtil
         }
         public override object GetValue(int i)
         {
+            var value = ValueOrNull(i);
+            if (value is not string text || converters[i] is not { } convert) return value;
+            try { return convert(text); }
+            catch (FieldValueException) { WrongColumn = Reader.GetName(i); throw; }
+        }
+        private object ValueOrNull(int i)
+        {
             var value = Reader.GetValue(i);
             return value == null || value is string text && blankAsNull[i] && string.IsNullOrWhiteSpace(text)
                 ? DBNull.Value : value;
@@ -63,6 +76,6 @@ namespace DBUtil
             for (int i = 0; i < count; i++) values[i] = GetValue(i);
             return count;
         }
-        public override bool IsDBNull(int i) => GetValue(i) == DBNull.Value;
+        public override bool IsDBNull(int i) => ValueOrNull(i) == DBNull.Value;
     }
 }

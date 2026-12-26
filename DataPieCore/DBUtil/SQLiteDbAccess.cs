@@ -71,7 +71,20 @@ namespace DBUtil
 
         public int TruncateTable(string tableName)
         {
-            return ExecuteSql("DELETE FROM " + SQLiteName(tableName));
+            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
+            try
+            {
+                if (conn.State != ConnectionState.Open) conn.Open();
+                SQLiteForeignKeys.TurnOff((DbConnection)conn);
+                using var transaction = ((DbConnection)conn).BeginTransaction();
+                SQLiteForeignKeys.RefuseClearing((DbConnection)conn, transaction, tableName);
+                using var command = SQLiteConnections.Command("DELETE FROM " + SQLiteName(tableName), (DbConnection)conn);
+                command.Transaction = transaction;
+                int count = command.ExecuteNonQuery();
+                transaction.Commit();
+                return count;
+            }
+            finally { conn.Close(); }
         }
 
 
@@ -85,6 +98,7 @@ namespace DBUtil
             using var owned = reuseBulkConnection ? null : SQLiteConnections.Create(ConnectionString);
             var connection = owned ?? (DbConnection)conn;
             if (connection.State != ConnectionState.Open) connection.Open();
+            SQLiteForeignKeys.TurnOff(connection);
             using var transaction = connection.BeginTransaction();
             var blankAsNull = new bool[names.Length];
             var kinds = new ImportKind[names.Length];
@@ -150,6 +164,7 @@ namespace DBUtil
                 command.Parameters.Add(parameters[i]);
             }
             command.Prepare();
+            var references = new SQLiteForeignKeys.ImportCheck(connection, transaction, tableName, destinationColumns.Keys);
             long rowNumber = 0;
             while (reader.Read())
             {
@@ -170,6 +185,7 @@ namespace DBUtil
                     }
                     column = -1;
                     command.ExecuteNonQuery();
+                    if (rowNumber == 1) references.FirstRowInserted();
                 }
                 catch (Exception ex)
                 {
@@ -178,6 +194,7 @@ namespace DBUtil
                         $"导入 {tableName} 失败，出错位置：第 {rowNumber} 行数据（不含表头）{chineseLocation}。原因：{DatabaseMessages.Chinese(ex)}", ex);
                 }
             }
+            if (rowNumber > 0) references.Finish();
             cancellation.ThrowIfCancellationRequested();
             transaction.Commit();
             return rowNumber;
@@ -217,7 +234,7 @@ namespace DBUtil
         }
 
         private static readonly string[] Times = { " HH:mm", " HH:mm:ss", " HH:mm:ss.FFFFFFF", "'T'HH:mm", "'T'HH:mm:ss", "'T'HH:mm:ss.FFFFFFF" };
-        private static readonly string[] IsoDates = Times.Select(time => "yyyy-MM-dd" + time).Prepend("yyyy-MM-dd").ToArray();
+        internal static readonly string[] IsoDates = Times.Select(time => "yyyy-MM-dd" + time).Prepend("yyyy-MM-dd").ToArray();
         // The year comes first, so that day and month cannot be confused.
         internal static readonly string[] OtherDates = new[] { "yyyy-M-d", "yyyy/M/d", "yyyy.M.d", "yyyy年M月d日" }
             .SelectMany(day => Times.Select(time => day + time.Replace("HH", "H")).Prepend(day)).ToArray();

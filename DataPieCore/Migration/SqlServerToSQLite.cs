@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Diagnostics;
+using System.Globalization;
 using System.Threading;
 
 namespace DataPieCore
@@ -34,9 +35,10 @@ namespace DataPieCore
         /// <param name="rowsPerTransaction">Maximum rows committed per transaction.</param>
         /// <param name="cancellation">Cancellation for this copy.</param>
         /// <param name="progress">Receives committed row counts for this copy.</param>
+        /// <param name="issues">Receives the columns with numbers that could not be stored exactly.</param>
         public static long CopySqlServerRowsToSQLiteDB(DbSchema schema, string sqlConnString, string sqlitePath, string password,
             int commandTimeoutSeconds = 600, int rowsPerTransaction = 1000, CancellationToken cancellation = default,
-            Action<SQLiteMigrationProgress> progress = null)
+            Action<SQLiteMigrationProgress> progress = null, List<MigrationIssue> issues = null)
         {
             if (commandTimeoutSeconds < 0) throw new ArgumentOutOfRangeException(nameof(commandTimeoutSeconds));
             if (rowsPerTransaction < 1) throw new ArgumentOutOfRangeException(nameof(rowsPerTransaction));
@@ -70,6 +72,7 @@ namespace DataPieCore
                     insert.Connection = destination;
                     var parameters = insert.Parameters.Cast<DbParameter>().ToArray();
                     var types = table.Columns.Select(GetDbTypeOfColumn).ToArray();
+                    var rounded = new long[types.Length];
                     DbTransaction transaction = destination.BeginTransaction();
                     try
                     {
@@ -86,7 +89,12 @@ namespace DataPieCore
                             }
                             cancellation.ThrowIfCancellationRequested();
                             for (int j = 0; j < parameters.Length; j++)
-                                parameters[j].Value = CastValueForColumn(reader[j], types[j]) ?? DBNull.Value;
+                            {
+                                object value = reader[j];
+                                object stored = CastValueForColumn(value, types[j]);
+                                if (types[j] == DbType.Double && IsRounded(value, stored)) rounded[j]++;
+                                parameters[j].Value = stored ?? DBNull.Value;
+                            }
                             readTicks += Stopwatch.GetTimestamp() - readStarted;
                             insert.ExecuteNonQuery();
                             batchRows++;
@@ -111,6 +119,10 @@ namespace DataPieCore
                         progress?.Invoke(new(currentTable, rowsCopied));
                     }
                     finally { transaction.Dispose(); }
+                    for (int j = 0; j < rounded.Length; j++)
+                        if (rounded[j] > 0)
+                            issues?.Add(new(MigrationKind.Table, currentTable + "." + table.Columns[j].Name, MigrationOutcome.Different,
+                                $"values rounded because SQLite stores about 15 digits: {rounded[j]}."));
                     double elapsed = Stopwatch.GetElapsedTime(tableStarted).TotalSeconds;
                     double read = (double)readTicks / Stopwatch.Frequency;
                     double commit = (double)commitTicks / Stopwatch.Frequency;
@@ -225,6 +237,16 @@ namespace DataPieCore
 
             return val;
         }
+
+        /// <summary>Whether a decimal lost digits. The reader returns decimals with more than 28 digits as text.</summary>
+        private static bool IsRounded(object value, object stored) => value switch
+        {
+            // Most values pass the first comparison, which is much faster. The conversion to decimal keeps only 15 digits.
+            decimal exact => stored is double number && Math.Abs(number) < 7.9e28 && (decimal)number != exact
+                && !(decimal.TryParse(number.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal kept) && kept == exact),
+            string text => text.TrimStart('-', '0', '.').Replace(".", "").TrimEnd('0').Length > 15,
+            _ => false
+        };
 
         // SQL Server names rowversion columns "timestamp", which SQLite tools read as a date.
         private static bool StoredAsBytes(string type) => type is "timestamp" or "binary" or "image" or "geography" or "geometry" or "hierarchyid";

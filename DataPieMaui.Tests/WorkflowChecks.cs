@@ -178,7 +178,88 @@ internal static class WorkflowChecks
             finally { SqlConnection.ClearAllPools(); Master($"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
             return Task.CompletedTask;
         });
+
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } rules) await test("SQL Server imports read dates and numbers the same in every language", () => { ServerRules(rules, root); return Task.CompletedTask; });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } precision) await test("Migration reports the columns whose numbers were rounded", () => { ServerPrecision(precision, root); return Task.CompletedTask; });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } constraints) await test("SQL Server imports refuse rows that break constraints", () => { ServerConstraints(constraints, root); return Task.CompletedTask; });
     }
+
+    private static string WriteCsv(string root, string name, string text) { string path = Path.Combine(root, name); File.WriteAllText(path, text, new System.Text.UTF8Encoding(true)); return path; }
+    private static void OnServer(string server, Action<IDbAccess> action)
+    {
+        string name = "DataPieRules_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
+        using var master = new SqlConnection(server); master.Open();
+        void Master(string sql) { using var command = new SqlCommand(sql, master); command.ExecuteNonQuery(); }
+        Master($"CREATE DATABASE [{name}]");
+        try { using var access = DbAccessFactory.Create(cs, "SQLSERVER"); action(access); }
+        finally { SqlConnection.ClearAllPools(); Master($"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+    }
+
+    private static void ServerRules(string server, string root) => OnServer(server, target =>
+    {
+        // Column type, text in the file, and the value as SQL Server shows it, or null if it is refused.
+        (string Type, string Text, string? Expected)[] cases =
+        [
+            ("date", "2026-01-31", "2026-01-31"), ("date", "2026/1/31", "2026-01-31"), ("date", "2026年1月31日", "2026-01-31"), ("date", "20260131", "2026-01-31"), ("date", " 2026.1.31 ", "2026-01-31"),
+            ("date", "3/4/2026", null), ("date", "31/1/2026", null), ("date", "2026-31-1", null), ("date", "46053", null), ("date", "2026-02-30", null), ("date", "abc", null),
+            ("datetime2(0)", "2026/1/31 8:05", "2026-01-31 08:05:00"), ("datetime2(0)", "2026-01-31T18:05:09", "2026-01-31 18:05:09"), ("datetime2(0)", "2026/1/31 下午 3:05:00", "2026-01-31 15:05:00"), ("datetime2(0)", "2026-01-31 3:05:00 PM", "2026-01-31 15:05:00"),
+            ("datetime2(0)", "1:30", null), ("datetime", "2026-01-31 08:05:06.123", "2026-01-31 08:05:06"), ("datetime", "3/4/2026 1:00", null), ("smalldatetime", "2026/1/31", "2026-01-31 00:00:00"),
+            ("datetimeoffset(0)", "2026-01-31 08:05:00 +05:30", "2026-01-31 08:05:00 +05:30"), ("datetimeoffset(0)", "3/4/2026", null),
+            ("time(0)", "8:05", "08:05:00"), ("time(0)", "23:59:58", "23:59:58"), ("time(0)", "5", null), ("time(0)", "24:00", null), ("time(3)", "13:45:00.123", "13:45:00.123"),
+            ("decimal(10,2)", "1234.5", "1234.50"), ("decimal(10,2)", "-0.5", "-0.50"), ("decimal(10,2)", "1,5", null), ("decimal(10,2)", "1,234.50", null), ("decimal(10,2)", "12%", null), ("decimal(10,2)", "1.5E3", "1500.00"),
+            ("decimal(38,4)", "1234567890123456789012345678901234.5678", "1234567890123456789012345678901234.5678"), ("decimal(5,2)", "123456", null), ("money", "12.34", "12.34"), ("money", "1,5", null), ("money", "$5", null),
+            ("float", "0.25", "0.25"), ("float", "1,5", null), ("real", "1.5", "1.5"), ("float", "NaN", null),
+            ("int", "12", "12"), ("int", "12.0", "12"), ("int", "1.5", null), ("int", "1,234", null), ("tinyint", "300", null), ("bigint", "9223372036854775807", "9223372036854775807"),
+            ("bit", "1", "1"), ("bit", "FALSE", "0"), ("bit", "2", null), ("int", "", "NULL"), ("date", "  ", "NULL"), ("varchar(20)", "1,5", "1,5"), ("nvarchar(20)", "3/4/2026", "3/4/2026")
+        ];
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (string language in new[] { "en-US", "zh-CN", "de-DE" })
+            {
+                System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(language);
+                foreach (var (type, text, expected) in cases)
+                {
+                    target.ExecuteSql($"DROP TABLE IF EXISTS R; CREATE TABLE R(Id int, V {type})");
+                    string file = WriteCsv(root, "rules.csv", $"Id,V\n1,\n2,\"{text}\"\n"), actual;
+                    try { DatabaseOperations.Import(file, "dbo.R", target); actual = Convert.ToString(target.Rows("SELECT ISNULL(CONVERT(varchar(60), V" + (type.StartsWith("date") || type.StartsWith("small") ? type == "date" ? ", 23" : type.StartsWith("datetimeoffset") ? "" : ", 120" : "") + "), 'NULL') FROM R WHERE Id=2").Rows[0][0])!; }
+                    catch (Exception ex) when (ex is ILocalizedError localized) { actual = "refused"; Check(ex.Message.Contains("data row 2") && ex.Message.Contains("column V") && localized.ChineseMessage.Contains("第 2 行数据（不含表头），V 列"), $"{type} {text}: {localized.ChineseMessage}"); Check(Convert.ToInt32(target.Rows("SELECT COUNT(*) FROM R").Rows[0][0]) == 0, "Rows were kept"); }
+                    Check(actual == (expected ?? "refused"), $"{language} {type} '{text}': {actual}");
+                }
+            }
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+        // Real dates and numbers of a workbook are not read as text.
+        target.ExecuteSql("DROP TABLE R; CREATE TABLE R(D datetime2(0), N decimal(10,2), T nvarchar(20), I int)");
+        string excel = Path.Combine(root, "server-rules.xlsx"); MiniExcelLibs.MiniExcel.SaveAs(excel, new[] { new { D = new DateTime(2026, 3, 4, 5, 6, 7), N = 1234.5, T = "1,5", I = 7 } }, sheetName: "R");
+        foreach (bool mini in new[] { false, true }) DatabaseOperations.Import(excel, "dbo.R", target, false, "R", new ImportReadOptions(false, mini));
+        Check(Convert.ToInt32(target.Rows("SELECT COUNT(*) FROM R WHERE D='2026-03-04T05:06:07' AND N=1234.5 AND T='1,5' AND I=7").Rows[0][0]) == 2, "Workbook values changed");
+    });
+
+    private static void ServerPrecision(string server, string root) => OnServer(server, target =>
+    {
+        target.ExecuteSql("CREATE TABLE M(Id int, Same decimal(28,8), Long decimal(28,8), Huge decimal(38,2), Cash money, F float); INSERT M VALUES(1,1234.5678,12345678901234567890.12345678,123456789012345678901234567890123456.78,922337203685477.5807,0.1),(2,0.1,12345678901234567891.5,5,19.99,1e300),(3,-99999999.99,NULL,NULL,NULL,NULL)");
+        var database = new DatabaseOperations(); database.ConnectAsync(new("SQLSERVER", target.ConnectionString, "Precision")).GetAwaiter().GetResult();
+        string file = Path.Combine(root, "precision.db"); var issues = database.ConvertToSqlite(file, default, _ => { }).Issues;
+        string text = string.Join("\n", issues.Select(issue => $"{issue.Kind} {issue.Outcome} {issue.Name} {MigrationMessages.Chinese(issue.Reasons[0])}"));
+        Check(text == string.Join("\n", new[] { ("Long", 2), ("Huge", 1), ("Cash", 1) }.Select(item => $"Table Different dbo.M.{item.Item1} {item.Item2} 个数字超过 SQLite 能保存的位数（约 15 位），已近似保存")), text);
+    });
+
+    private static void ServerConstraints(string server, string root) => OnServer(server, target =>
+    {
+        target.ExecuteSql("CREATE TABLE P(Id int PRIMARY KEY); INSERT P VALUES(1); CREATE TABLE L(X int); CREATE TABLE C(Id int, P int CONSTRAINT FK_C REFERENCES P(Id), Boss int, Age int CONSTRAINT CK_Age CHECK(Age>0), CONSTRAINT UQ_C UNIQUE(Id), CONSTRAINT FK_Boss FOREIGN KEY(Boss) REFERENCES C(Id))\nGO\nCREATE TRIGGER TR ON C AFTER INSERT AS INSERT L VALUES(1)");
+        long Import(string text, CancellationToken token = default) => DatabaseOperations.Import(WriteCsv(root, "constraints.csv", "Id,P,Boss,Age\n" + text), "dbo.C", target, false, null, default, token);
+        int Count(string table) => Convert.ToInt32(target.Rows("SELECT COUNT(*) FROM " + table).Rows[0][0]);
+        foreach (bool cancelable in new[] { false, true })
+        {
+            using var source = new CancellationTokenSource(); var token = cancelable ? source.Token : default;
+            string parent = Expect(() => Import("1,1,,5\n2,99,,5\n", token)), check = Expect(() => Import("1,1,,5\n2,1,,-5\n", token));
+            Check(parent.Contains("nothing was written") && parent.Contains("没有写入数据") && parent.Contains("FK_C") && check.Contains("CK_Age") && Count("C") == 0, parent + check);
+        }
+        // A row may come before the one it references, and an empty reference is allowed.
+        Check(Import("1,1,2,5\n2,,,\n") == 2 && Count("L") == 0, "Valid rows were refused or a trigger ran");
+        target.ExecuteSql("ALTER TABLE C NOCHECK CONSTRAINT CK_Age"); Check(Import("3,1,,-5\n") == 1, "A disabled constraint was checked");
+    });
 
     private static Task? running;
     private static string Connection(string path) => new SQLiteConnectionStringBuilder { DataSource = path }.ToString();

@@ -94,6 +94,46 @@ internal static class SQLiteImportChecks
                 }
             return Task.CompletedTask;
         });
+        await test("SQLite refuses imports without their parent rows and clearing tables that are referenced", () =>
+        {
+            foreach (string password in new[] { "", "pw" })
+            {
+                var text = new SQLiteConnectionStringBuilder { DataSource = Path.Combine(root, "references" + password + ".db"), Pooling = false, FailIfMissing = false }; if (password.Length > 0) text.Password = password;
+                using var target = DbAccessFactory.Create(text.ToString(), "SQLITE");
+                target.ExecuteSql("""
+                    PRAGMA foreign_keys=OFF;
+                    CREATE TABLE P(Id INTEGER PRIMARY KEY, Code TEXT COLLATE NOCASE UNIQUE);
+                    CREATE TABLE C(Id INTEGER PRIMARY KEY, P INTEGER REFERENCES p ON DELETE CASCADE, Code TEXT REFERENCES P(Code), Boss INTEGER REFERENCES C(Id), Gone INTEGER REFERENCES Missing(Id));
+                    CREATE TABLE W(K TEXT PRIMARY KEY, P INTEGER REFERENCES P(Id)) WITHOUT ROWID;
+                    CREATE TABLE Two(A INTEGER, B INTEGER, PRIMARY KEY(A,B)); CREATE TABLE "It's"(rowid TEXT, A INTEGER, B INTEGER, FOREIGN KEY(A,B) REFERENCES Two);
+                    INSERT INTO P VALUES(1,'a'),(2,'b'); INSERT INTO Two VALUES(1,2);
+                    INSERT INTO C(Id,P) VALUES(1,77); INSERT INTO W VALUES('old',77);
+                    """);
+                long Count(string table) { using var reader = target.GetDataReader($"SELECT COUNT(*) FROM \"{table}\""); reader.Read(); return reader.GetInt64(0); }
+                long Import(string table, params object?[][] rows)
+                {
+                    using var data = new DataTable(); foreach (var name in rows[0]) data.Columns.Add((string)name!, typeof(object));
+                    foreach (var row in rows.Skip(1)) data.Rows.Add(row.Select(value => value ?? DBNull.Value).ToArray());
+                    using var reader = data.CreateDataReader(); return target.BulkInsert(table, reader);
+                }
+                string Refused(Action action) { try { action(); } catch (RefusedOperationException ex) { return ex.Message + " / " + ex.ChineseMessage; } throw new Exception("Not refused"); }
+
+                string missing = Refused(() => Import("C", ["P"], [1], [98], [99], [null]));
+                Check(missing.Contains("Values of P that do not exist in p: 2, for example \"98\"") && missing.Contains("有 2 行的 P 在表 p 中找不到，例如“98”") && Count("C") == 1, missing);
+                Check(Refused(() => Import("C", ["Code"], ["zz"])).Contains("“zz”") && Import("C", ["P", "Code"], ["1", "A"]) == 1, "The type or collation of the parent was not used");
+                // Id 3 is the next row, and the reference to a table that does not exist cannot be checked.
+                Check(Import("C", ["Boss", "Gone"], [4, 5], [null, null]) == 2, "A later row of the same file was not found");
+                Check(Refused(() => Import("W", ["K", "P"], ["x", 1], ["y", 99])).Contains("not exist in P: 1.") && Import("W", ["K", "P"], ["x", 1]) == 1 && Count("W") == 2, "A table without row numbers was checked wrongly");
+                Check(Refused(() => Import("It's", ["rowid", "A", "B"], ["r", 1, 3])).Contains("“1, 3”") && Import("It's", ["rowid", "A", "B"], ["r", 1, 2], ["s", 1, null]) == 2, "A key of two columns was checked wrongly");
+
+                string clear = Refused(() => target.TruncateTable("P"));
+                Check(clear.Contains("rows of C still reference it") && clear.Contains("表 C 中还有记录引用它") && Count("P") == 2 && Count("C") == 4, clear);
+                // Rows of the table itself, empty references and rows whose parent was already missing do not count.
+                target.TruncateTable("C"); Check(Count("C") == 0 && Refused(() => target.TruncateTable("P")).Contains("表 W "), "A table that references itself was not cleared");
+                target.ExecuteSql("DELETE FROM W WHERE K='x'"); Check(target.TruncateTable("P") == 2 && Count("P") == 0 && Count("W") == 1, "An old missing reference kept the table from being cleared");
+            }
+            return Task.CompletedTask;
+        });
         await test("SQLite import errors identify the data row and roll back the file", () =>
         {
             var path = Path.Combine(root,"blank-rollback.db");

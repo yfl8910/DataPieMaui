@@ -141,7 +141,7 @@ internal sealed class DatabaseOperations
         using var output = new SQLiteMigrationOutput(path);
         var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, output.DatabasePath, null, true, cancellation);
         long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, output.DatabasePath, null,
-            cancellation: cancellation, progress: progress);
+            cancellation: cancellation, progress: progress, issues: migration.Issues);
         int indexes = SqlServerToSQLite.CreateIndexes(schema, output.DatabasePath, null, migration.Issues,
             index => progress(new("", rows, index)), cancellation);
         output.Publish(cancellation);

@@ -107,7 +107,7 @@ internal static class SqlServerValueChecks
             var steps = new List<string>();
             var summary = context.Database.ConvertToSqlite(converted, CancellationToken.None, step => { if (step.Index != null) steps.Add(step.Index); });
             using var sqlite = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = converted, Pooling = false }.ToString(), "SQLITE");
-            Check(summary.Indexes == 4 && string.Join("|", summary.Issues) == "dbo.Big.Active: not converted; triggers are written differently in SQLite; create it manually if it is still needed.|dbo.Big.XI: not converted; XML indexes are not supported by SQLite." && steps.Count == 4, "Index summary is wrong: " + string.Join(" / ", summary.Issues));
+            Check(summary.Indexes == 4 && string.Join("|", summary.Issues) == "dbo.Big.Active: not converted; triggers are written differently in SQLite; create it manually if it is still needed.|dbo.T.Num: different; values rounded because SQLite stores about 15 digits: 1.|dbo.Big.XI: not converted; XML indexes are not supported by SQLite." && steps.Count == 4, "Index summary is wrong: " + string.Join(" / ", summary.Issues));
             var indexes = QueryPreview.Load(sqlite, "SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name", 20);
             string created = string.Join("\n", Enumerable.Range(0, indexes.RowCount).Select(i => indexes.FormatCell(i, 0)));
             Check(created == """
