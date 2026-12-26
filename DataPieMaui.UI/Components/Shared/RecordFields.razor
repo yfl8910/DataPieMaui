@@ -1,0 +1,29 @@
+@inherits LocalizedComponent
+@using System.Data
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+<p>@L("Use yyyy-MM-dd for dates and a dot for decimals. Read-only fields identify the record or are managed by the database.", "日期使用 yyyy-MM-dd，小数使用点号。只读字段用于标识记录或由数据库管理。")</p>
+@if (Draft.Adding) { <p>@L("Required fields must be supplied. Untouched optional fields use their database default or NULL. Generated fields are filled automatically.", "请填写必填字段。未填写的可选字段使用数据库默认值或 NULL。生成字段会自动填写。")</p> }
+<div class="edit-fields">
+@foreach (DataColumn column in Session.Data.Columns)
+{
+    string name = column.ColumnName;
+    <div class="edit-field @(Draft.IsLongText(column) ? "edit-field-long" : "")">
+        <label>@name
+            @if (Draft.IsEditable(name))
+            {
+                <textarea @bind="Draft[name]" @bind:event="oninput" @bind:after="OnChange.InvokeAsync" disabled="@Session.IsBusy" placeholder="@Placeholder(name)" aria-label="@name"></textarea>
+            }
+            else { <input value="@(Draft.Adding ? L("Generated / read-only", "自动生成 / 只读") : Draft.OriginalText(name))" readonly aria-label="@name" /> }
+        </label>
+    </div>
+}
+</div>
+@code {
+    [Parameter, EditorRequired] public TableEditorSession Session { get; set; } = default!;
+    [Parameter, EditorRequired] public RecordDraft Draft { get; set; } = default!;
+    [Parameter] public EventCallback OnChange { get; set; }
+    private string? Placeholder(string name) => !Draft.Adding ? Draft.WasNull(name) ? "NULL" : null
+        : Session.HasDefault(name) ? L("Database default", "数据库默认值")
+        : Session.IsRequiredForInsert(name) ? L("Required", "必填") : L("Leave blank for NULL", "留空表示 NULL");
+}

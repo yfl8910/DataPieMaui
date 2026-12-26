@@ -71,7 +71,7 @@
             <div class="dialog-header"><h2 id="editor-dialog-title">@L("Import file", "导入文件")</h2><button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="RequestClose" disabled="@Session.IsBusy">×</button></div>
             <div class="dialog-body">
                 <p>@ConnectionLabel</p>
-                <TableImportView Form="importOptions!" Disabled="Session.IsBusy" OnComplete="CompleteImportAsync" CanStop="CanStop" OnStop="Stop" />
+                <TableImportView Form="import!.Options" Disabled="Session.IsBusy" OnComplete="CompleteImportAsync" CanStop="CanStop" OnStop="Stop" />
                 @if (!string.IsNullOrEmpty(dialogError)) { <div class="dialog-error" role="alert">@dialogError</div> }
             </div>
         </section>
@@ -82,7 +82,7 @@ else if (DialogOpen)
     <div class="modal-overlay">
         <section @key="DialogKey" class="editor-dialog" data-wide="@(!confirmDelete && Session.Data.Columns.Count > 10 ? "true" : "false")" data-movable="@(confirmDelete ? "false" : "true")" data-busy="@(Session.IsBusy ? "true" : "false")" role="@(confirmDelete ? "alertdialog" : "dialog")" aria-modal="true" aria-labelledby="editor-dialog-title" tabindex="-1">
             <div class="dialog-header" data-dialog-drag tabindex="@(confirmDelete ? -1 : 0)" aria-label="@(confirmDelete ? null : L("Move dialog using arrow keys or drag the title bar", "使用方向键或拖动标题栏移动对话框"))">
-                <h2 id="editor-dialog-title">@(confirmDelete ? L("Delete selected records", "删除选中记录") : adding ? L("New record", "新增记录") : L("Edit record", "编辑记录"))</h2>
+                <h2 id="editor-dialog-title">@(confirmDelete ? L("Delete selected records", "删除选中记录") : draft!.Adding ? L("New record", "新增记录") : L("Edit record", "编辑记录"))</h2>
                 <div class="dialog-window-actions">
                     @if (!confirmDelete) { <button type="button" aria-label="@L("Maximize dialog", "最大化对话框")" title="@L("Maximize dialog", "最大化对话框")" data-dialog-maximize disabled="@Session.IsBusy">□</button> }
                     <button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="RequestClose" disabled="@Session.IsBusy">×</button>
@@ -97,26 +97,9 @@ else if (DialogOpen)
                     <ul>@foreach (var row in selected.Take(20)) { <li>@RecordKey(row)</li> }</ul>
                     @if (selected.Count > 20) { <p>@L($"And {selected.Count - 20} more records.", $"另有 {selected.Count - 20} 条记录。")</p> }
                 }
-                else if (editing != null || adding)
+                else if (draft != null)
                 {
-                    <p>@L("Use yyyy-MM-dd for dates and a dot for decimals. Read-only fields identify the record or are managed by the database.", "日期使用 yyyy-MM-dd，小数使用点号。只读字段用于标识记录或由数据库管理。")</p>
-                    @if (adding) { <p>@L("Required fields must be supplied. Untouched optional fields use their database default or NULL. Generated fields are filled automatically.", "请填写必填字段。未填写的可选字段使用数据库默认值或 NULL。生成字段会自动填写。")</p> }
-                    <div class="edit-fields">
-                    @foreach (DataColumn column in Session.Data.Columns)
-                    {
-                        string name = column.ColumnName;
-                        bool editable = adding ? Session.IsInsertable(name) : Session.IsEditable(name);
-                        <div class="edit-field @(IsLongText(column) ? "edit-field-long" : "")">
-                            <label>@name
-                                @if (editable)
-                                {
-                                    <textarea @bind="draft[name]" @bind:event="oninput" @bind:after="() => DraftChanged(name)" disabled="@Session.IsBusy" placeholder="@(adding ? (Session.HasDefault(name) ? L("Database default", "数据库默认值") : Session.IsRequiredForInsert(name) ? L("Required", "必填") : L("Leave blank for NULL", "留空表示 NULL")) : editing!.IsNull(name) ? "NULL" : null)" aria-label="@name"></textarea>
-                                }
-                                else { <input value="@(adding ? L("Generated / read-only", "自动生成 / 只读") : Format(editing![name]))" readonly aria-label="@name" /> }
-                            </label>
-                        </div>
-                    }
-                    </div>
+                    <RecordFields Session="Session" Draft="draft" OnChange="() => confirmDiscard = false" />
                 }
             </div>
             @* Outside the scrolling fields, so that a long record never hides them. *@
@@ -160,10 +143,9 @@ else if (DialogOpen)
     [Parameter] public string ConnectionLabel { get; set; } = "";
     [Parameter] public bool FormattedExcel { get; set; }
     private readonly HashSet<DataRow> selected = [];
-    private readonly Dictionary<string, string> draft = new();
-    private DataRow? editing;
-    private bool confirmDelete, confirmDiscard, adding;
-    private bool DialogOpen => editing != null || adding || confirmDelete || importOpen;
+    private RecordDraft? draft;
+    private bool confirmDelete, confirmDiscard;
+    private bool DialogOpen => draft != null || confirmDelete || importOpen;
     protected override bool SearchBlocked => Session.IsBusy || DialogOpen;
 
     public Task ApplyAdvancedAsync(AnalysisFilterConfig config) => SearchTableAsync([], config, true);
@@ -172,81 +154,60 @@ else if (DialogOpen)
     // The import or export that can be stopped now.
     private CancellationTokenSource? running;
     private bool CanStop => running is { IsCancellationRequested: false };
-    private bool rendered;
-    protected override void OnAfterRender(bool firstRender) => rendered = true;
     public void Stop()
     {
         if (!CanStop) return;
         running!.Cancel();
         if (!importOpen) message = L("Canceling…", "正在取消…");
     }
-    private TableImportOptions? importOptions;
+    private bool rendered;
+    protected override void OnAfterRender(bool firstRender) => rendered = true;
+
+    // Each editor tab works on its own, so it does not use the operation gate of the workspace.
+    private async Task RunAsync(Func<Task> action)
+    {
+        Session.IsBusy = true;
+        try { await action(); }
+        finally { Session.IsBusy = false; }
+    }
+    private async Task<T> RunCancelableAsync<T>(Func<CancellationToken, T> step)
+    {
+        using var source = new CancellationTokenSource();
+        running = source;
+        if (rendered) StateHasChanged();
+        try { return await Task.Run(() => step(source.Token)); }
+        finally { running = null; }
+    }
+
+    private TableEditorImport? import;
+    internal TableImportOptions? ImportOptions => import?.Options;
     public void BeginImport()
     {
         if (Session.IsBusy || DialogOpen || Desktop == null) return;
-        importOptions ??= new TableImportOptions(Session.TableName, () => Desktop.OpenAsync(".xlsx", ".xls", ".csv", ".db"), () => Desktop.FolderAsync());
+        import ??= new(Session, Desktop);
         dialogError = ""; importOpen = true;
     }
     public async Task CompleteImportAsync(bool accepted)
     {
-        if (!importOpen || Session.IsBusy || importOptions == null) return;
+        if (!importOpen || Session.IsBusy || import == null) return;
         if (!accepted) { importOpen = false; dialogError = ""; return; }
-        Session.IsBusy = true; dialogError = "";
-        bool attempted = false;
-        BatchImportProgress? batch = null;
-        using var source = new CancellationTokenSource();
-        try
+        dialogError = "";
+        await RunAsync(async () =>
         {
-            var options = importOptions;
-            bool validate = options.ValidateLengths;
-            var readOptions = options.ReadOptions;
-            void ImportFile(string path)
+            try
             {
-                attempted = true;
-                Session.Import((access, target, table) => DatabaseOperations.Import(path, target, access, validate, table, readOptions, source.Token));
+                int count = await RunCancelableAsync(import.Run);
+                importOpen = false; message = L($"Imported {count} file(s). Current search remains applied.", $"已导入 {count} 个文件，当前搜索条件仍有效。");
             }
-            int count = 1;
-            if (options.Batch)
-            {
-                string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Folder));
-                if (!importBatches.TryGetValue(folder, out batch))
-                    importBatches.Add(folder, batch = BatchImportProgress.Open(folder));
-                running = source;
-                await Task.Run(() => batch.Run(ImportFile));
-                count = batch.Count;
-                importBatches.Remove(folder);
-            }
-            else
-            {
-                if (!File.Exists(options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
-                running = source;
-                await Task.Run(() => ImportFile(options.Path));
-            }
-            importOpen = false; message = L($"Imported {count} file(s). Current search remains applied.", $"已导入 {count} 个文件，当前搜索条件仍有效。");
-        }
-        catch (OperationCanceledException) { var (english, chinese) = batch?.Stopped ?? WorkspaceOperationRunner.ImportStopped; dialogError = L(english, chinese); }
-        catch (Exception ex) { dialogError = L(ex); }
-        finally
-        {
-            running = null;
-            if (attempted)
-            {
-                selected.Clear();
-                try { await Task.Run(() => Session.LoadPage(Session.Page)); }
-                catch (Exception ex) { message = L("Refresh failed after import. Refresh before editing again. ", "导入后刷新失败，请先刷新再继续编辑。") + L(ex); }
-            }
-            Session.IsBusy = false;
-        }
+            catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
+            catch (Exception ex) { dialogError = L(ex); }
+            if (!import.Attempted) return;
+            selected.Clear();
+            try { await Task.Run(() => Session.LoadPage(Session.Page)); }
+            catch (Exception ex) { message = L("Refresh failed after import. Refresh before editing again. ", "导入后刷新失败，请先刷新再继续编辑。") + L(ex); }
+        });
     }
-    private readonly Dictionary<string, BatchImportProgress> importBatches = new(StringComparer.OrdinalIgnoreCase);
-    private string DialogKey => confirmDelete ? "delete" : adding ? "new" : "edit";
-    private bool IsLongText(DataColumn column)
-    {
-        if (column.DataType != typeof(string) || editing == null || editing.IsNull(column)) return false;
-        string value = Format(editing[column]);
-        return value.Length > 160 || value.Contains('\n') || value.Contains('\r');
-    }
-    private readonly HashSet<string> touched = [];
+    private string DialogKey => confirmDelete ? "delete" : draft is { Adding: true } ? "new" : "edit";
     private IReadOnlyList<SearchCondition> editorConditions = [];
     private IReadOnlyList<SearchField> EditorSearchFields => Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsSearchable(c.ColumnName))
         .Select(c => new SearchField(c.ColumnName, c.ColumnName, c.DataType == typeof(string) ? "Contains text" : c.DataType == typeof(DateTime) ? "yyyy-MM-dd or exact date/time" : "Exact value")).ToArray();
@@ -255,25 +216,26 @@ else if (DialogOpen)
     private async Task SearchTableAsync(SearchCondition[] conditions, AnalysisFilterConfig? filters, bool fromDialog)
     {
         if (SearchBlocked) return;
-        Session.IsBusy = true;
-        try
+        await RunAsync(async () =>
         {
-            if (fromDialog) await Task.Run(() => Session.SearchAdvanced(filters));
-            else await Task.Run(() => Session.Search(conditions));
-            editorConditions = conditions;
-            selected.Clear();
-            if (fromDialog) CloseAdvancedSearch();
-            else if (conditions.Length == 0) dialogError = "";
-            message = fromDialog ? L("Advanced search applied to the entire table.", "已对整张表应用高级搜索。")
-                : Session.Conditions.Count == 0 ? L("Search cleared.", "已清除搜索。")
-                : L("AND search applied to the entire table. Text matching follows database rules.", "已对整张表应用全部搜索条件。文本匹配遵循数据库规则。");
-        }
-        catch (Exception ex)
-        {
-            if (fromDialog) dialogError = L(ex);
-            else message = L(ex);
-        }
-        finally { Session.IsBusy = false; }
+            try
+            {
+                if (fromDialog) await Task.Run(() => Session.SearchAdvanced(filters));
+                else await Task.Run(() => Session.Search(conditions));
+                editorConditions = conditions;
+                selected.Clear();
+                if (fromDialog) CloseAdvancedSearch();
+                else if (conditions.Length == 0) dialogError = "";
+                message = fromDialog ? L("Advanced search applied to the entire table.", "已对整张表应用高级搜索。")
+                    : Session.Conditions.Count == 0 ? L("Search cleared.", "已清除搜索。")
+                    : L("AND search applied to the entire table. Text matching follows database rules.", "已对整张表应用全部搜索条件。文本匹配遵循数据库规则。");
+            }
+            catch (Exception ex)
+            {
+                if (fromDialog) dialogError = L(ex);
+                else message = L(ex);
+            }
+        });
     }
     private string InitialMessage => Session.CanEdit
         ? L("Double-click a record to edit it, or select records to delete them.", "双击记录可编辑，勾选后可一起删除。")
@@ -295,32 +257,25 @@ else if (DialogOpen)
     public async Task ExportExcelAsync()
     {
         if (Session.IsBusy || DialogOpen) return;
-        Session.IsBusy = true;
-        using var source = new CancellationTokenSource();
-        try
+        await RunAsync(async () =>
         {
-            var path = await Desktop.SaveAsync(Session.TableName, ".xlsx");
-            if (path == null) return;
-            message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
-            running = source;
-            if (rendered) StateHasChanged();
-            await Task.Run(() => Session.ExportExcel(path, FormattedExcel, source.Token));
-            path = System.IO.Path.GetFullPath(path);
-            message = L("Export completed · File: ", "导出完成，文件：") + path;
-            exported = (message, path);
-        }
-        catch (OperationCanceledException) { message = L("Export canceled. No file was written.", "已取消导出，没有写入文件。"); }
-        catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = L("Export failed: ", "导出失败：") + L(ex); }
-        finally { running = null; Session.IsBusy = false; }
+            try
+            {
+                var path = await Desktop.SaveAsync(Session.TableName, ".xlsx");
+                if (path == null) return;
+                message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
+                await RunCancelableAsync(cancellation => { Session.ExportExcel(path, FormattedExcel, cancellation); return true; });
+                path = System.IO.Path.GetFullPath(path);
+                message = L("Export completed · File: ", "导出完成，文件：") + path;
+                exported = (message, path);
+            }
+            catch (OperationCanceledException) { message = L("Export canceled. No file was written.", "已取消导出，没有写入文件。"); }
+            catch (Exception ex) { ErrorLog.Write("Export edited table failed", ex); message = L("Export failed: ", "导出失败：") + L(ex); }
+        });
     }
-    private static string Format(object value) => value switch
-    {
-        DBNull => "NULL", byte[] bytes => Convert.ToHexString(bytes),
-        _ => DateDisplay.Format(value) ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
-    };
     public void Select(DataRow row, bool value) { if (Session.IsBusy || DialogOpen) return; if (value) selected.Add(row); else selected.Remove(row); }
     private static string EditorCellText(DataRow row, int column) => QueryPreviewResult.ShortGridText(row[column])
-        ?? NumericDisplay.Format(row[column], CultureInfo.CurrentCulture) ?? Format(row[column]);
+        ?? NumericDisplay.Format(row[column], CultureInfo.CurrentCulture) ?? RecordDraft.Text(row[column]);
     private static bool EditorCellIsNull(DataRow row, int column) => row.IsNull(column);
     private bool AllPageSelected => Session.Data.Rows.Count > 0 && Session.Data.Rows.Cast<DataRow>().All(selected.Contains);
     public void SelectPage(bool value)
@@ -329,38 +284,28 @@ else if (DialogOpen)
         selected.Clear();
         if (value) foreach (DataRow row in Session.Data.Rows) selected.Add(row);
     }
-    public void SetDraft(string name, string value) { if (Session.IsBusy || (!adding && editing == null) || !draft.ContainsKey(name)) return; draft[name] = value; DraftChanged(name); }
-    private void DraftChanged(string name) { if (adding) touched.Add(name); UpdateDirty(); }
-    private bool Dirty => adding ? touched.Count > 0 : editing != null && draft.Any(x => x.Value != (editing.IsNull(x.Key) ? "" : Format(editing[x.Key])));
-    private void UpdateDirty() { Session.HasDraft = Dirty; confirmDiscard = false; }
-    private string RecordKey(DataRow row) => string.Join(", ", Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsPrimaryKey(c.ColumnName)).Select(c => c.ColumnName + "=" + Format(row[c])));
+    public void SetDraft(string name, string value) { if (Session.IsBusy || draft == null) return; draft[name] = value; confirmDiscard = false; }
+    private string RecordKey(DataRow row) => string.Join(", ", Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsPrimaryKey(c.ColumnName)).Select(c => c.ColumnName + "=" + RecordDraft.Text(row[c])));
     public void BeginEdit() { if (selected.Count == 1) EditRow(selected.Single()); }
     public void EditRow(DataRow row)
     {
         if (Session.IsBusy || DialogOpen || !Session.CanEdit) return;
-        editing = row; draft.Clear();
-        foreach (DataColumn column in Session.Data.Columns)
-            if (Session.IsEditable(column.ColumnName))
-            {
-                draft[column.ColumnName] = editing.IsNull(column) ? "" : Format(editing[column]);
-            }
-        dialogError = ""; confirmDiscard = false; Session.HasDraft = false;
+        OpenDraft(row);
     }
     public void BeginAdd()
     {
         if (Session.IsBusy || DialogOpen || !Session.CanInsert) return;
-        adding = true; draft.Clear(); touched.Clear();
-        foreach (DataColumn column in Session.Data.Columns)
-            if (Session.IsInsertable(column.ColumnName)) draft[column.ColumnName] = "";
-        dialogError = ""; confirmDiscard = false; Session.HasDraft = false;
+        OpenDraft(null);
     }
-    private void Cancel() { editing = null; adding = false; draft.Clear(); touched.Clear(); Session.HasDraft = false; message = L("Draft discarded.", "已放弃草稿。"); }
+    private void OpenDraft(DataRow? row) { draft = new(Session, row); dialogError = ""; confirmDiscard = false; }
+    private void CloseDraft() { draft = null; Session.HasDraft = false; }
+    private void Cancel() { CloseDraft(); message = L("Draft discarded.", "已放弃草稿。"); }
     public void RequestClose()
     {
         if (Session.IsBusy) return;
         if (importOpen) { importOpen = false; dialogError = ""; return; }
         if (confirmDelete) { confirmDelete = false; dialogError = ""; return; }
-        if (Dirty) { confirmDiscard = true; return; }
+        if (draft is { Dirty: true }) { confirmDiscard = true; return; }
         Cancel();
     }
     public void DiscardDraft() { if (Session.IsBusy) return; confirmDiscard = false; dialogError = ""; Cancel(); }
@@ -368,68 +313,59 @@ else if (DialogOpen)
     private async Task LoadAsync(int page, bool refreshCount = true)
     {
         if (Session.IsBusy || DialogOpen) return;
-        Session.IsBusy = true;
-        try
+        await RunAsync(async () =>
         {
-            await Task.Run(() =>
+            try
             {
-                if (refreshCount) Session.LoadPage(page);
-                else Session.NavigateToPage(page);
-            });
-            selected.Clear(); message = L("Table page loaded.", "已加载当前页。");
-        }
-        catch (Exception ex) { ErrorLog.Write("Load table page failed", ex); message = L(ex); }
-        finally { Session.IsBusy = false; }
+                await Task.Run(() =>
+                {
+                    if (refreshCount) Session.LoadPage(page);
+                    else Session.NavigateToPage(page);
+                });
+                selected.Clear(); message = L("Table page loaded.", "已加载当前页。");
+            }
+            catch (Exception ex) { ErrorLog.Write("Load table page failed", ex); message = L(ex); }
+        });
     }
     public async Task SaveAsync()
     {
-        if (Session.IsBusy || (!adding && editing == null)) return;
-        Session.IsBusy = true;
+        if (Session.IsBusy || draft == null) return;
         dialogError = "";
-        try
+        await RunAsync(async () =>
         {
-            bool inserting = adding;
-            if (inserting)
+            try
             {
-                var values = draft.Where(x => touched.Contains(x.Key) || Session.IsRequiredForInsert(x.Key))
-                    .ToDictionary(x => x.Key, x => Session.Parse(x.Key, x.Value, false, forInsert: true));
-                await Task.Run(() => Session.Insert(values));
+                bool inserting = draft.Adding;
+                await Task.Run(draft.Prepare());
+                CloseDraft(); selected.Clear();
+                message = inserting ? L("Record added. Refresh or page through the table to locate the new record.", "已新增记录。可通过刷新或翻页查找。") : L("Changes saved.", "已保存更改。");
+                try { await Task.Run(() => Session.LoadPage(inserting ? 0 : Session.Page)); }
+                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = (inserting ? L("Record added", "已新增记录") : L("Changes saved", "已保存更改")) + L(", but refresh failed. Refresh before editing again. ", "，但刷新失败，请先刷新再继续编辑。") + L(ex); }
             }
-            else
-            {
-                var changes = draft.ToDictionary(x => x.Key, x => Session.Parse(x.Key, x.Value, editing!.IsNull(x.Key) && x.Value.Length == 0))
-                    .Where(x => !Equals(x.Value, editing![x.Key])).ToDictionary(x => x.Key, x => x.Value);
-                var original = editing!;
-                await Task.Run(() => Session.Save(original, changes));
-            }
-            Cancel(); selected.Clear();
-            message = inserting ? L("Record added. Refresh or page through the table to locate the new record.", "已新增记录。可通过刷新或翻页查找。") : L("Changes saved.", "已保存更改。");
-            try { await Task.Run(() => Session.LoadPage(inserting ? 0 : Session.Page)); }
-            catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = (inserting ? L("Record added", "已新增记录") : L("Changes saved", "已保存更改")) + L(", but refresh failed. Refresh before editing again. ", "，但刷新失败，请先刷新再继续编辑。") + L(ex); }
-        }
-        catch (Exception ex) { ErrorLog.Write("Save record failed", ex); dialogError = L(ex); }
-        finally { Session.IsBusy = false; }
+            catch (Exception ex) { ErrorLog.Write("Save record failed", ex); dialogError = L(ex); }
+        });
     }
     public async Task DeleteAsync()
     {
-        if (Session.IsBusy || editing != null || !confirmDelete) return;
-        Session.IsBusy = true;
+        if (Session.IsBusy || draft != null || !confirmDelete) return;
         dialogError = "";
-        try
+        await RunAsync(async () =>
         {
-            var rows = selected.ToArray();
-            await Task.Run(() => Session.Delete(rows));
-            selected.Clear(); confirmDelete = false;
-            message = L($"Deleted {rows.Length} records.", $"已删除 {rows.Length} 条记录。");
             try
             {
-                await Task.Run(() => Session.LoadPage(Session.Page));
-                if (Session.Data.Rows.Count == 0 && Session.Page > 0) await Task.Run(() => Session.LoadPage(Session.Page - 1));
+                var rows = selected.ToArray();
+                await Task.Run(() => Session.Delete(rows));
+                selected.Clear(); confirmDelete = false;
+                message = L($"Deleted {rows.Length} records.", $"已删除 {rows.Length} 条记录。");
+                try
+                {
+                    await Task.Run(() => Session.LoadPage(Session.Page));
+                    if (Session.Data.Rows.Count == 0 && Session.Page > 0) await Task.Run(() => Session.LoadPage(Session.Page - 1));
+                }
+                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message += L(" Refresh failed. Refresh before editing again. ", "刷新失败，请先刷新再继续编辑。") + L(ex); }
             }
-            catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message += L(" Refresh failed. Refresh before editing again. ", "刷新失败，请先刷新再继续编辑。") + L(ex); }
-        }
-        catch (Exception ex) { ErrorLog.Write("Delete records failed", ex); dialogError = L(ex); }
-        finally { Session.IsBusy = false; }
+            catch (Exception ex) { ErrorLog.Write("Delete records failed", ex); dialogError = L(ex); }
+        });
     }
 
 

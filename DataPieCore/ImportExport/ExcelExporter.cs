@@ -140,7 +140,7 @@ public sealed class ExcelExporter : IDisposable
         xml.WriteEndElement(); int rowNumber = 1;
         void Row(object[] values)
         {
-            if (++rowNumber > 1048576) throw new InvalidOperationException("Worksheet exceeds Excel's row limit (including the header).");
+            if (++rowNumber > 1048576) throw new RefusedOperationException("The data does not fit into one Excel worksheet, which holds 1,048,576 rows including the header. Export to CSV, or filter the data.", "数据超过 Excel 工作表的行数上限（含标题共 1,048,576 行）。请导出为 CSV，或先筛选数据。");
             string rowReference = rowNumber.ToString(Invariant);
             Start("row"); Attr("r", rowReference);
             if (options.Formatted) { Attr("ht", 20); Attr("customHeight", 1); }

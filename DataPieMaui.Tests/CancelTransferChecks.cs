@@ -98,6 +98,24 @@ internal static class CancelTransferChecks
             var export = editor.ExportExcelAsync(); await Task.Delay(300); Check(!export.IsCompleted, "The editor export was too short"); editor.Stop(); await export.WaitAsync(TimeSpan.FromSeconds(5));
             Check(File.ReadAllText(output) == "old" && Directory.GetFiles(root, "editor*").Length == 1 && !session.IsBusy, "The editor export left files or stayed busy");
         });
+        await test("The table editor imports files, continues a failed folder and reports a cancellation", async () =>
+        {
+            using (var access = DbAccessFactory.Create(connection, "SQLITE")) access.ExecuteSql("CREATE TABLE Loaded(Id INTEGER PRIMARY KEY, Word TEXT UNIQUE)");
+            string folder = Path.Combine(root, "editor-in"), bad = Path.Combine(folder, "b.csv"); Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "a.csv"), "Id,Word\n1,one\n"); File.WriteAllText(bad, "Id,Word\n2,two\n3,two\n");
+            using var session = TableEditorSession.Open(connection, "SQLITE", "", "Loaded"); desktop.Folder = folder;
+            var import = new TableEditorImport(session, desktop); import.Options.Batch = true; await import.Options.BrowseAsync();
+            try { import.Run(default); throw new Exception("A duplicate key was imported"); } catch (BatchImportException ex) { Check(ex.Message.Contains("Imported: a.csv") && ex.Message.Contains("Failed: b.csv") && import.Attempted, "Failed folder: " + ex.Message); }
+            try { import.Run(new CancellationToken(true)); throw new Exception("Not canceled"); } catch (OperationCanceledException) { Check(import.Stopped.English.Contains("1 of 2 files"), "Stopped: " + import.Stopped.English); }
+            File.WriteAllText(bad, "Id,Word\n2,two\n"); Check(import.Run(default) == 2, "The folder did not continue");
+            import.Options.Batch = false; import.Options.Path = Path.Combine(folder, "missing.csv");
+            try { import.Run(default); throw new Exception("A missing file was accepted"); } catch (UserException) { Check(!import.Attempted, "A missing file reached the database"); }
+            using var editor = new DataPieMaui.Components.TableEditor { Session = session, Desktop = desktop };
+            File.WriteAllText(Path.Combine(folder, "c.csv"), "Id,Word\n3,three\n"); desktop.Open = Path.Combine(folder, "c.csv");
+            editor.BeginImport(); await editor.ImportOptions!.BrowseAsync(); await editor.CompleteImportAsync(true);
+            Check(session.Data.Rows.Count == 3 && !session.IsBusy, "The editor did not show the imported rows: " + session.Data.Rows.Count);
+            editor.BeginAdd(); Check(!session.HasDraft, "An empty new record counts as changed"); editor.SetDraft("Word", "x"); Check(session.HasDraft, "The draft was not noticed"); editor.RequestClose(); Check(session.HasDraft, "The draft was discarded without asking"); editor.DiscardDraft(); Check(!session.HasDraft, "The draft was kept");
+        });
         await test("Canceling stops while a workbook is still being opened", () =>
         {
             string file = Path.Combine(root, "open.xlsx");
@@ -213,8 +231,8 @@ internal static class CancelTransferChecks
 
     private sealed class Desktop : IDesktopServices
     {
-        public string? Save, Folder;
-        public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
+        public string? Save, Folder, Open;
+        public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult(Open);
         public Task<string?> SaveAsync(string name, string extension) => Task.FromResult(Save);
         public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
         public Task<string?> FolderAsync() => Task.FromResult(Folder);
