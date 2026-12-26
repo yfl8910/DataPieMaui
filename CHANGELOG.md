@@ -27,6 +27,7 @@ Changes since 3.1.0, to be included in the next version.
 
 - **Formatted** Excel export shows decimals with thousands separators and two decimal places, and keeps the header row in place with filters. Only the display changes; full values are kept. The choice is remembered.
 - After an export, **Open file** or **Open folder** opens the result.
+- CSV files from **Batch export** and query results are now saved in UTF-8, so rare characters and emoji no longer turn into question marks. For GBK, use **Custom export**.
 - Imports and exports can be canceled. A canceled export leaves no incomplete file and keeps the existing one. A canceled import undoes the current file; files already finished in a folder import are kept.
 - If a file has columns that the table does not have, they are listed first and skipped only after you agree.
 - SQLite imports check numbers and dates. If a value is not valid, its row and column are shown and nothing from the file is written.

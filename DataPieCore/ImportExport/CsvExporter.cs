@@ -32,11 +32,7 @@ namespace DataPieCore
             writer.WriteLine();
         }
 
-        public static int SaveCsv(IDataReader reader, string filePath)
-        {
-            ArgumentNullException.ThrowIfNull(reader);
-            return Save(reader, filePath, Encoding.GetEncoding("gb2312"), ',');
-        }
+        public static int SaveCsv(IDataReader reader, string filePath) => SaveCsv(reader, filePath, "utf-8", ',');
 
         /// <summary>GBK rejects characters it cannot store. UTF-8 has a byte order mark so that Excel recognizes it.</summary>
         public static int SaveCsv(IDataReader reader, string filePath, string encoding, char separator)

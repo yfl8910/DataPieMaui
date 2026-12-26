@@ -203,8 +203,18 @@ internal static class DataTransferChecks
         {
             using var access = operations.OpenAccess(); using var reader = access.GetDataReader("SELECT * FROM Items ORDER BY Id");
             CsvExporter.SaveCsv(reader, csv);
-            var text = File.ReadAllText(csv, Encoding.GetEncoding("GB2312"));
+            var text = File.ReadAllText(csv);
             Check(text.Contains("中文,quote") && text.Contains("second") && text.Contains("\"中文,quote\""), "CSV export lost data");
+            // Excel recognizes UTF-8 by the byte order mark. Rare characters come back when the file is imported.
+            const string rare = "𠮷é😀"; string words = Path.Combine(root, "rare.csv"), rareDb = Path.Combine(root, "rare.db"); SQLiteConnection.CreateFile(rareDb);
+            Sql(rareDb, $"CREATE TABLE W(Word TEXT); INSERT INTO W VALUES('{rare}')");
+            using (var source = DbAccessFactory.Create(Connection(rareDb), "SQLITE"))
+            {
+                using (var row = source.GetDataReader("SELECT Word FROM W")) CsvExporter.SaveCsv(row, words);
+                Check(File.ReadAllBytes(words).AsSpan().StartsWith(Encoding.UTF8.Preamble), "Excel cannot recognize the encoding");
+                DatabaseOperations.Import(words, "W", source);
+                Check(source.Rows("SELECT Word FROM W WHERE Word = '" + rare + "'").Rows.Count == 2, "Rare characters were lost in a CSV file");
+            }
             return Task.CompletedTask;
         });
         await test("Excel export and CSV/XLSX imports", () =>
