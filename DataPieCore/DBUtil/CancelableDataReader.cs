@@ -10,7 +10,10 @@ namespace DBUtil
         public override bool Read()
         {
             cancellation.ThrowIfCancellationRequested();
-            return reader.Read();
+            if (reader.Read()) return true;
+            // An interrupted SQLite query sometimes ends as if there were no more rows.
+            cancellation.ThrowIfCancellationRequested();
+            return false;
         }
         public override void Dispose() { }
     }

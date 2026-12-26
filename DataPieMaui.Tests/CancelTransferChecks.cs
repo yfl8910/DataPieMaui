@@ -11,6 +11,12 @@ using Microsoft.Data.SqlClient;
 internal static class CancelTransferChecks
 {
     private const string Endless = "WITH RECURSIVE n(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM n WHERE Id < 2000000000) SELECT Id, 'text ' || Id AS Word FROM n";
+    private sealed class EndsWhenCanceled(CancellationTokenSource cancellation) : ForwardingDataReader
+    {
+        protected override IDataReader Reader => null!;
+        public override bool Read() { cancellation.Cancel(); return false; }
+        public override void Dispose() { }
+    }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
     private static async Task Until(Func<bool> reached, string message)
     {
@@ -74,6 +80,30 @@ internal static class CancelTransferChecks
             // The same export works afterwards.
             foreach (var item in context.Exports) item.Selected = item.Name == "Items";
             await page.ExportBatchAsync("standard"); Check(new FileInfo(old).Length > 1000 && context.State.StatusFiles.Count == 1, "Exporting after a cancellation failed: " + context.State.Status);
+        });
+        await test("Reading that is canceled never ends as if it were complete", () =>
+        {
+            // SQLite sometimes reports the end of the rows instead of an interruption, about once in 200 times.
+            int canceled = 0, ended = 0; var watch = System.Diagnostics.Stopwatch.StartNew();
+            Parallel.For(0, 4, _ =>
+            {
+                while (watch.Elapsed.TotalSeconds < 5)
+                {
+                    using var stop = new CancellationTokenSource(); using var access = DbAccessFactory.Create(connection, "SQLITE");
+                    try
+                    {
+                        using var reader = access.GetDataReader("SELECT Id, Word FROM Endless", stop.Token); stop.CancelAfter(Random.Shared.Next(1, 6));
+                        while (reader.Read()) reader.GetValue(1);
+                        Interlocked.Increment(ref ended);
+                    }
+                    catch (OperationCanceledException) { Interlocked.Increment(ref canceled); }
+                }
+            });
+            Check(ended == 0 && canceled > 0, $"{ended} of {ended + canceled} canceled queries looked complete");
+            using var cancellation = new CancellationTokenSource();
+            using var rows = new CancelableDataReader(new EndsWhenCanceled(cancellation), cancellation.Token);
+            try { rows.Read(); throw new Exception("A canceled copy looked complete"); } catch (OperationCanceledException) { }
+            return Task.CompletedTask;
         });
         await test("A canceled import adds nothing, and a folder keeps its finished files and continues", async () =>
         {

@@ -47,18 +47,18 @@ namespace DBUtil
             }
         }
 
-        public override bool Read()
-        {
-            cancellation.ThrowIfCancellationRequested();
-            try { return Reader.Read(); }
-            catch (DbException ex) when (cancellation.IsCancellationRequested) { throw new OperationCanceledException("Reading canceled.", ex, cancellation); }
-        }
+        public override bool Read() => Next(Reader.Read);
+        public override bool NextResult() => Next(Reader.NextResult);
 
-        public override bool NextResult()
+        private bool Next(Func<bool> next)
         {
             cancellation.ThrowIfCancellationRequested();
-            try { return Reader.NextResult(); }
+            bool found;
+            try { found = next(); }
             catch (DbException ex) when (cancellation.IsCancellationRequested) { throw new OperationCanceledException("Reading canceled.", ex, cancellation); }
+            // An interrupted SQLite query sometimes ends as if there were no more rows.
+            if (!found) cancellation.ThrowIfCancellationRequested();
+            return found;
         }
 
         private static void Release(IDbCommand command, IDbAccess access)
