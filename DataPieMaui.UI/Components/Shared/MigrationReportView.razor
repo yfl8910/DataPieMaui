@@ -1,0 +1,37 @@
+@inherits DialogFormView<MigrationReport>
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+<p>@L(Form.Summary, Form.ChineseSummary)</p>
+@if (Form.Count > 0)
+{
+    <p class="muted" data-report-count>@L(Form.CountText, Form.ChineseCountText)</p>
+    <div class="report-groups">
+        @foreach (var group in Form.Groups)
+        {
+            var name = MigrationMessages.Name(group.Key);
+            <details open @key="group.Key">
+                <summary>@L($"{name.English} ({group.Count():N0})", $"{name.Chinese}（{group.Count():N0}）")</summary>
+                @foreach (var issue in group.Take(Limit))
+                {
+                    var outcome = MigrationMessages.Name(issue.Outcome);
+                    <div class="report-row"><span>@issue.Name</span><span class="report-state @issue.Outcome.ToString().ToLowerInvariant()">@L(outcome.English, outcome.Chinese)</span><span>@L(MigrationReport.Reason(issue), MigrationReport.ChineseReason(issue))</span></div>
+                }
+                @if (group.Count() > Limit) { <p class="muted">@L($"Showing the first {Limit}. Copy the details to see all.", $"只显示前 {Limit} 条，复制明细可查看全部。")</p> }
+            </details>
+        }
+    </div>
+}
+@if (Form.Error is { } error) { <p class="callout danger" role="alert">@L(error)</p> }
+<div class="actions dialog-actions">
+    @if (Form.Count > 0) { <button type="button" data-copy-report @onclick="CopyAsync">@(copied ? L("Copied", "已复制") : L("Copy details", "复制明细"))</button> }
+    <button type="button" data-open-report-folder @onclick="Form.OpenFolderAsync">@L("Open folder", "打开文件夹")</button>
+    <button type="button" class="primary" data-dismiss data-accept @onclick="() => OnComplete.InvokeAsync(true)">@L("OK", "确定")</button>
+</div>
+@code {
+    private const int Limit = 500;
+    private bool copied;
+    private async Task CopyAsync()
+    {
+        copied = await Form.CopyAsync(L);
+    }
+}

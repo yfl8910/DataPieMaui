@@ -14,13 +14,14 @@ namespace DataPieCore;
 internal static partial class SQLiteProcedureScripts
 {
     private const string Unsupported = "-- UNSUPPORTED: ";
+    private const string NothingLeft = "No executable statements remain.";
 
     /// <summary>Converts all procedures of the schema. Returns what could not be converted, or only in part.</summary>
-    internal static List<string> Export(DbConnection connection, string sqlitePath, DbSchema schema)
+    internal static List<MigrationIssue> Export(DbConnection connection, string sqlitePath, DbSchema schema)
     {
         string folder = Folder(sqlitePath);
         Directory.CreateDirectory(folder);
-        var errors = new List<string>();
+        var issues = new List<MigrationIssue>();
         var procedures = schema.Procedures ?? new List<Proc>();
         var counts = procedures.GroupBy(proc => proc.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
@@ -37,12 +38,13 @@ internal static partial class SQLiteProcedureScripts
             {
                 sql = ConvertScript(connection, proc.CreateSql, metadata, objects, schema);
                 if (metadata.Warnings.Count > 0)
-                    errors.Add($"{metadata.Source}: partial conversion; {string.Join(" | ", metadata.Warnings)}");
+                    issues.Add(new(MigrationKind.Procedure, metadata.Source, MigrationOutcome.Partial, metadata.Warnings.ToArray(), metadata.SkippedParts));
             }
             catch (Exception ex) when (ex is NotSupportedException || ex is DbException)
             {
                 metadata.Error = ex.Message;
-                errors.Add($"{metadata.Source}: {ex.Message}");
+                issues.Add(new(MigrationKind.Procedure, metadata.Source, MigrationOutcome.Skipped,
+                    ex.Message.StartsWith(NothingLeft, StringComparison.Ordinal) ? [NothingLeft, .. metadata.Warnings] : [ex.Message]));
                 sql = Unsupported + OnOneLine(ex.Message);
             }
             WriteText(Path.Combine(folder, name + ".txt"),
@@ -51,7 +53,7 @@ internal static partial class SQLiteProcedureScripts
         }
         index.Procedures = index.Procedures.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ToList();
         WriteText(IndexPath(sqlitePath), JsonSerializer.Serialize(index, new JsonSerializerOptions(ReadableMetadataJson) { WriteIndented = true }));
-        return errors;
+        return issues;
     }
 
     private static string UniqueFileName(string name, string source, HashSet<string> usedNames)
@@ -81,7 +83,8 @@ internal static partial class SQLiteProcedureScripts
         var statements = ConvertProcedure(definition, metadata, objects, schema);
         SkipStatementsThatDoNotCompile(connection, statements, metadata);
         var executable = statements.Where(statement => !IsSkipped(statement)).ToList();
-        if (executable.Count == 0) throw new NotSupportedException("No executable statements remain. " + string.Join(" ", metadata.Warnings));
+        if (executable.Count == 0) throw new NotSupportedException(NothingLeft + " " + string.Join(" ", metadata.Warnings));
+        metadata.SkippedParts = statements.Count - executable.Count;
         RemoveUnusedVariables(executable, metadata);
         metadata.ReadOnly = executable.All(statement => statement.StartsWith("SELECT ", StringComparison.OrdinalIgnoreCase));
         string sql = string.Join(Environment.NewLine, statements.Select(statement => IsSkipped(statement) ? statement : statement + ";"));

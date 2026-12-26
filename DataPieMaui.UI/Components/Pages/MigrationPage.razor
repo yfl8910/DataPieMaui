@@ -1,5 +1,7 @@
 @using DataPieCore
+@using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
+@implements IDisposable
 <section class="card">
     @if (State.DatabaseType == DatabaseTypes.SqlServer)
     {
@@ -50,14 +52,37 @@
 @if (Workspace.Conversion.OutputPath is { } path)
 {
     <section class="card" role="status">
-        <h2>@L("Migration progress", "迁移进度")</h2>
-        <p>@L("Output:", "输出：") @path</p>
-        <p style="white-space:pre-wrap">@(State.Converting
-            ? L(State.Status, State.ChineseStatus ?? State.Status)
+        <h2>@(State.Converting ? L("Migration progress", "迁移进度") : L("Migration result", "迁移结果"))</h2>
+        <p>@(State.Converting ? L(State.Status, State.ChineseStatus ?? State.Status)
+            : Workspace.Conversion.Report is { } finished ? L(finished.Line, finished.ChineseLine)
             : L(Workspace.Conversion.Summary ?? "", Workspace.Conversion.ChineseSummary ?? ""))</p>
+        <p class="muted report-path">@path</p>
+        @if (!State.Converting && Workspace.Conversion.Report is { } report)
+        {
+            @if (report.Error is { } error) { <p class="callout danger" role="alert">@L(error)</p> }
+            <div class="actions">
+                <button data-show-report @onclick="() => ShowReportAsync(report)">@L("Show details", "查看明细")</button>
+                <button data-report-folder @onclick="report.OpenFolderAsync">@L("Open folder", "打开文件夹")</button>
+            </div>
+        }
     </section>
 }
 @code {
+    // The conversion reports its progress while the page waits for it.
+    protected override void OnInitialized() { base.OnInitialized(); State.Changed += Refresh; }
+    private void Refresh() => _ = InvokeAsync(() => { if (!disposed) StateHasChanged(); });
+    private bool disposed;
+    public void Dispose() { disposed = true; State.Changed -= Refresh; }
+    private async Task ShowReportAsync(MigrationReport report)
+    {
+        if (!IsOperationRunning && Dialogs.Current == null) await Dialogs.ShowAsync(report);
+    }
+    private async Task ReportScriptAsync(string summary, string chineseSummary, string path, IReadOnlyList<MigrationIssue> issues)
+    {
+        var report = new MigrationReport(Desktop, "Script generated", "脚本已生成", summary, chineseSummary, path, issues);
+        State.SetStatus($"{report.Line} File: {report.Path}", $"{report.ChineseLine}文件：{report.Path}");
+        if (report.Count > 0) await Dialogs.ShowAsync(report);
+    }
     public Task ExportSqlServerObjectsAsync() => RunAsync("Generate SQL Server object script", async watch =>
     {
         if (Type != DatabaseTypes.SqlServer) throw new InvalidOperationException(L("Connect to SQL Server first.", "请先连接 SQL Server。"));
@@ -67,9 +92,8 @@
         watch.Start();
         var result = await Task.Run(() => SqlServerScriptExporter.Export(connection.ConnectionString, path));
         watch.Stop();
-        State.SetStatus($"SQL Server object script generated{(result.Warnings.Count > 0 ? " with warnings" : "")} in {watch.Elapsed.TotalSeconds:F1} s · {result.Tables} tables · {result.Views} views · {result.Procedures} procedures · {result.Warnings.Count} warnings · File: {Path.GetFullPath(path)}",
-            $"SQL Server 对象脚本已生成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{result.Tables} 张表、{result.Views} 个视图、{result.Procedures} 个过程、{result.Warnings.Count} 条警告。文件：{Path.GetFullPath(path)}");
-        if (result.Warnings.Count > 0) await Dialogs.AlertAsync("SQL Server script export warnings", string.Join(Environment.NewLine, result.Warnings), "SQL Server 脚本导出警告");
+        await ReportScriptAsync($"Wrote the script for {result.Tables:N0} tables, {result.Views:N0} views and {result.Procedures:N0} stored procedures in {watch.Elapsed.TotalSeconds:F1} s.",
+            $"已生成 {result.Tables:N0} 张表、{result.Views:N0} 个视图、{result.Procedures:N0} 个存储过程的脚本，用时 {watch.Elapsed.TotalSeconds:F1} 秒。", path, result.Issues);
     });
     public Task ConvertSqliteAsync() => RunAsync("Convert to SQLite", async watch =>
     {
@@ -92,8 +116,7 @@
             return export;
         });
         watch.Stop();
-        State.SetStatus($"SQL Server script generated in {watch.Elapsed.TotalSeconds:F1} s · {result.Tables} tables · {result.Procedures} procedures · {result.Warnings.Count} warnings · File: {path}",
-            $"SQL Server 脚本已生成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{result.Tables} 张表、{result.Procedures} 个过程、{result.Warnings.Count} 条警告。文件：{path}");
-        if (result.Warnings.Count > 0) await Dialogs.AlertAsync("Script export warnings", string.Join(Environment.NewLine, result.Warnings), "脚本导出警告");
+        await ReportScriptAsync($"Wrote the script for {result.Tables:N0} tables and {result.Procedures:N0} stored procedures in {watch.Elapsed.TotalSeconds:F1} s.",
+            $"已生成 {result.Tables:N0} 张表、{result.Procedures:N0} 个存储过程的脚本，用时 {watch.Elapsed.TotalSeconds:F1} 秒。", path, result.Issues);
     });
 }

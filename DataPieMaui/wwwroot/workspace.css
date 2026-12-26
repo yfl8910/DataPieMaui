@@ -407,6 +407,15 @@ dt { color: var(--muted); } dd { margin: 0; }
 .table-space-bar { height: 4px; min-width: 70px; margin-top: 3px; border-radius: 2px; background: var(--head); overflow: hidden; }
 .table-space-bar i { display: block; height: 100%; background: var(--focus); }
 .table-space-hint { margin-right: auto; align-self: center; }
+.app-dialog.report-dialog { width: min(760px, 92vw); max-height: 88vh; }
+.report-groups { max-height: 50vh; overflow: auto; margin-top: 10px; }
+.report-groups summary { padding: 9px 0; font-weight: 600; cursor: pointer; }
+.report-row { display: grid; grid-template-columns: minmax(0, 220px) 112px minmax(0, 1fr); gap: 12px; padding: 7px 8px 7px 0; border-top: 1px solid var(--border-light); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.report-row > span:last-child { color: var(--text-soft); }
+.report-state { justify-self: start; align-self: start; padding: 0 8px; border-radius: 9px; background: var(--head); color: var(--text-soft); font-size: 12px; white-space: nowrap; }
+.report-state.skipped { background: var(--danger-soft); color: var(--danger); }
+.report-state.partial { background: var(--warn-soft); color: var(--warn-text); }
+.report-path { overflow-wrap: anywhere; }
 .app-dialog.saved-sql-dialog { width: min(760px, 92vw); max-height: 88vh; }
 .saved-sql-head { display: flex; justify-content: flex-end; gap: 8px; margin-top: -46px; }
 .app-dialog .saved-sql-notice { margin: 16px 0 0; padding: 8px 14px; font-size: 13px; overflow-wrap: anywhere; }

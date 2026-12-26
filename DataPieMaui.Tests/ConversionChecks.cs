@@ -3,6 +3,7 @@ using System.Data.SQLite;
 using System.Text;
 using DataPieCore;
 using DataPieMaui.Services;
+using DataPieMaui.Services.Shared;
 using DBUtil;
 using static TestDatabase;
 
@@ -137,7 +138,7 @@ internal static class ConversionChecks
         {
             var converted = Path.Combine(root, "converted.db");
             var result = CreateConverted(converted);
-            Check(result.ProcedureErrors.Count == 0, "Procedure conversion warnings: " + string.Join(";", result.ProcedureErrors));
+            Check(result.Issues.Count == 0, "Conversion warnings: " + string.Join(";", result.Issues));
             using var access = DbAccessFactory.Create(Connection(converted), "SQLITE");
             var proc = access.GetProcs().Single();
             var procedureObject = access.ShowDbSchema().DefinitionObjects.Single(o => o.Kind == "Procedure");
@@ -222,7 +223,7 @@ internal static class ConversionChecks
             };
             using var db = new SQLiteConnection(Connection(path)); db.Open();
             var errors = SQLiteProcedureScripts.Export(db, path, schema);
-            Check(errors.Count == 2 && errors[0].StartsWith("dbo.Partial: partial conversion") && errors[1] == "dbo.Refused: Only literal parameter defaults are supported.", "Unexpected conversion messages: " + string.Join(" / ", errors));
+            Check(errors.Count == 2 && errors[0].ToString().StartsWith("dbo.Partial: partly converted") && errors[1].ToString() == "dbo.Refused: not converted; Only literal parameter defaults are supported.", "Unexpected conversion messages: " + string.Join(" / ", errors));
             string Run(string name, DateTime now, params IDataParameter[] supplied)
             {
                 var script = SQLiteProcedureScripts.Load(Connection(path), name);
@@ -272,13 +273,13 @@ internal static class ConversionChecks
                 try { SqlServerToSQLite.CreateIndexes(schema, path, null, new(), _ => stop.Cancel(), stop.Token); throw new Exception("Not canceled"); }
                 catch (OperationCanceledException) { }
             }
-            var errors = new List<string>(); var steps = new List<string>();
+            var errors = new List<MigrationIssue>(); var steps = new List<string>();
             int created = SqlServerToSQLite.CreateIndexes(schema, path, null, errors, steps.Add);
             Check(created == 8 && steps.Count == 8, $"{created} indexes were created in {steps.Count} steps");
-            Check(errors.SequenceEqual([
-                "dbo.Parent.UQ_Price: values are no longer unique after conversion; created as a non-unique index.",
-                "dbo.Parent.UX_Text: condition ([Code]]\"x]=N'a') is not supported; created without it as a non-unique index.",
-                "dbo.Parent.CS: NONCLUSTERED COLUMNSTORE indexes are not supported by SQLite; skipped."]), "Index messages differ: " + string.Join(" / ", errors));
+            Check(errors.Select(error => error.ToString()).SequenceEqual([
+                "dbo.Parent.UQ_Price: different; values are no longer unique after conversion; created as a non-unique index.",
+                "dbo.Parent.UX_Text: different; condition ([Code]]\"x]=N'a') is not supported; created without it as a non-unique index.",
+                "dbo.Parent.CS: not converted; NONCLUSTERED COLUMNSTORE indexes are not supported by SQLite."]), "Index messages differ: " + string.Join(" / ", errors));
             using var check = new SQLiteConnection(Connection(path)); check.Open();
             var found = new List<string>();
             using (var reader = new SQLiteCommand("SELECT name || ':' || (sql LIKE 'CREATE UNIQUE%') || ':' || (sql LIKE '% WHERE %') FROM sqlite_master WHERE type='index' ORDER BY name COLLATE NOCASE", check).ExecuteReader())
@@ -306,7 +307,8 @@ internal static class ConversionChecks
                 Tables = new() { new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = new()
                 {
                     Field("Id", "int", ""), Field("A", "nvarchar", "(N'待审核')"), Field("B", "nvarchar", "(N'it''s (5) ok')"), Field("C", "varchar", "('GETDATE')"), Field("D", "int", "((-1))"),
-                    Field("E", "datetime", "(getdate())"), Field("F", "nvarchar", "(NULL)"), Field("G", "uniqueidentifier", "(newid())"), Field("H", "int", "((1)+(2))"), Field("I", "nvarchar", "(N'5')")
+                    Field("E", "datetime", "(getdate())"), Field("F", "nvarchar", "(NULL)"), Field("G", "uniqueidentifier", "(newid())"), Field("H", "int", "((1)+(2))"), Field("I", "nvarchar", "(N'5')"),
+                    Field("U", "datetime2", "(getutcdate())"), Field("Tm", "time", "(getdate())"), Field("Dy", "date", "(sysdatetime())"), Field("Dc", "datetime", "(CONVERT([date],getdate()))"), Field("Later", "datetime", "(dateadd(day,(7),getdate()))")
                 } } },
                 Procedures = new()
                 {
@@ -323,8 +325,10 @@ internal static class ConversionChecks
                 }
             };
             var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
-            Check(result.DefaultErrors.SequenceEqual(["dbo.T.G: default value (newid()) is not supported; created without it.", "dbo.T.H: default value ((1)+(2)) is not supported; created without it."]), "Default messages differ: " + string.Join(" / ", result.DefaultErrors));
-            Check(result.ProcedureErrors.Count == 3 && result.ProcedureErrors[0].StartsWith("dbo.Skipped: partial") && result.ProcedureErrors[1].StartsWith("dbo.Case: partial") && result.ProcedureErrors[2] == "dbo.Option: Unsupported procedure option: SCHEMABINDING", "Procedure messages differ: " + string.Join(" / ", result.ProcedureErrors));
+            string[] defaults = Messages(MigrationKind.Default), procedures = Messages(MigrationKind.Procedure);
+            string[] Messages(MigrationKind kind) => result.Issues.Where(issue => issue.Kind == kind).Select(issue => issue.ToString()).ToArray();
+            Check(defaults.SequenceEqual(["dbo.T.G: left out; default value (newid()) is not supported; created without it.", "dbo.T.H: left out; default value ((1)+(2)) is not supported; created without it.", "dbo.T.Later: left out; default value (dateadd(day,(7),getdate())) is not supported; created without it."]), "Default messages differ: " + string.Join(" / ", defaults));
+            Check(procedures.Length == 3 && procedures[0].StartsWith("dbo.Skipped: partly") && procedures[1].StartsWith("dbo.Case: partly") && procedures[2] == "dbo.Option: not converted; Unsupported procedure option: SCHEMABINDING", "Procedure messages differ: " + string.Join(" / ", procedures));
             using var db = new SQLiteConnection(Connection(path)); db.Open();
             string Rows(string sql, params IDataParameter[] parameters)
             {
@@ -340,6 +344,9 @@ internal static class ConversionChecks
             }
             Rows("INSERT INTO T(Id) VALUES(1)");
             Check(Rows("SELECT A,B,C,D,F IS NULL,length(E),I FROM T") == "待审核|it's (5) ok|GETDATE|-1|1|19|5", "Default values differ: " + Rows("SELECT A,B,C,D,F IS NULL,length(E),I FROM T"));
+            // SQL Server times are local, and copied dates end with 00:00:00.
+            string today = DateTime.Today.ToString("yyyy-MM-dd");
+            Check(Rows("SELECT ABS(strftime('%s',E) - strftime('%s','now','localtime')) < 5, ABS(strftime('%s',U) - strftime('%s','now')) < 5, length(Tm) FROM T") == "1|1|8" && Rows("SELECT Dy || '/' || Dc FROM T") is var days && (days == $"{today} 00:00:00/{today} 00:00:00" || DateTime.Now.TimeOfDay.TotalMinutes < 1), "The time of the default values differs: " + Rows("SELECT E || '/' || U || '/' || Tm || '/' || Dy || '/' || Dc FROM T"));
             Check(Run("Options", new SQLiteParameter("@id", 7L)) == "7|2" && Run("Simple") == "3|x;y", "Options or simple assignments differ");
             Check(Run("Changed", new SQLiteParameter("@id", 4L)) == "4 5 9" && Rows("SELECT D FROM T") == "9", "A changed variable has the wrong value: " + Run("Changed", new SQLiteParameter("@id", 4L)));
             Check(Run("LastMonth") == "2025|12|2026", "Assignments ran in the wrong order: " + Run("LastMonth"));
@@ -347,6 +354,32 @@ internal static class ConversionChecks
             Check(Run("Case", new SQLiteParameter("@id", 4L)) == "1 9", "Statements were separated wrongly: " + Run("Case", new SQLiteParameter("@id", 4L)));
             Check(SQLiteSqlServerExporter.Generate(Connection(path)).Procedures == 4, "Converted procedures cannot be turned back");
             return Task.CompletedTask;
+        });
+        await test("Migration results are grouped, and explained in Chinese", async () =>
+        {
+            MigrationIssue Issue(MigrationKind kind, string name, MigrationOutcome outcome, params string[] reasons) => new(kind, name, outcome, reasons);
+            var report = new MigrationReport(new TableStructureChecks.NoDesktop(), "Done", "完成", "Summary", "摘要", Path.Combine(root, "missing-report.db"),
+            [
+                Issue(MigrationKind.Procedure, "dbo.P", MigrationOutcome.Partial, "SELECT INTO is not supported.", "Output parameter @o is unavailable; statements using it are skipped.") with { SkippedParts = 2 },
+                Issue(MigrationKind.View, "dbo.V", MigrationOutcome.Skipped, "SQL logic error\r\nno such function: GETDATE"),
+                Issue(MigrationKind.View, "dbo.W", MigrationOutcome.Skipped, "SQLite Error 1: 'no such table: 订单'."),
+                Issue(MigrationKind.Default, "dbo.T.G", MigrationOutcome.Omitted, "default value (newid()) is not supported; created without it."),
+                Issue(MigrationKind.Procedure, "dbo.R", MigrationOutcome.Review, "depends on dbo.A, which is not included."), Issue(MigrationKind.Procedure, "dbo.R", MigrationOutcome.Review, "depends on dbo.B, which is not included."),
+                Issue(MigrationKind.Index, "dbo.T.I", MigrationOutcome.Skipped, "something new")
+            ]);
+            string chinese = report.Details((_, text) => text).ReplaceLineEndings("\n"), expected = """
+                默认值	dbo.T.G	未保留	不支持默认值 (newid())，建表时没有加上
+                索引	dbo.T.I	未转换	something new
+                视图	dbo.V	未转换	SQLite 没有函数 GETDATE
+                视图	dbo.W	未转换	找不到表 订单
+                存储过程	dbo.P	部分转换	跳过 2 条语句：不支持 SELECT INTO；不支持输出参数 @o，用到它的语句已跳过
+                存储过程	dbo.R	请检查	依赖 dbo.A，但脚本里没有，请先单独创建；依赖 dbo.B，但脚本里没有，请先单独创建
+                """.ReplaceLineEndings("\n");
+            Check(chinese == expected, "Chinese details differ:\n" + chinese);
+            Check(report.Count == 6 && report.Details((text, _) => text).Contains("Views\tdbo.V\tNot converted\tSQL logic error no such function: GETDATE"), "English details differ: " + report.Details((text, _) => text));
+            Check(await report.CopyAsync((_, text) => text) && report.Error == null, "The details were not copied");
+            await report.OpenFolderAsync();
+            Check(report.Error is ILocalizedError { ChineseMessage: var moved } && moved.StartsWith("文件已被移动或删除"), "A missing file was not reported");
         });
         await test("SQLite SQL Server export writes schema only and keeps source data intact", () =>
         {
@@ -357,7 +390,7 @@ internal static class ConversionChecks
             Check(export.Sql.Contains("CREATE TABLE [dbo].[Parent]") && export.Sql.Contains("[Id] BIGINT IDENTITY(1,1) NOT NULL") && export.Sql.Contains("[Name] NVARCHAR(255) NOT NULL"),"SQL Server table structure missing");
             Check(export.Sql.Contains("REFERENCES [dbo].[Parent] ([Id])") && !export.Sql.Contains("CREATE TABLE [dbo].[sqlite_sequence]"),"FK or internal table filtering wrong");
             Check(!export.Sql.Contains("INSERT INTO") && !export.Sql.Contains("'keep'") && Count(path,"Parent")==1,"Reverse export copied or changed data");
-            Check(export.Warnings.Any(w=>w.Contains("default omitted")) && export.Warnings.Any(w=>w.Contains("view ParentNames")),"Omitted objects not reported");
+            Check(export.Issues.Any(w=>w.ToString().Contains("default omitted")) && export.Issues.Any(w=>w.Kind==MigrationKind.View && w.Name=="ParentNames"),"Omitted objects not reported");
             return Task.CompletedTask;
         });
         await test("SQLite text inference respects UTF-16 boundaries, blanks and the 1000-row sample", () =>
@@ -399,7 +432,7 @@ internal static class ConversionChecks
             var before=File.ReadAllBytes(path);
             var export=SQLiteSqlServerExporter.Generate(Connection(path));
             Check(export.Procedures==1 && export.Sql.Contains("SUBSTRING(RTRIM(Code), 4, 2147483647)") && export.Sql.Contains("DATEPART(YEAR") && export.Sql.Contains("INSERT INTO Info"),"Common functions/insert not translated");
-            Check(export.Warnings.Any(w=>w.Contains("不支持: skipped")),"Unsupported body was not reported");
+            Check(export.Issues.Any(w=>w.ToString().Contains("不支持: not converted")),"Unsupported body was not reported");
             Check(before.SequenceEqual(File.ReadAllBytes(path)) && Count(path,"Info")==1,"Source database changed or script executed");
             return Task.CompletedTask;
         });

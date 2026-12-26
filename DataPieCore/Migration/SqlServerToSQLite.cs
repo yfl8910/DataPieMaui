@@ -15,10 +15,7 @@ namespace DataPieCore
 {
     public sealed class SQLiteMigrationResult
     {
-        public List<string> ViewErrors { get; } = new List<string>();
-        public List<string> ProcedureErrors { get; } = new List<string>();
-        public List<string> DefaultErrors { get; } = new List<string>();
-        public List<string> IndexErrors { get; } = new List<string>();
+        public List<MigrationIssue> Issues { get; } = new List<MigrationIssue>();
     }
 
     /// <summary>The table being copied, or the index being created once all rows were copied.</summary>
@@ -432,11 +429,12 @@ namespace DataPieCore
             var result = new SQLiteMigrationResult();
             foreach (var table in schema.Tables)
                 foreach (var column in table.Columns.Where(LosesDefault))
-                    result.DefaultErrors.Add($"{table.TableSchemaName}.{table.Name}.{column.Name}: default value {column.Default} is not supported; created without it.");
+                    result.Issues.Add(new(MigrationKind.Default, $"{table.TableSchemaName}.{table.Name}.{column.Name}", MigrationOutcome.Omitted,
+                        $"default value {column.Default} is not supported; created without it."));
             cancellation.ThrowIfCancellationRequested();
-            if (createViews) result.ViewErrors.AddRange(SQLiteViewMigration.Create(connection, schema));
+            if (createViews) result.Issues.AddRange(SQLiteViewMigration.Create(connection, schema));
             cancellation.ThrowIfCancellationRequested();
-            result.ProcedureErrors.AddRange(SQLiteProcedureScripts.Export(connection, sqlitePath, schema));
+            result.Issues.AddRange(SQLiteProcedureScripts.Export(connection, sqlitePath, schema));
             cancellation.ThrowIfCancellationRequested();
             return result;
         }
@@ -445,13 +443,13 @@ namespace DataPieCore
         /// <summary>
         /// Creates the indexes of the schema. Runs after the rows were copied, because filling tables with indexes is much slower.
         /// </summary>
-        /// <returns>The number of indexes created. Those that differ or are missing are added to the errors.</returns>
-        public static int CreateIndexes(DbSchema schema, string sqlitePath, string password, List<string> errors,
+        /// <returns>The number of indexes created. Those that differ or are missing are added to the issues.</returns>
+        public static int CreateIndexes(DbSchema schema, string sqlitePath, string password, List<MigrationIssue> issues,
             Action<string> progress = null, CancellationToken cancellation = default)
         {
             using var connection = SQLiteConnections.Create(CreateSQLiteConnectionString(sqlitePath, password));
             connection.Open();
-            return SQLiteIndexMigration.Create(connection, schema, errors, progress, cancellation);
+            return SQLiteIndexMigration.Create(connection, schema, issues, progress, cancellation);
         }
 
         /// <summary>
@@ -584,20 +582,33 @@ namespace DataPieCore
             if (!col.IsNullable)
                 sb.Append(" NOT NULL");
 
-            string defaultValue = ConvertDefault(col.Default);
+            string defaultValue = ConvertDefault(col);
             if (defaultValue != null) sb.Append(" DEFAULT " + defaultValue);
 
             return sb.ToString();
         }
 
+        // The current time, or the current day: getdate(), or CONVERT([date],getdate()). Calculations such as dateadd(...) are not supported.
+        private const string CurrentTime = @"^(?:(?<day>CONVERT\s*\(\s*\[?date\]?\s*,|CAST\s*\()\s*)?(?:CURRENT_TIMESTAMP|(?:GETDATE|SYSDATETIME|(?<utc>GETUTCDATE|SYSUTCDATETIME))\s*\(\s*\))(?(day)(?:\s*,\s*\(?\d+\)?|\s+AS\s+\[?date\]?)?\s*\))$";
+
         /// <summary>
         /// Converts a default value. Returns null if there is none, or if SQLite does not support it.
         /// </summary>
-        private static string ConvertDefault(string definition)
+        private static string ConvertDefault(Column column)
         {
-            string value = StripParentheses(definition ?? "");
+            string value = StripParentheses(column.Default ?? "");
             if (Regex.IsMatch(value, @"^[Nn]?'(?:''|[^'])*'$")) return value.TrimStart('N', 'n');
-            if (value.Contains("GETDATE", StringComparison.OrdinalIgnoreCase)) return "(CURRENT_TIMESTAMP)";
+            if (Regex.Match(value, CurrentTime, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } now)
+            {
+                // The rows were copied with dates that include the time 00:00:00, so new ones need the same form.
+                string zone = now.Groups["utc"].Success ? "'now'" : "'now', 'localtime'";
+                return column.Type switch
+                {
+                    "time" => $"(time({zone}))",
+                    "datetimeoffset" => null,
+                    _ => now.Groups["day"].Success || column.Type == "date" ? $"(datetime({zone}, 'start of day'))" : $"(datetime({zone}))"
+                };
+            }
             return double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _) ? value : null;
         }
 
@@ -621,7 +632,7 @@ namespace DataPieCore
             return value;
         }
 
-        private static bool LosesDefault(Column column) => ConvertDefault(column.Default) == null &&
+        private static bool LosesDefault(Column column) => ConvertDefault(column) == null &&
             StripParentheses(column.Default ?? "") is { Length: > 0 } value && !value.Equals("NULL", StringComparison.OrdinalIgnoreCase);
     }
 }

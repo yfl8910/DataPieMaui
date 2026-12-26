@@ -8,6 +8,9 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
 {
     private CancellationTokenSource? activeConversion;
     public string? OutputPath { get; private set; }
+    /// <summary>The result of the last conversion, unless it failed or was canceled.</summary>
+    public MigrationReport? Report { get; private set; }
+    /// <summary>Why the last conversion wrote no file.</summary>
     public string? Summary { get; private set; }
     public string? ChineseSummary { get; private set; }
 
@@ -15,7 +18,7 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
     {
         if (activeConversion != null) return;
         OutputPath = Path.GetFullPath(path);
-        Summary = ChineseSummary = null;
+        Summary = ChineseSummary = null; Report = null;
         watch.Start();
         using var cancellation = new CancellationTokenSource();
         activeConversion = cancellation;
@@ -23,7 +26,7 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
         SQLiteMigrationProgress? latest = null;
         using var progressCancellation = new CancellationTokenSource();
         var progress = UpdateConversionProgressAsync(() => Volatile.Read(ref latest), cancellation.Token, progressCancellation.Token);
-        string result;
+        SQLiteConversion result;
         try
         {
             result = await Task.Run(() => Database.ConvertToSqlite(path, cancellation.Token,
@@ -43,14 +46,14 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
             watch.Stop();
         }
         State.Converting = false;
-        string english = $"Conversion completed in {watch.Elapsed.TotalSeconds:F1} s. " + result;
-        string chinese = $"转换完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。 " + result;
-        Summary = english;
-        ChineseSummary = chinese;
-        State.SetStatus(english, chinese);
-        await Dialogs.AlertAsync("Conversion results", english, "转换结果", chinese);
-        State.SetStatus(english + " · File: " + Path.GetFullPath(path), chinese + " · 文件：" + Path.GetFullPath(path));
+        string seconds = watch.Elapsed.TotalSeconds.ToString("F1");
+        Report = new(Context.Desktop, "Conversion completed", "转换完成",
+            $"Copied {Counted(result.Tables, "table")} with {Counted(result.Rows, "row")} and created {Counted(result.Indexes, "index", "es")} in {seconds} s.",
+            $"已复制 {result.Tables:N0} 张表、{result.Rows:N0} 行，创建 {result.Indexes:N0} 个索引，用时 {seconds} 秒。", path, result.Issues);
+        State.SetStatus(Report.Line, Report.ChineseLine);
+        await Dialogs.ShowAsync(Report);
     }
+    private static string Counted(long count, string name, string plural = "s") => $"{count:N0} {name}{(count == 1 ? "" : plural)}";
     private async Task UpdateConversionProgressAsync(Func<SQLiteMigrationProgress?> readProgress, CancellationToken cancellation,
         CancellationToken token)
     {

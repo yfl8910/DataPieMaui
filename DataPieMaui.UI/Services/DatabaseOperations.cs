@@ -122,7 +122,7 @@ internal sealed class DatabaseOperations
         access.ExecuteSql(SqlQueryBuilder.BuildDropTable(table, Connection!.DatabaseType));
     });
 
-    public string ConvertToSqlite(string path, CancellationToken cancellation, Action<SQLiteMigrationProgress> progress)
+    public Shared.SQLiteConversion ConvertToSqlite(string path, CancellationToken cancellation, Action<SQLiteMigrationProgress> progress)
     {
         if (Connection is not { DatabaseType: DatabaseTypes.SqlServer } connection || Schema == null)
             throw new Shared.UserException("Connect to SQL Server first.", "请先连接 SQL Server。");
@@ -139,11 +139,9 @@ internal sealed class DatabaseOperations
         var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, output.DatabasePath, null, true, cancellation);
         long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, output.DatabasePath, null,
             cancellation: cancellation, progress: progress);
-        int indexes = SqlServerToSQLite.CreateIndexes(schema, output.DatabasePath, null, migration.IndexErrors,
+        int indexes = SqlServerToSQLite.CreateIndexes(schema, output.DatabasePath, null, migration.Issues,
             index => progress(new("", rows, index)), cancellation);
         output.Publish(cancellation);
-        var warnings = migration.DefaultErrors.Concat(migration.IndexErrors).Concat(migration.ViewErrors).Concat(migration.ProcedureErrors).ToArray();
-        return $"Copied {rows:N0} rows and created {indexes:N0} indexes. Default value issues: {migration.DefaultErrors.Count}; index conversion issues: {migration.IndexErrors.Count}; view conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
-            + (warnings.Length == 0 ? "" : Environment.NewLine + string.Join(Environment.NewLine, warnings));
+        return new(schema.Tables.Count, rows, indexes, migration.Issues);
     }
 }

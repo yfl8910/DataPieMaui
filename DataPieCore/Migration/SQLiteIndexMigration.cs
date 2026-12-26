@@ -12,8 +12,8 @@ namespace DataPieCore;
 /// <summary>Creates the indexes and unique constraints of SQL Server tables in the converted SQLite database.</summary>
 internal static class SQLiteIndexMigration
 {
-    /// <summary>Creates the indexes after the rows were copied. Adds those that differ or are missing to the errors; returns the number created.</summary>
-    internal static int Create(DbConnection connection, DbSchema schema, List<string> errors,
+    /// <summary>Creates the indexes after the rows were copied. Adds those that differ or are missing to the issues; returns the number created.</summary>
+    internal static int Create(DbConnection connection, DbSchema schema, List<MigrationIssue> issues,
         Action<string> progress = null, CancellationToken cancellation = default)
     {
         var usedNames = ReadNames(connection);
@@ -26,7 +26,7 @@ internal static class SQLiteIndexMigration
                 string source = $"{table.TableSchemaName}.{table.Name}.{index.Name}";
                 if (index.Type is not ("CLUSTERED" or "NONCLUSTERED" or "NONCLUSTERED HASH"))
                 {
-                    errors.Add($"{source}: {index.Type} indexes are not supported by SQLite; skipped.");
+                    issues.Add(new(MigrationKind.Index, source, MigrationOutcome.Skipped, $"{index.Type} indexes are not supported by SQLite."));
                     continue;
                 }
                 progress?.Invoke(source);
@@ -50,18 +50,18 @@ internal static class SQLiteIndexMigration
                     {
                         // Decimals keep about 15 digits in SQLite, so different values can become equal.
                         Run(false);
-                        errors.Add($"{source}: values are no longer unique after conversion; created as a non-unique index.");
+                        issues.Add(new(MigrationKind.Index, source, MigrationOutcome.Different, "values are no longer unique after conversion; created as a non-unique index."));
                     }
                 }
                 catch (DbException ex) when (ErrorCode(ex) == SQLiteErrorCode.Error)
                 {
                     usedNames.Remove(name);
-                    errors.Add($"{source}: {ex.Message}; skipped.");
+                    issues.Add(new(MigrationKind.Index, source, MigrationOutcome.Skipped, ex.Message));
                     continue;
                 }
                 created++;
                 if (filterLost)
-                    errors.Add($"{source}: condition {index.Filter} is not supported; created without it{(index.IsUnique ? " as a non-unique index" : "")}.");
+                    issues.Add(new(MigrationKind.Index, source, MigrationOutcome.Different, $"condition {index.Filter} is not supported; created without it{(index.IsUnique ? " as a non-unique index" : "")}."));
             }
         cancellation.ThrowIfCancellationRequested();
         transaction.Commit();

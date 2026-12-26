@@ -15,9 +15,9 @@ namespace DataPieCore
             @"--[^\r\n]*|/\*[\s\S]*?\*/|[Nn]?'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|""(?:""""|[^""])*""|[\p{L}_#@][\p{L}\p{N}_$#@]*|\d+(?:\.\d+)?|<>|!=|<=|>=|\S",
             RegexOptions.Compiled);
 
-        public static List<string> Create(DbConnection connection, DbSchema schema)
+        public static List<MigrationIssue> Create(DbConnection connection, DbSchema schema)
         {
-            var errors = new List<string>();
+            var issues = new List<MigrationIssue>();
             var created = new List<ViewSchema>();
             var names = schema.Tables.Select(table => table.Name)
                 .Concat(schema.ViewDefinitions.Select(view => view.ViewName))
@@ -41,7 +41,7 @@ namespace DataPieCore
                 }
                 catch (Exception ex) when (ex is DbException || ex is NotSupportedException)
                 {
-                    errors.Add($"{view.SchemaName}.{view.ViewName}: {ex.Message}");
+                    issues.Add(new(MigrationKind.View, $"{view.SchemaName}.{view.ViewName}", MigrationOutcome.Skipped, ex.Message));
                 }
             }
 
@@ -62,12 +62,12 @@ namespace DataPieCore
                         using var drop = SQLiteConnections.Command($"DROP VIEW {SQLiteName(view.ViewName)}", connection);
                         drop.ExecuteNonQuery();
                         created.Remove(view);
-                        errors.Add($"{view.SchemaName}.{view.ViewName}: {ex.Message}");
+                        issues.Add(new(MigrationKind.View, $"{view.SchemaName}.{view.ViewName}", MigrationOutcome.Skipped, ex.Message));
                         removed = true;
                     }
                 }
             } while (removed);
-            return errors;
+            return issues;
         }
 
         private static string ConvertDefinition(ViewSchema view, HashSet<string> objects)

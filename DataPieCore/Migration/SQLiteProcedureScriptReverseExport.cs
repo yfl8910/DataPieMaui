@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace DataPieCore;
 internal static partial class SQLiteProcedureScripts
 {
-    internal static List<string> SqlServerDefinitions(string connectionString,List<string> warnings)
+    internal static List<string> SqlServerDefinitions(string connectionString,List<MigrationIssue> issues)
     {
         string database=DatabasePath(connectionString);
         var result=new List<string>(); string folder=Folder(database);
@@ -31,7 +31,7 @@ internal static partial class SQLiteProcedureScripts
             try
             {
                 if(entries!=null && (!entries.TryGetValue(Path.GetFileName(path),out var entry)||entry.Status!="Success"))
-                { warnings.Add(name+": skipped; no Status = Success record for this database.");continue; }
+                { issues.Add(new(MigrationKind.Procedure,name,MigrationOutcome.Skipped,"no Status = Success record for this database."));continue; }
                 string text=File.ReadAllText(path); var metadata=new Metadata();
                 if(text.StartsWith(Header,StringComparison.Ordinal))
                 {
@@ -58,10 +58,10 @@ internal static partial class SQLiteProcedureScripts
                 }
                 string parameters=string.Join(",\n",metadata.Parameters.Select(p=>p.Name+" "+ReverseType(p.Type)+(p.HasDefault?" = "+DefaultLiteral(p):"")));
                 result.Add("CREATE OR ALTER PROCEDURE [dbo]."+SqlQueryBuilder.SqlServerName(name)+"\n"+parameters+"\nAS\nBEGIN\nSET NOCOUNT ON;\n"+string.Join("\n",declarations)+"\n"+body+";\nEND;");
-                warnings.Add(name+": translated from current SQLite script; review SQL Server type, collation and NULL semantics before execution.");
+                issues.Add(new(MigrationKind.Procedure,name,MigrationOutcome.Review,"translated from current SQLite script; review SQL Server type, collation and NULL semantics."));
             }
             catch(Exception ex) when(ex is NotSupportedException || ex is IOException || ex is JsonException || ex is FormatException || ex is InvalidOperationException)
-            {warnings.Add(name+": skipped; "+ex.Message);}
+            {issues.Add(new(MigrationKind.Procedure,name,MigrationOutcome.Skipped,ex.Message));}
         }
         return result;
     }

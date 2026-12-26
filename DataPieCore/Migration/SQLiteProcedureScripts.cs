@@ -50,6 +50,9 @@ internal static partial class SQLiteProcedureScripts
         public string Source { get; set; }
         public string Error { get; set; }
         public bool ReadOnly { get; set; }
+        /// <summary>The number of statements that were left out. Only known during the conversion.</summary>
+        [JsonIgnore]
+        public int SkippedParts { get; set; }
         public List<string> Warnings { get; set; } = new List<string>();
         public List<Parameter> Parameters { get; set; } = new List<Parameter>();
         public List<Parameter> Locals { get; set; } = new List<Parameter>();

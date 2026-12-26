@@ -9,7 +9,7 @@ using Microsoft.Data.SqlClient;
 
 namespace DataPieCore;
 
-public sealed record SqlServerScriptResult(string Sql, int Tables, int Views, int Procedures, IReadOnlyList<string> Warnings);
+public sealed record SqlServerScriptResult(string Sql, int Tables, int Views, int Procedures, IReadOnlyList<MigrationIssue> Issues);
 
 public static class SqlServerScriptExporter
 {
@@ -21,7 +21,7 @@ public static class SqlServerScriptExporter
     internal sealed record ScriptModule(int Id, string Schema, string Name, string Kind, string Sql, bool QuotedIdentifier, bool AnsiNulls, bool Unsupported = false);
     internal sealed record Dependency(int From, int? To, string Name, bool ObjectReference = true);
     internal sealed record Snapshot(string Database, List<string> Schemas, List<ScriptTable> Tables, List<ScriptModule> Modules,
-        List<Dependency> Dependencies, List<string> Warnings, string DatabaseCollation = null);
+        List<Dependency> Dependencies, List<MigrationIssue> Issues, string DatabaseCollation = null);
 
     public static SqlServerScriptResult Generate(string connectionString)
     {
@@ -58,18 +58,20 @@ public static class SqlServerScriptExporter
     }
     private static string Q(string name) => SqlQueryBuilder.QuoteIdentifier(name, DatabaseTypes.SqlServer);
     private static string Qualified(string schema, string name) => Q(schema) + "." + Q(name);
+    private static MigrationKind Kind(ScriptModule module) => module.Kind == "View" ? MigrationKind.View : MigrationKind.Procedure;
     private static string Comment(string text) => text.Replace("\r", " ").Replace("\n", " ");
     internal static SqlServerScriptResult Generate(Snapshot snapshot)
     {
-        var warnings = new List<string>(snapshot.Warnings);
+        var issues = new List<MigrationIssue>(snapshot.Issues);
         var scripts = new Dictionary<int, string>();
         var names = new Dictionary<int, string>();
+        var kinds = snapshot.Modules.ToDictionary(module => module.Id, Kind);
         int tableCount = 0, viewCount = 0, procedureCount = 0;
         foreach (var table in snapshot.Tables)
         {
             string name = Qualified(table.Schema, table.Name);
             if (!string.IsNullOrEmpty(table.Unsupported) || table.Columns.Count == 0)
-            { warnings.Add(name + ": table skipped: " + (table.Unsupported ?? "column metadata unavailable")); continue; }
+            { issues.Add(new(MigrationKind.Table, name, MigrationOutcome.Skipped, table.Unsupported ?? "column metadata unavailable")); continue; }
             try
             {
                 var columns = table.Columns.Select(column => ColumnSql(column, snapshot.DatabaseCollation)).ToList();
@@ -83,13 +85,13 @@ public static class SqlServerScriptExporter
                 names[table.Id] = name; tableCount++;
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-            { warnings.Add(name + ": table skipped: " + ex.Message); }
+            { issues.Add(new(MigrationKind.Table, name, MigrationOutcome.Skipped, ex.Message)); }
         }
         foreach (var module in snapshot.Modules)
         {
             string name = Qualified(module.Schema, module.Name);
             if (module.Unsupported || string.IsNullOrWhiteSpace(module.Sql))
-            { warnings.Add(name + ": " + module.Kind + " skipped: encrypted, inaccessible, CLR or natively compiled definition."); continue; }
+            { issues.Add(new(Kind(module), name, MigrationOutcome.Skipped, "encrypted, inaccessible, CLR or natively compiled definition.")); continue; }
             try
             {
                 string sql = DefinitionSqlValidator.PrepareCreateForExport(new(module.Kind, module.Schema, module.Name), module.Sql, module.QuotedIdentifier);
@@ -97,11 +99,11 @@ public static class SqlServerScriptExporter
                 names[module.Id] = name;
                 if (module.Kind == "View") viewCount++; else procedureCount++;
             }
-            catch (ArgumentException ex) { warnings.Add(name + ": definition skipped: " + ex.Message); }
+            catch (ArgumentException ex) { issues.Add(new(Kind(module), name, MigrationOutcome.Skipped, ex.Message)); }
         }
         foreach (var dependency in snapshot.Dependencies.Where(d => scripts.ContainsKey(d.From)))
             if (!dependency.ObjectReference || dependency.To == null || !scripts.ContainsKey(dependency.To.Value))
-                warnings.Add(names[dependency.From] + ": dependency not included or unresolved: " + dependency.Name + ". Create it separately if required.");
+                issues.Add(new(kinds.GetValueOrDefault(dependency.From, MigrationKind.Table), names[dependency.From], MigrationOutcome.Review, "depends on " + dependency.Name + ", which is not included."));
 
         // Topological ordering covers included table/module dependencies, not only views.
         var remaining = scripts.Keys.ToHashSet();
@@ -113,24 +115,24 @@ public static class SqlServerScriptExporter
             if (ready.Length == 0)
             {
                 ready = remaining.OrderBy(id => names[id], StringComparer.Ordinal).ToArray();
-                warnings.Add("Cyclic dependencies: " + string.Join(", ", ready.Select(id => names[id])) + ". Creation order requires manual review.");
+                issues.Add(new(MigrationKind.Other, string.Join(", ", ready.Select(id => names[id])), MigrationOutcome.Review, "Cyclic dependencies; review the order of creation."));
             }
             foreach (int id in ready) { output.AppendLine(scripts[id]); remaining.Remove(id); }
         }
-        warnings = warnings.Distinct(StringComparer.Ordinal).ToList();
+        issues = issues.DistinctBy(issue => issue.ToString(), StringComparer.Ordinal).ToList();
         var header = new StringBuilder("-- SQL Server object creation script\n");
         header.AppendLine("-- Source database: " + Comment(snapshot.Database));
         header.AppendLine("-- Includes schemas, supported tables, primary keys, defaults, views and procedures. No data or DROP statements are generated.");
         header.AppendLine("-- Excludes foreign keys, independent UNIQUE/CHECK constraints, non-primary indexes, functions, triggers, types, sequences, users and permissions.");
         header.AppendLine("-- Execute in the intended EMPTY database. GO requires a batch-aware client (for example SSMS). Re-export if source DDL changes during export.");
-        foreach (string warning in warnings) header.AppendLine("-- WARNING: " + Comment(warning));
+        foreach (var issue in issues) header.AppendLine("-- WARNING: " + Comment(issue.ToString()));
         header.AppendLine("SET ANSI_NULLS ON;\nSET QUOTED_IDENTIFIER ON;\nSET ANSI_PADDING ON;\nSET ANSI_WARNINGS ON;\nSET ARITHABORT ON;\nSET CONCAT_NULL_YIELDS_NULL ON;\nSET NUMERIC_ROUNDABORT OFF;\nGO\n");
         foreach (string schema in snapshot.Schemas.Where(s => s != "dbo" && s != "sys" && s != "INFORMATION_SCHEMA").Distinct().OrderBy(s => s, StringComparer.Ordinal))
         {
             string statement = "CREATE SCHEMA " + Q(schema) + " AUTHORIZATION [dbo]";
             header.AppendLine("IF SCHEMA_ID(N" + SqlQueryBuilder.TextValue(schema) + ") IS NULL EXEC(N" + SqlQueryBuilder.TextValue(statement) + ");\nGO\n");
         }
-        return new(header.Append(output).ToString(), tableCount, viewCount, procedureCount, warnings);
+        return new(header.Append(output).ToString(), tableCount, viewCount, procedureCount, issues);
     }
     private static string ColumnSql(ScriptColumn column, string databaseCollation)
     {
@@ -166,7 +168,7 @@ public static class SqlServerScriptExporter
         var tables = new Dictionary<int, ScriptTable>();
         while (reader.Read()) tables.Add(reader.GetInt32(0), new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), new(), Unsupported: reader.GetBoolean(3) ? "special table features (temporal, memory-optimized or FileTable)" : null));
         Next(reader);
-        var warnings = new List<string>();
+        var issues = new List<MigrationIssue>();
         while (reader.Read())
         {
             int id = reader.GetInt32(0);
@@ -176,9 +178,9 @@ public static class SqlServerScriptExporter
             if (Flag(21)) tables[id] = table = table with { Unsupported = "unsupported CLR/typed XML/encrypted/hidden/generated/FILESTREAM/column-set or bound-default column " + Q(reader.GetString(1)) };
             if (Flag(18) && (Text(8) == null || Text(9) == null) || Text(13) != null && Text(14) == null)
                 tables[id] = table = table with { Unsupported = "identity or default metadata unavailable" };
-            if (Flag(22)) warnings.Add(Qualified(table.Schema, table.Name) + "." + Q(reader.GetString(1)) + ": alias type " + Text(23) + " expanded to its base type; the alias type itself is not exported.");
+            if (Flag(22)) issues.Add(new(MigrationKind.Table, Qualified(table.Schema, table.Name) + "." + Q(reader.GetString(1)), MigrationOutcome.Different, "alias type " + Text(23) + " expanded to its base type."));
             table.Columns.Add(new(reader.GetString(1), Text(2), reader.GetInt16(3), reader.GetByte(4), reader.GetByte(5), Flag(6), Text(7), Text(8), Text(9), Flag(10), Text(11), Flag(12), Text(13), Text(14), Flag(15), Flag(16)));
-            if (Flag(20)) warnings.Add(Qualified(table.Schema, table.Name) + ": source ANSI_PADDING OFF column is scripted with ANSI_PADDING ON.");
+            if (Flag(20)) issues.Add(new(MigrationKind.Table, Qualified(table.Schema, table.Name), MigrationOutcome.Different, "ANSI_PADDING OFF column is scripted with ANSI_PADDING ON."));
         }
         Next(reader);
         while (reader.Read())
@@ -197,8 +199,8 @@ public static class SqlServerScriptExporter
         var dependencies = new List<Dependency>();
         while (reader.Read()) dependencies.Add(new(reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetInt32(1), reader.GetString(2), reader.GetInt32(3) == 1));
         Next(reader);
-        while (reader.Read()) warnings.Add(reader.GetString(0));
-        return new(database, schemas, tables.Values.OrderBy(t => t.Schema).ThenBy(t => t.Name).ToList(), modules, dependencies, warnings, databaseCollation);
+        while (reader.Read()) issues.Add(new(reader.GetString(1) == "View" ? MigrationKind.View : MigrationKind.Procedure, reader.GetString(0), MigrationOutcome.Review, "EXECUTE AS principals and/or signatures are not exported."));
+        return new(database, schemas, tables.Values.OrderBy(t => t.Schema).ThenBy(t => t.Name).ToList(), modules, dependencies, issues, databaseCollation);
     }
     private static void Next(IDataReader reader) { if (!reader.NextResult()) throw new InvalidOperationException("Incomplete SQL Server script metadata."); }
 
@@ -239,7 +241,7 @@ public static class SqlServerScriptExporter
           COALESCE(d.referenced_schema_name+'.',''),COALESCE(d.referenced_entity_name,'unknown')),
         CONVERT(int,d.referenced_class)
         FROM sys.sql_expression_dependencies d LEFT JOIN sys.default_constraints dc ON dc.object_id=d.referencing_id;
-        SELECT CONCAT(s.name,'.',o.name,': EXECUTE AS principals and/or signatures are not exported; review security dependencies.')
+        SELECT CONCAT(QUOTENAME(s.name),'.',QUOTENAME(o.name)),CASE WHEN o.type='V' THEN 'View' ELSE 'Procedure' END
         FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id JOIN sys.sql_modules m ON m.object_id=o.object_id
         WHERE o.is_ms_shipped=0 AND o.type IN ('V','P') AND (m.execute_as_principal_id IS NOT NULL OR EXISTS(SELECT 1 FROM sys.crypt_properties p WHERE p.major_id=o.object_id AND p.class=1));
         """;

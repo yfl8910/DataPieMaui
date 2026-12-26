@@ -7,7 +7,7 @@ using System.Linq;
 using System.Text;
 using DBUtil;
 namespace DataPieCore;
-public sealed record SqlServerScriptExport(string Sql, int Tables, int Procedures, IReadOnlyList<string> Warnings);
+public sealed record SqlServerScriptExport(string Sql, int Tables, int Procedures, IReadOnlyList<MigrationIssue> Issues);
 public static class SQLiteSqlServerExporter
 {
     private const int TextSampleRows = 1000;
@@ -44,7 +44,7 @@ public static class SQLiteSqlServerExporter
     public static SqlServerScriptExport Generate(string connectionString)
     {
         var builder=new SQLiteConnectionStringBuilder(connectionString) { ReadOnly=true, FailIfMissing=true, Pooling=false };
-        var warnings=new List<string>(); var sql=new StringBuilder("-- DataPie SQLite to SQL Server: schema only; no data is copied.\n-- Review and execute in the intended SQL Server database. Tables are mapped to dbo.\n-- Text types sample the first 1000 returned rows per table (no explicit ordering).\n-- NULL/empty/whitespace-only values are ignored; UTF-16 length <=255 uses NVARCHAR(255), otherwise NVARCHAR(MAX).\n-- Empty samples use NVARCHAR(255); later rows may require a wider type.\n\n");
+        var issues=new List<MigrationIssue>(); var sql=new StringBuilder("-- DataPie SQLite to SQL Server: schema only; no data is copied.\n-- Review and execute in the intended SQL Server database. Tables are mapped to dbo.\n-- Text types sample the first 1000 returned rows per table (no explicit ordering).\n-- NULL/empty/whitespace-only values are ignored; UTF-16 length <=255 uses NVARCHAR(255), otherwise NVARCHAR(MAX).\n-- Empty samples use NVARCHAR(255); later rows may require a wider type.\n\n");
         using var db=SQLiteConnections.Create(builder.ToString()); db.Open();
         var tables=Rows(db,"SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name");
         var exported=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -53,7 +53,7 @@ public static class SQLiteSqlServerExporter
             string name=Convert.ToString(table[0]); string definition=Convert.ToString(table[1]);
             var columns=Rows(db,"PRAGMA table_xinfo("+SQLiteName(name)+")");
             if(columns.Count==0 || columns.Any(c=>Convert.ToInt32(c[6])!=0) || definition.TrimStart().StartsWith("CREATE VIRTUAL",StringComparison.OrdinalIgnoreCase))
-            { warnings.Add(name+": generated/hidden columns or virtual table require manual conversion; table skipped."); continue; }
+            { issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Skipped,"generated/hidden columns or virtual table require manual conversion.")); continue; }
             var textTypes = InferTextTypes(db, name, columns);
             var pk=columns.Where(c=>Convert.ToInt32(c[5])>0).OrderBy(c=>Convert.ToInt32(c[5])).ToList();
             bool identity=pk.Count==1 && Convert.ToString(pk[0][2]).Equals("INTEGER",StringComparison.OrdinalIgnoreCase) && System.Text.RegularExpressions.Regex.IsMatch(definition,@"\bAUTOINCREMENT\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -64,31 +64,31 @@ public static class SQLiteSqlServerExporter
                 string target=type.Contains("INT") ? "BIGINT" : IsText(type) ? textTypes[columnName]
                     : type.Contains("BLOB") || type.Length==0 ? "VARBINARY(MAX)" : type.Contains("REAL") || type.Contains("FLOA") || type.Contains("DOUB") ? "FLOAT"
                     : type.Contains("DATE") || type.Contains("TIME") ? "DATETIME2" : type.Contains("BOOL") ? "BIT" : "DECIMAL(38,10)";
-                if(target=="DECIMAL(38,10)") warnings.Add(name+"."+columnName+": numeric precision mapped to DECIMAL(38,10); review before execution.");
+                if(target=="DECIMAL(38,10)") issues.Add(new(MigrationKind.Table,name+"."+columnName,MigrationOutcome.Review,"numeric precision mapped to DECIMAL(38,10)."));
                 bool key=Convert.ToInt32(column[5])>0;
-                if(column[4]!=DBNull.Value) warnings.Add(name+"."+columnName+": SQLite default omitted; translate it manually.");
+                if(column[4]!=DBNull.Value) issues.Add(new(MigrationKind.Default,name+"."+columnName,MigrationOutcome.Omitted,"SQLite default omitted; translate it manually."));
                 fields.Add("    "+SqlServerName(columnName)+" "+target+(identity && key ? " IDENTITY(1,1)" : "")+(key || Convert.ToInt32(column[3])!=0 ? " NOT NULL" : " NULL"));
             }
             if(pk.Count>0) fields.Add("    PRIMARY KEY ("+string.Join(", ",pk.Select(c=>SqlServerName(Convert.ToString(c[1]))))+")");
             sql.AppendLine("CREATE TABLE [dbo]."+SqlServerName(name)+" (").AppendLine(string.Join(",\n",fields)).AppendLine(");").AppendLine("GO").AppendLine(); exported.Add(name);
-            if (System.Text.RegularExpressions.Regex.IsMatch(definition,@"\bCHECK\s*\(",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) warnings.Add(name+": CHECK constraints omitted; review manually.");
-            if (Rows(db,"PRAGMA index_list("+SQLiteName(name)+")").Any(row=>Convert.ToString(row[3])=="u")) warnings.Add(name+": UNIQUE constraints omitted; review manually.");
+            if (System.Text.RegularExpressions.Regex.IsMatch(definition,@"\bCHECK\s*\(",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"CHECK constraints omitted."));
+            if (Rows(db,"PRAGMA index_list("+SQLiteName(name)+")").Any(row=>Convert.ToString(row[3])=="u")) issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"UNIQUE constraints omitted."));
         }
         foreach(var name in exported)
         {
             foreach(var key in Rows(db,"PRAGMA foreign_key_list("+SQLiteName(name)+")").GroupBy(c=>Convert.ToInt32(c[0])))
             {
                 var parts=key.OrderBy(c=>Convert.ToInt32(c[1])).ToList(); string parent=Convert.ToString(parts[0][2]);
-                if(!exported.Contains(parent) || parts.Any(c=>c[4]==DBNull.Value)) { warnings.Add(name+": foreign key to "+parent+" requires manual conversion."); continue; }
+                if(!exported.Contains(parent) || parts.Any(c=>c[4]==DBNull.Value)) { issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"foreign key to "+parent+" requires manual conversion.")); continue; }
                 sql.AppendLine("ALTER TABLE [dbo]."+SqlServerName(name)+" ADD FOREIGN KEY ("+string.Join(", ",parts.Select(c=>SqlServerName(Convert.ToString(c[3]))))+") REFERENCES [dbo]."+SqlServerName(parent)+" ("+string.Join(", ",parts.Select(c=>SqlServerName(Convert.ToString(c[4]))))+");").AppendLine("GO").AppendLine();
-                if(Convert.ToString(parts[0][5])!="NO ACTION" || Convert.ToString(parts[0][6])!="NO ACTION") warnings.Add(name+": foreign key cascading actions omitted; review manually.");
+                if(Convert.ToString(parts[0][5])!="NO ACTION" || Convert.ToString(parts[0][6])!="NO ACTION") issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"foreign key cascading actions omitted."));
             }
         }
-        foreach(var item in Rows(db,"SELECT type,name FROM sqlite_master WHERE type IN ('view','trigger','index') AND name NOT GLOB 'sqlite_*'")) warnings.Add(Convert.ToString(item[0])+" "+Convert.ToString(item[1])+": omitted; manual SQL Server conversion required.");
-        var procedures=SQLiteProcedureScripts.SqlServerDefinitions(connectionString,warnings);
+        foreach(var item in Rows(db,"SELECT type,name FROM sqlite_master WHERE type IN ('view','trigger','index') AND name NOT GLOB 'sqlite_*'")) issues.Add(new(Convert.ToString(item[0]) switch {"view"=>MigrationKind.View,"trigger"=>MigrationKind.Trigger,_=>MigrationKind.Index},Convert.ToString(item[1]),MigrationOutcome.Skipped,Convert.ToString(item[0])=="index"?"index requires manual conversion.":"manual SQL Server conversion required."));
+        var procedures=SQLiteProcedureScripts.SqlServerDefinitions(connectionString,issues);
         foreach(var procedure in procedures) sql.AppendLine(procedure).AppendLine("GO").AppendLine();
         sql.AppendLine("-- Export warnings:");
-        foreach(var warning in warnings) sql.AppendLine("-- "+warning.Replace("\r"," ").Replace("\n"," "));
-        return new(sql.ToString(),exported.Count,procedures.Count,warnings);
+        foreach(var issue in issues) sql.AppendLine("-- "+issue.ToString().Replace("\r"," ").Replace("\n"," "));
+        return new(sql.ToString(),exported.Count,procedures.Count,issues);
     }
 }

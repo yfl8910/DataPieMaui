@@ -20,7 +20,7 @@ internal static class SqlServerScriptChecks
                 new("Calculated", "int", 4, 10, 0, false, Computed: "([B]+1)", Persisted: true)
             }, new PrimaryKey("PK_Orders]", false, new[] { ("B", true), ("A", false) }));
             var result = Generate(new Snapshot("Source", new() { "sales'odd]" }, new() { table }, new(), new(), new()));
-            Check(result.Tables == 1 && result.Views == 0 && result.Warnings.Count == 0, "Wrong export counts");
+            Check(result.Tables == 1 && result.Views == 0 && result.Issues.Count == 0, "Wrong export counts");
             Check(result.Sql.Contains("CREATE TABLE [sales'odd]]].[Orders]]]") && result.Sql.Contains("SCHEMA_ID(N'sales''odd]')"), "Identifiers/literals not escaped");
             Check(result.Sql.Contains("IDENTITY(100,5) NOT FOR REPLICATION") && result.Sql.Contains("nvarchar(50) COLLATE [Latin1_General_100_CI_AS]"), "Identity or Unicode length/collation lost");
             Check(result.Sql.Contains("decimal(18,4)") && result.Sql.Contains("datetime2(3)"), "Type precision/scale lost");
@@ -55,7 +55,7 @@ internal static class SqlServerScriptChecks
             Check(result.Sql.IndexOf("CREATE TABLE [dbo].[ZTable]", StringComparison.Ordinal) < result.Sql.IndexOf("CREATE VIEW [dbo].[AView]", StringComparison.Ordinal), "View appears before table dependency");
             Check(result.Sql.Contains("SET QUOTED_IDENTIFIER OFF\nGO") && result.Sql.Contains("SET ANSI_NULLS OFF\nGO"), "Persisted SET options lost");
             Check(result.Sql.Contains("N'ALTER PROC OldProc'") && result.Sql.Contains("PROC [dbo].[BProc] AS"), "Declaration normalization modified body or kept stale name");
-            Check(result.Views == 1 && result.Procedures == 1 && result.Warnings.Count == 0, "Wrong module counts");
+            Check(result.Views == 1 && result.Procedures == 1 && result.Issues.Count == 0, "Wrong module counts");
             Check(DefinitionSqlValidator.PrepareCreateForExport(new("View", "dbo", "Names"), "CREATE VIEW Names AS SELECT 1 AS Value", true).Contains("CREATE VIEW [dbo].[Names]"), "Unqualified declaration not normalized");
             return Task.CompletedTask;
         });
@@ -69,8 +69,8 @@ internal static class SqlServerScriptChecks
             };
             var result = Generate(new Snapshot("Source\nGO", new(), new() { new(1, "dbo", "Special", new(), Unsupported: "memory optimized") }, modules,
                 new() { new(3, 4, "dbo.Second"), new(4, 3, "dbo.First"), new(3, 999, "dbo.ExcludedFunction"), new(4, null, "OtherDatabase.dbo.Object") }, new()));
-            Check(result.Tables == 0 && result.Procedures == 2 && result.Warnings.Any(w => w.Contains("Encrypted")), "Skipped objects counted as exported");
-            Check(result.Warnings.Any(w => w.Contains("Cyclic dependencies")) && result.Warnings.Any(w => w.Contains("ExcludedFunction")) && result.Warnings.Any(w => w.Contains("OtherDatabase")), "Dependency warnings missing");
+            Check(result.Tables == 0 && result.Procedures == 2 && result.Issues.Any(w => w.ToString().Contains("Encrypted")), "Skipped objects counted as exported");
+            Check(result.Issues.Any(w => w.ToString().Contains("Cyclic dependencies")) && result.Issues.Any(w => w.ToString().Contains("ExcludedFunction")) && result.Issues.Any(w => w.ToString().Contains("OtherDatabase")), "Dependency warnings missing");
             Check(result.Sql.Contains("-- Source database: Source GO") && !result.Sql.Contains("CREATE TABLE [dbo].[Special]"), "Comment escaping or skipped table failed");
             return Task.CompletedTask;
         });
@@ -84,7 +84,7 @@ internal static class SqlServerScriptChecks
             using var keys = Table(typeof(int), typeof(string), typeof(int), typeof(string), typeof(bool)); keys.Rows.Add(1, "PK_Items", 1, "Id", false);
             using var modules = Table(typeof(int), typeof(string), typeof(string), typeof(string), typeof(string), typeof(bool), typeof(bool), typeof(bool));
             using var dependencies = Table(typeof(int), typeof(int), typeof(string), typeof(int));
-            using var warnings = Table(typeof(string));
+            using var warnings = Table(typeof(string), typeof(string));
             using var reader = new DataTableReader(new[] { databaseCollation, schemas, tables, columns, keys, modules, dependencies, warnings });
             var snapshot = ReadSnapshot("数据库", reader);
             Check(snapshot.DatabaseCollation == "Chinese_PRC_CI_AS", "Database collation metadata lost");
