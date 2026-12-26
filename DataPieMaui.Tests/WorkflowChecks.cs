@@ -258,6 +258,17 @@ internal static class WorkflowChecks
         }
         // A row may come before the one it references, and an empty reference is allowed.
         Check(Import("1,1,2,5\n2,,,\n") == 2 && Count("L") == 0, "Valid rows were refused or a trigger ran");
+        // Names match without regard to case, unless that is not clear.
+        target.ExecuteSql("CREATE TABLE Names(Id int IDENTITY, Name nvarchar(20), Amount decimal(9,2))");
+        string names = WriteCsv(root, "names.csv", "ID,NAME,amount\n7,a,1.5\n"); Check(DatabaseOperations.Import(names, "dbo.Names", target, true, null, new ImportReadOptions(false, false, true)) == 1
+            && Convert.ToInt32(target.Rows("SELECT COUNT(*) FROM Names WHERE Id=1 AND Name='a' AND Amount=1.5").Rows[0][0]) == 1, "Names were not matched");
+        string wrong = Expect(() => DatabaseOperations.Import(WriteCsv(root, "names.csv", "NAME,amount\na,x\n"), "dbo.Names", target)); Check(wrong.Contains("Amount 列"), wrong);
+        string twice = Expect(() => DatabaseOperations.Import(WriteCsv(root, "names.csv", "Name,NAME\na,b\n"), "dbo.Names", target, false, null, new ImportReadOptions(false, false, true))); Check(twice.Contains("目标表中没有文件里的这些列：NAME"), twice);
+        string book = Path.Combine(root, "server-errors.xlsx"); SQLiteImportChecks.ErrorBook(book); target.ExecuteSql("CREATE TABLE Cells(a nvarchar(20))");
+        foreach (bool mini in new[] { false, true }) foreach (bool lengths in new[] { false, true })
+        {
+            string error = Expect(() => DatabaseOperations.Import(book, "dbo.Cells", target, lengths, "T", new ImportReadOptions(false, mini))); Check(error.Contains("第 2 行数据（不含表头），a 列。原因：单元格是 Excel 错误值 #N/A") && Count("Cells") == 0, error);
+        }
         target.ExecuteSql("ALTER TABLE C NOCHECK CONSTRAINT CK_Age"); Check(Import("3,1,,-5\n") == 1, "A disabled constraint was checked");
     });
 

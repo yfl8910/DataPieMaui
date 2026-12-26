@@ -598,6 +598,13 @@ public sealed class TableEditorSession : IDisposable
         var type = dataColumn.DataType;
         if (type == typeof(string))
         {
+            // Encrypted files return dates as text. A date that cannot be read later is refused like in other files.
+            if (databaseType == DatabaseTypes.SQLite && SQLiteDbAccess.DateColumn(metadata[column].SqlType) != null)
+            {
+                if (string.IsNullOrWhiteSpace(text) && dataColumn.AllowDBNull) return DBNull.Value;
+                try { return SQLiteDbAccess.ReadableDate(text, metadata[column].SqlType); }
+                catch (FieldValueException ex) { throw new FieldValueException($"{column}: {ex.Message}", $"{column}：{ex.ChineseMessage}", ex); }
+            }
             int max = metadata[column].Size;
             if (max > 0 && text.Length > max) throw new RefusedOperationException($"{column}: length {text.Length} exceeds {max}.", $"{column}：长度为 {text.Length}，超过上限 {max}。");
             return text;

@@ -51,8 +51,7 @@
         var files = await Task.Run(() => batch ? ImportFiles.GetFiles(source).Select(file => file.FullName).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray() : new[] { source });
         var report = await Context.Operations.ReadFilesAsync(cancellation =>
         {
-            var comparer = provider == DatabaseTypes.SQLite ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-            var target = table.Columns.Select(column => column.Name).ToHashSet(comparer);
+            var target = table.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var lines = files.Select(file =>
             {
                 try

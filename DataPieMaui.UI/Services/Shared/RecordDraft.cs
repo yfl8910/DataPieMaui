@@ -78,7 +78,8 @@ public sealed class RecordDraft
                 .ToDictionary(x => x.Key, x => session.Parse(x.Key, x.Value, false, forInsert: true));
             return () => session.Insert(inserted);
         }
-        var changes = values.ToDictionary(x => x.Key, x => session.Parse(x.Key, x.Value, IsNull(x.Key)))
+        // Fields that were not edited are not checked, so an old invalid value does not keep the others from being saved.
+        var changes = values.Where(x => x.Value != Original(x.Key) || IsNull(x.Key) != WasNull(x.Key)).ToDictionary(x => x.Key, x => session.Parse(x.Key, x.Value, IsNull(x.Key)))
             .Where(x => !Equals(x.Value, row[x.Key])).ToDictionary(x => x.Key, x => x.Value);
         return () => session.Save(row, changes);
     }

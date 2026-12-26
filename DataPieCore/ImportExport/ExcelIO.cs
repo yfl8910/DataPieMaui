@@ -82,8 +82,29 @@ namespace DataPieCore
             using var stream = OpenReadStream(path, cancellation);
             using var reader = OpenExcel(stream);
             SelectWorksheet(reader, worksheet);
-            using var headerReader = new HeaderRowDataReader(reader);
+            using var headerReader = new HeaderRowDataReader(reader, i => reader.GetValue(i) ?? (reader.GetCellError(i) is { } error ? throw ErrorCell(ErrorText(error)) : null));
             read(headerReader);
+        }
+
+        // An error such as #N/A would otherwise be imported as an empty value or as text.
+        private static FieldValueException ErrorCell(string error) => new($"The cell shows the Excel error {error}. Correct the formula or clear the cell, then import again.",
+            $"单元格是 Excel 错误值 {error}。请改正公式或清空该单元格，然后重新导入。", null);
+
+        private static string ErrorText(CellError error) => error switch
+        {
+            CellError.NULL => "#NULL!", CellError.DIV0 => "#DIV/0!", CellError.VALUE => "#VALUE!", CellError.REF => "#REF!",
+            CellError.NAME => "#NAME?", CellError.NUM => "#NUM!", CellError.NA => "#N/A", _ => "#GETTING_DATA"
+        };
+
+        /// <summary>MiniExcel returns the errors of a workbook as text.</summary>
+        private sealed class ErrorCellReader(IDataReader reader) : ForwardingDataReader
+        {
+            private static readonly HashSet<string> Errors = Enum.GetValues<CellError>().Select(ErrorText).ToHashSet();
+            protected override IDataReader Reader => reader;
+            public override object GetValue(int i) => reader.GetValue(i) is var value && value is string text && text.StartsWith('#') && Errors.Contains(text) ? throw ErrorCell(text) : value;
+            public override object this[int i] => GetValue(i);
+            public override object this[string name] => GetValue(GetOrdinal(name));
+            public override void Dispose() { }
         }
 
         private static void ReadXlsx(string path, string worksheet, Action<IDataReader> read, CancellationToken cancellation = default)
@@ -98,7 +119,7 @@ namespace DataPieCore
 
             stream.Position = 0;
             using var reader = MiniExcel.GetReader(stream, true, sheetName: sheetName, configuration: new OpenXmlConfiguration { MaxSynthesizedCells = null }); // Many empty rows are not an error.
-            read(reader);
+            read(new ErrorCellReader(reader));
         }
 
         private static long BulkInsertFile(IDbAccess access, string tableName, IDataReader reader, string filePath, bool validateFieldLengths, CancellationToken cancellation)
@@ -229,9 +250,11 @@ namespace DataPieCore
         {
             protected override IDataReader Reader { get; }
             private readonly string[] fieldNames;
+            private readonly Func<int, object> read;
 
-            public HeaderRowDataReader(IDataReader innerReader)
+            public HeaderRowDataReader(IDataReader innerReader, Func<int, object> read = null)
             {
+                this.read = read ?? innerReader.GetValue;
                 Reader = innerReader ?? throw new ArgumentNullException(nameof(innerReader));
                 fieldNames = new string[innerReader.FieldCount];
 
@@ -247,7 +270,9 @@ namespace DataPieCore
                 }
             }
 
-            public override object this[string name] => Reader[GetOrdinal(name)];
+            public override object GetValue(int i) => read(i);
+            public override object this[int i] => GetValue(i);
+            public override object this[string name] => GetValue(GetOrdinal(name));
             public override void Dispose() => Reader.Dispose();
             public override string GetName(int i) => fieldNames[i];
             public override int GetOrdinal(string name) => Array.FindIndex(fieldNames, fieldName => string.Equals(fieldName, name, StringComparison.OrdinalIgnoreCase));

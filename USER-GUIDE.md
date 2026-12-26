@@ -161,7 +161,9 @@ If a number column contains text, thousands separators, or a percent sign, or an
 
 Foreign keys are checked: if a referenced row does not exist, nothing from the file is written, so import the parent table first. SQL Server also checks CHECK constraints, except those that are disabled. **Imports into SQL Server do not fire the triggers of the table.**
 
-For a SQLite destination, column names are not case-sensitive. SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
+Column names are not case-sensitive; for example, `name` in the file is imported into the column `Name`. If a cell shows an Excel error such as `#N/A` or `#DIV/0!`, nothing from the file is written, and the message names the row and column. Correct the formula or clear the cell, then import again. Columns that are not imported do not matter.
+
+SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
 
 Click **Cancel import** at the bottom to stop an import; nothing from the current file is added. In a folder import, finished files are kept, and importing the folder again in the same window continues with the canceled file. **Review files and fields** opens every file; click **Cancel reading** to stop it when the files are large.
 

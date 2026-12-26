@@ -134,6 +134,24 @@ internal static class SQLiteImportChecks
             }
             return Task.CompletedTask;
         });
+        await test("Error cells of a workbook stop the import instead of becoming empty or text", () =>
+        {
+            string book = Path.Combine(root, "error-cells.xlsx"); ErrorBook(book);
+            foreach (bool mini in new[] { false, true })
+            {
+                using var target = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = Path.Combine(root, $"error-cells{mini}.db"), Pooling = false }.ToString(), "SQLITE");
+                target.ExecuteSql("CREATE TABLE T(A TEXT, N REAL); CREATE TABLE OnlyA(A TEXT); CREATE TABLE OnlyN(N REAL)");
+                string Refused(string table) { try { DatabaseOperations.Import(book, table, target, false, "T", new ImportReadOptions(false, mini)); return "imported"; } catch (RefusedOperationException ex) { return ex.Message + " / " + ex.ChineseMessage; } }
+                string first = Refused("T"), number = Refused("OnlyN");
+                Check(first.Contains("data row 2 (header not counted), column A: The cell shows the Excel error #N/A.") && first.Contains("第 2 行数据（不含表头），A 列。原因：单元格是 Excel 错误值 #N/A。"), first);
+                Check(number.Contains("第 3 行数据（不含表头），N 列") && number.Contains("#DIV/0!"), number);
+                using var reader = target.GetDataReader("SELECT (SELECT COUNT(*) FROM T)+(SELECT COUNT(*) FROM OnlyN)"); reader.Read(); Check(reader.GetInt64(0) == 0, "Rows were kept");
+            }
+            // An error in a column that is not imported does not matter.
+            using var skipped = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = Path.Combine(root, "error-cells-skipped.db"), Pooling = false }.ToString(), "SQLITE");
+            skipped.ExecuteSql("CREATE TABLE T(Other TEXT)"); foreach (bool mini in new[] { false, true }) Check(DatabaseOperations.Import(book, "T", skipped, false, "T", new ImportReadOptions(false, mini)) == 3, "An unused error stopped the import");
+            return Task.CompletedTask;
+        });
         await test("SQLite import errors identify the data row and roll back the file", () =>
         {
             var path = Path.Combine(root,"blank-rollback.db");
@@ -147,6 +165,20 @@ internal static class SQLiteImportChecks
             Check(Convert.ToInt64(count[0]) == 0,"Failed file was partially committed");
             return Task.CompletedTask;
         });
+    }
+    /// <summary>A sheet with the columns A, N and Other, and errors in A of row 2 and N of row 3.</summary>
+    internal static void ErrorBook(string path)
+    {
+        const string main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", package = "http://schemas.openxmlformats.org/package/2006/";
+        using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+        void Write(string name, string xml) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + xml); }
+        string Relation(string type, string target) => $"<Relationships xmlns=\"{package}relationships\"><Relationship Id=\"rId1\" Type=\"{office}/{type}\" Target=\"{target}\"/></Relationships>";
+        string Cell(string place, string text) => $"<c r=\"{place}\" t=\"inlineStr\"><is><t>{text}</t></is></c>";
+        Write("[Content_Types].xml", $"<Types xmlns=\"{package}content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>");
+        Write("_rels/.rels", Relation("officeDocument", "xl/workbook.xml")); Write("xl/_rels/workbook.xml.rels", Relation("worksheet", "worksheets/sheet1.xml"));
+        Write("xl/workbook.xml", $"<workbook xmlns=\"{main}\" xmlns:r=\"{office}\"><sheets><sheet name=\"T\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+        Write("xl/worksheets/sheet1.xml", $"<worksheet xmlns=\"{main}\"><sheetData><row r=\"1\">{Cell("A1", "A")}{Cell("B1", "N")}{Cell("C1", "Other")}</row><row r=\"2\">{Cell("A2", "#1")}<c r=\"B2\"><v>1</v></c>{Cell("C2", "x")}</row>"
+            + $"<row r=\"3\"><c r=\"A3\" t=\"e\"><f>NA()</f><v>#N/A</v></c><c r=\"B3\"><v>2</v></c>{Cell("C3", "y")}</row><row r=\"4\">{Cell("A4", "ok")}<c r=\"B4\" t=\"e\"><v>#DIV/0!</v></c>{Cell("C4", "z")}</row></sheetData></worksheet>");
     }
     private static void Check(bool condition,string message) { if(!condition) throw new Exception(message); }
 }

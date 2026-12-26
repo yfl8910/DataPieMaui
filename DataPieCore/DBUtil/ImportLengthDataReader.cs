@@ -47,7 +47,7 @@ namespace DBUtil
             RowNumber++;
             foreach (var limit in limits)
             {
-                if (Reader.GetValue(limit.Ordinal) is string value && value.Length > limit.Length)
+                if (Read(limit.Ordinal) is string value && value.Length > limit.Length)
                 {
                     string column = Reader.GetName(limit.Ordinal);
                     throw new RefusedOperationException(
@@ -64,9 +64,14 @@ namespace DBUtil
             try { return convert(text); }
             catch (FieldValueException) { WrongColumn = Reader.GetName(i); throw; }
         }
+        private object Read(int i)
+        {
+            try { return Reader.GetValue(i); }
+            catch (FieldValueException) { WrongColumn = Reader.GetName(i); throw; }
+        }
         private object ValueOrNull(int i)
         {
-            var value = Reader.GetValue(i);
+            var value = Read(i);
             return value == null || value is string text && blankAsNull[i] && string.IsNullOrWhiteSpace(text)
                 ? DBNull.Value : value;
         }

@@ -240,6 +240,7 @@ namespace DBUtil
             .SelectMany(day => Times.Select(time => day + time.Replace("HH", "H")).Prepend(day)).ToArray();
 
         // One value that SQLite cannot read as a date makes every query of the table fail.
+        internal static object ReadableDate(object value, string declaredType) => ReadableDate(value, ImportKindOf(declaredType));
         private static object ReadableDate(object value, ImportKind kind)
         {
             if (value is DateTime or DateTimeOffset or TimeSpan) return value;

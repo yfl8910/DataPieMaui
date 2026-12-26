@@ -124,6 +124,7 @@ namespace DBUtil
             {
                 using var schema = schemaReader.GetSchemaTable();
                 var known = Enumerable.Range(0, schemaReader.FieldCount).Select(schemaReader.GetName).ToHashSet(StringComparer.Ordinal);
+                reader = DestinationNamesReader.Wrap(reader, known);
                 if (RefuseUnknownFields && Enumerable.Range(0, reader.FieldCount).Any(i => known.Contains(reader.GetName(i))))
                     UnknownFieldsException.Check(reader, known.Contains);
                 for (int i = 0; i < schemaReader.FieldCount; i++)

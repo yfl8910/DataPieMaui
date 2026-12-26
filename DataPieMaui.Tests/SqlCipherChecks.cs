@@ -99,6 +99,25 @@ internal static class SqlCipherChecks
             editor.Search(null, ""); Check(editor.TotalRows == 1, "Delete failed");
             return Task.CompletedTask;
         });
+        await test("Dates that cannot be read later are refused when editing an encrypted file", () =>
+        {
+            using (var access = DbAccessFactory.Create(connectionString, "SQLITE"))
+                access.ExecuteSql("CREATE TABLE Days(Id INTEGER PRIMARY KEY, D DATETIME, E DATE NOT NULL, Note TEXT); INSERT INTO Days VALUES(1,'2026-01-01 08:00:00','3/4/2026','a')");
+            string Stored() { using var access = DbAccessFactory.Create(connectionString, "SQLITE"); using var reader = access.GetDataReader("SELECT quote(D)||' '||quote(E)||' '||Note FROM Days"); reader.Read(); return reader.GetString(0); }
+            void Edit(params (string Column, string Text)[] edits)
+            {
+                using var session = TableEditorSession.Open(connectionString, "SQLITE", "main", "Days"); var draft = new RecordDraft(session, session.Data.Rows[0]);
+                foreach (var (column, value) in edits) draft[column] = value;
+                draft.Prepare()();
+            }
+            string Refused(params (string, string)[] edits) { try { Edit(edits); } catch (FieldValueException ex) { return ex.ChineseMessage; } return "saved " + Stored(); }
+            foreach (string value in new[] { "3/4/2026", "abc" }) Check(Refused(("D", value)) == $"D：“{value}”不是有效的日期，请使用 2026-01-31 这样的写法。", Refused(("D", value)));
+            // The old invalid date in E stays until it is edited.
+            Edit(("D", "2026/1/31"), ("Note", "b")); Check(Stored() == "'2026-01-31' '3/4/2026' b", Stored());
+            Edit(("D", "")); Check(Stored() == "NULL '3/4/2026' b", Stored());
+            Check(Refused(("E", "")).Contains("不是有效的日期"), "An empty date was accepted"); Edit(("E", "2026-03-04 05:06")); Check(Stored() == "NULL '2026-03-04 05:06' b", Stored());
+            return Task.CompletedTask;
+        });
         await test("SQLCipher parameterized procedure scripts retain credentials", () =>
         {
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(connectionString, "SQLITE");
