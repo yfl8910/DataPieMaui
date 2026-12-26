@@ -280,6 +280,37 @@ ORDER BY fk.object_id, fc.constraint_column_id";
                 table.ForeignKeys = byTable[(table.TableSchemaName, table.Name)].ToList();
         }
 
+        // Included columns only speed up SQL Server and are left out.
+        public void LoadIndexes(IEnumerable<TableStruct> tables, System.Threading.CancellationToken cancellation = default)
+        {
+            ArgumentNullException.ThrowIfNull(tables);
+            const string sql = @"SELECT SCHEMA_NAME(t.schema_id), t.name, i.name, i.type_desc, i.is_unique, i.filter_definition, c.name, ic.is_descending_key
+FROM sys.indexes i
+JOIN sys.tables t ON t.object_id = i.object_id
+LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
+LEFT JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+WHERE i.index_id > 0 AND i.is_primary_key = 0 AND i.is_hypothetical = 0 AND i.is_disabled = 0
+ORDER BY i.object_id, i.index_id, ic.key_ordinal";
+            using var reader = GetDataReader(sql, cancellation);
+            var indexes = new Dictionary<(string Schema, string Table, string Name), IndexSchema>();
+            while (reader.Read())
+            {
+                var key = (reader.GetString(0), reader.GetString(1), reader.GetString(2));
+                if (!indexes.TryGetValue(key, out var index))
+                    indexes.Add(key, index = new IndexSchema
+                    {
+                        Name = key.Item3,
+                        Type = reader.GetString(3),
+                        IsUnique = reader.GetBoolean(4),
+                        Filter = reader.IsDBNull(5) ? null : reader.GetString(5)
+                    });
+                if (!reader.IsDBNull(6)) index.Columns.Add((reader.GetString(6), reader.GetBoolean(7)));
+            }
+            var byTable = indexes.ToLookup(item => (item.Key.Schema, item.Key.Table), item => item.Value);
+            foreach (var table in tables)
+                table.Indexes = byTable[(table.TableSchemaName, table.Name)].ToList();
+        }
+
         public List<ViewSchema> ReadViewDefinitions(System.Threading.CancellationToken cancellation = default)
         {
             const string sql = @"SELECT s.name AS SchemaName, v.name AS ViewName, m.definition

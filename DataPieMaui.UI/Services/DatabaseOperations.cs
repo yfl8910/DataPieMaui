@@ -132,15 +132,18 @@ internal sealed class DatabaseOperations
         using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
         schema.Tables = access.ShowTables(cancellation);
         access.LoadForeignKeys(schema.Tables, cancellation);
+        access.LoadIndexes(schema.Tables, cancellation);
         schema.ViewDefinitions = access.ReadViewDefinitions(cancellation);
         schema.Procedures = access.ReadProcedureDefinitions(cancellation);
         using var output = new SQLiteMigrationOutput(path);
         var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, output.DatabasePath, null, true, cancellation);
         long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, output.DatabasePath, null,
             cancellation: cancellation, progress: progress);
+        int indexes = SqlServerToSQLite.CreateIndexes(schema, output.DatabasePath, null, migration.IndexErrors,
+            index => progress(new("", rows, index)), cancellation);
         output.Publish(cancellation);
-        var warnings = migration.ViewErrors.Concat(migration.ProcedureErrors).ToArray();
-        return $"Copied {rows:N0} rows. View conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
+        var warnings = migration.IndexErrors.Concat(migration.ViewErrors).Concat(migration.ProcedureErrors).ToArray();
+        return $"Copied {rows:N0} rows and created {indexes:N0} indexes. Index conversion issues: {migration.IndexErrors.Count}; view conversion issues: {migration.ViewErrors.Count}; procedure conversion issues: {migration.ProcedureErrors.Count}."
             + (warnings.Length == 0 ? "" : Environment.NewLine + string.Join(Environment.NewLine, warnings));
     }
 }

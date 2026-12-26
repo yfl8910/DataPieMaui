@@ -17,9 +17,11 @@ namespace DataPieCore
     {
         public List<string> ViewErrors { get; } = new List<string>();
         public List<string> ProcedureErrors { get; } = new List<string>();
+        public List<string> IndexErrors { get; } = new List<string>();
     }
 
-    public sealed record SQLiteMigrationProgress(string Table, long RowsCopied);
+    /// <summary>The table being copied, or the index being created once all rows were copied.</summary>
+    public sealed record SQLiteMigrationProgress(string Table, long RowsCopied, string Index = null);
 
     public static class SqlServerToSQLite
     {
@@ -418,7 +420,8 @@ namespace DataPieCore
                 cancellation.ThrowIfCancellationRequested();
                 var parent = tablesByName[key.ReferencedTableName];
                 if (parent.Columns.Where(column => column.IsPrimaryKey).Select(column => column.Name)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(key.ReferencedColumnNames))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(key.ReferencedColumnNames) ||
+                    SQLiteIndexMigration.HasUniqueKey(parent, key.ReferencedColumnNames))
                     continue;
                 string target = QuoteSQLiteName(parent.Name) + " (" + QuoteSQLiteNames(key.ReferencedColumnNames) + ")";
                 if (!indexedKeys.Add(target)) continue;
@@ -434,6 +437,18 @@ namespace DataPieCore
             return result;
         }
 
+
+        /// <summary>
+        /// Creates the indexes of the schema. Runs after the rows were copied, because filling tables with indexes is much slower.
+        /// </summary>
+        /// <returns>The number of indexes created. Those that differ or are missing are added to the errors.</returns>
+        public static int CreateIndexes(DbSchema schema, string sqlitePath, string password, List<string> errors,
+            Action<string> progress = null, CancellationToken cancellation = default)
+        {
+            using var connection = SQLiteConnections.Create(CreateSQLiteConnectionString(sqlitePath, password));
+            connection.Open();
+            return SQLiteIndexMigration.Create(connection, schema, errors, progress, cancellation);
+        }
 
         /// <summary>
         /// Creates SQLite connection string from the specified DB file path.

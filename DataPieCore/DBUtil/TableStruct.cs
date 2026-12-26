@@ -32,6 +32,19 @@ namespace DBUtil
 
 
         public List<ForeignKeySchema> ForeignKeys { get; set; } = new();
+        /// <summary>Indexes and unique constraints other than the primary key. Only loaded to convert a database.</summary>
+        public List<IndexSchema> Indexes { get; set; } = new();
+    }
+
+    public class IndexSchema
+    {
+        public string Name { get; set; }
+        /// <summary>The kind of index as SQL Server names it, for example NONCLUSTERED.</summary>
+        public string Type { get; set; } = "NONCLUSTERED";
+        public bool IsUnique { get; set; }
+        /// <summary>The condition of a filtered index.</summary>
+        public string Filter { get; set; }
+        public List<(string Name, bool Descending)> Columns { get; set; } = new();
     }
 
     public class Column

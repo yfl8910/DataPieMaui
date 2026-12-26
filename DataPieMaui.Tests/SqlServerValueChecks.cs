@@ -66,6 +66,13 @@ internal static class SqlServerValueChecks
                 CREATE TABLE Plain(Id numeric(38,0) PRIMARY KEY, Name nvarchar(20)); INSERT Plain VALUES(1,N'x');
                 """);
             On(name, "CREATE SCHEMA [人事 部]"); On(name, "CREATE TABLE [人事 部].[员工 ]]表](Id int PRIMARY KEY, [备注]]\"x] nvarchar(20)); INSERT [人事 部].[员工 ]]表] VALUES(1,N'好')");
+            On(name, """
+                CREATE TABLE Big(Id int IDENTITY PRIMARY KEY, Code nvarchar(20) NOT NULL CONSTRAINT UQ_Big UNIQUE, Kind int, Note nvarchar(50), Extra int, X xml);
+                INSERT Big(Code,Kind,Note) SELECT TOP 300 CONVERT(nvarchar(20),ROW_NUMBER() OVER(ORDER BY object_id)),1,N'n' FROM sys.all_objects;
+                CREATE INDEX IX_Kind ON Big(Kind DESC, Note) INCLUDE(Code); CREATE UNIQUE INDEX UX_Extra ON Big(Extra) WHERE Extra IS NOT NULL;
+                CREATE INDEX IX_Disabled ON Big(Extra); ALTER INDEX IX_Disabled ON Big DISABLE; CREATE PRIMARY XML INDEX XI ON Big(X);
+                CREATE TABLE Small(Id int PRIMARY KEY, Code nvarchar(20) REFERENCES Big(Code)); CREATE INDEX IX_Kind ON Small(Code);
+                """);
             string connection = builder.ToString();
             string point = (string)On(name, "SELECT CONVERT(varchar(100),CONVERT(varbinary(100),G),2) FROM T WHERE Id=1")!;
             using (var db = DbAccessFactory.Create(connection, "SQLSERVER"))
@@ -95,8 +102,18 @@ internal static class SqlServerValueChecks
             var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, "store.db")); var context = workspace.Context;
             await context.Database.ConnectAsync(new("SQLSERVER", connection, name)); context.State.DatabaseType = "SQLSERVER"; await context.RefreshSchemaAsync();
             string converted = Path.Combine(root, "converted.db");
-            context.Database.ConvertToSqlite(converted, CancellationToken.None, _ => { });
+            var steps = new List<string>();
+            string summary = context.Database.ConvertToSqlite(converted, CancellationToken.None, step => { if (step.Index != null) steps.Add(step.Index); });
             using var sqlite = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = converted, Pooling = false }.ToString(), "SQLITE");
+            Check(summary.Contains("created 4 indexes. Index conversion issues: 1;") && summary.Contains("dbo.Big.XI: XML indexes are not supported by SQLite; skipped.") && steps.Count == 4, "Index summary is wrong: " + summary);
+            var indexes = QueryPreview.Load(sqlite, "SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name", 20);
+            string created = string.Join("\n", Enumerable.Range(0, indexes.RowCount).Select(i => indexes.FormatCell(i, 0)));
+            Check(created == """
+                CREATE INDEX `IX_Kind` ON `Big` (`Kind` DESC, `Note`)
+                CREATE INDEX `Small_IX_Kind` ON `Small` (`Code`)
+                CREATE UNIQUE INDEX `UQ_Big` ON `Big` (`Code`)
+                CREATE UNIQUE INDEX `UX_Extra` ON `Big` (`Extra`) WHERE ( `Extra` IS NOT NULL )
+                """.ReplaceLineEndings("\n"), "Indexes are wrong: " + created);
             Check(QueryPreview.Load(sqlite, "SELECT \"备注]\"\"x\" FROM \"员工 ]表\"", 10).FormatCell(0, 0) == "好", "Names with special characters were not converted");
             var copy = QueryPreview.Load(sqlite, "SELECT * FROM T", 10);
             string Cell(string column) => copy.FormatCell(0, Enumerable.Range(0, copy.ColumnCount).Single(i => copy.GetColumnName(i) == column));

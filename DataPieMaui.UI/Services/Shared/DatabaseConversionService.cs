@@ -61,8 +61,14 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
             {
                 var progress = readProgress();
                 long rows = progress?.RowsCopied ?? 0;
-                State.SetStatus($"{(cancellation.IsCancellationRequested ? "Canceling" : "Converting")} · {progress?.Table ?? "Reading schema"} · {rows:N0} rows copied",
-                    $"{(cancellation.IsCancellationRequested ? "正在取消" : "正在转换")} · {progress?.Table ?? "读取数据库结构"} · 已复制 {rows:N0} 行");
+                var (step, chineseStep) = progress switch
+                {
+                    null => ("Reading schema", "读取数据库结构"),
+                    { Index: { } index } => ("Creating index " + index, "创建索引 " + index),
+                    _ => (progress.Table, progress.Table)
+                };
+                State.SetStatus($"{(cancellation.IsCancellationRequested ? "Canceling" : "Converting")} · {step} · {rows:N0} rows copied",
+                    $"{(cancellation.IsCancellationRequested ? "正在取消" : "正在转换")} · {chineseStep} · 已复制 {rows:N0} 行");
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

@@ -245,6 +245,55 @@ internal static class ConversionChecks
             Check(Run("Partial", day, new SQLiteParameter("@id", 4L)) == "4", "A supported statement was lost");
             return Task.CompletedTask;
         });
+        await test("Conversion creates indexes and unique constraints and reports those that differ", () =>
+        {
+            var path = Path.Combine(root, "indexes.db");
+            IndexSchema Index(string name, bool unique, string? filter, params string[] columns) => new()
+                { Name = name, IsUnique = unique, Filter = filter, Columns = columns.Select(c => (c.TrimStart('-'), c.StartsWith('-'))).ToList() };
+            Column Field(string name, string type, bool key = false) => new() { Name = name, Type = type, Default = "", IsPrimaryKey = key, IsNullable = !key };
+            var parent = new TableStruct { Name = "Parent", TableSchemaName = "dbo", Columns = new() { Field("Id", "int", true), Field("Code]\"x", "nvarchar"), Field("Price", "decimal"), Field("Active", "bit") }, Indexes = new()
+            {
+                Index("UQ_Code", true, null, "Code]\"x"), Index("IX_Same", false, null, "Price", "-Id"), Index("Child", false, null, "Price"), Index("sqlite_x", false, null, "Id"),
+                Index("UQ_Price", true, null, "Price"), Index("UX_Active", true, "([Active]=(1) AND [Code]]\"x] IS NOT NULL)", "Active"), Index("UX_Text", true, "([Code]]\"x]=N'a')", "Active"),
+                new IndexSchema { Name = "CS", Type = "NONCLUSTERED COLUMNSTORE" }
+            } };
+            var child = new TableStruct { Name = "Child", TableSchemaName = "dbo", Columns = new() { Field("Id", "int", true), Field("Code", "nvarchar") }, Indexes = new() { Index("ix_same", false, null, "Code") },
+                ForeignKeys = new() { new ForeignKeySchema { ReferencedTableName = "Parent", ColumnNames = new() { "Code" }, ReferencedColumnNames = new() { "Code]\"x" }, OnDelete = "NO ACTION", OnUpdate = "NO ACTION" } } };
+            var schema = new DbSchema { Name = "Indexes", Tables = new() { parent, child } };
+            SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
+            using (var db = new SQLiteConnection(Connection(path)))
+            {
+                db.Open();
+                // Two prices that SQL Server tells apart and SQLite does not.
+                using var fill = new SQLiteCommand("INSERT INTO Parent VALUES(1,'a',1234567890123456789.01,1),(2,'b',1234567890123456789.02,0),(3,NULL,1,0),(4,NULL,2,1)", db); fill.ExecuteNonQuery();
+            }
+            using (var stop = new CancellationTokenSource())
+            {
+                try { SqlServerToSQLite.CreateIndexes(schema, path, null, new(), _ => stop.Cancel(), stop.Token); throw new Exception("Not canceled"); }
+                catch (OperationCanceledException) { }
+            }
+            var errors = new List<string>(); var steps = new List<string>();
+            int created = SqlServerToSQLite.CreateIndexes(schema, path, null, errors, steps.Add);
+            Check(created == 8 && steps.Count == 8, $"{created} indexes were created in {steps.Count} steps");
+            Check(errors.SequenceEqual([
+                "dbo.Parent.UQ_Price: values are no longer unique after conversion; created as a non-unique index.",
+                "dbo.Parent.UX_Text: condition ([Code]]\"x]=N'a') is not supported; created without it as a non-unique index.",
+                "dbo.Parent.CS: NONCLUSTERED COLUMNSTORE indexes are not supported by SQLite; skipped."]), "Index messages differ: " + string.Join(" / ", errors));
+            using var check = new SQLiteConnection(Connection(path)); check.Open();
+            var found = new List<string>();
+            using (var reader = new SQLiteCommand("SELECT name || ':' || (sql LIKE 'CREATE UNIQUE%') || ':' || (sql LIKE '% WHERE %') FROM sqlite_master WHERE type='index' ORDER BY name COLLATE NOCASE", check).ExecuteReader())
+                while (reader.Read()) found.Add(reader.GetString(0));
+            Check(found.SequenceEqual(["Child_ix_same:0:0", "IX_Same:0:0", "Parent_Child:0:0", "Parent_sqlite_x:0:0", "UQ_Code:1:0", "UQ_Price:0:0", "UX_Active:1:1", "UX_Text:0:0"]), "Indexes differ: " + string.Join(", ", found));
+            void Run(string sql, bool accepted)
+            {
+                bool done = true;
+                try { using var command = new SQLiteCommand("PRAGMA foreign_keys=ON; " + sql, check); command.ExecuteNonQuery(); } catch (SQLiteException) { done = false; }
+                Check(done == accepted, (accepted ? "Refused: " : "Accepted: ") + sql);
+            }
+            Run("INSERT INTO Parent VALUES(5,'a',3,0)", false); Run("INSERT INTO Parent VALUES(5,'c',3,1)", false); Run("INSERT INTO Parent VALUES(5,'c',3,0)", true);
+            Run("INSERT INTO Child VALUES(1,'c')", true); Run("INSERT INTO Child VALUES(2,'none')", false);
+            return Task.CompletedTask;
+        });
         await test("SQLite SQL Server export writes schema only and keeps source data intact", () =>
         {
             var path=Path.Combine(root,"reverse-schema.db"); SQLiteConnection.CreateFile(path);
