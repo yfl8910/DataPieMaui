@@ -318,7 +318,13 @@ FROM sys.views v
 JOIN sys.schemas s ON s.schema_id = v.schema_id
 LEFT JOIN sys.sql_modules m ON m.object_id = v.object_id
 WHERE v.is_ms_shipped = 0
-ORDER BY s.name, v.name";
+ORDER BY s.name, v.name;
+SELECT SCHEMA_NAME(v.schema_id), v.name, c.name, ty.name, c.max_length, c.scale
+FROM sys.views v
+JOIN sys.columns c ON c.object_id = v.object_id
+JOIN sys.types ty ON ty.user_type_id = CASE WHEN c.system_type_id = 240 THEN c.user_type_id ELSE c.system_type_id END
+WHERE v.is_ms_shipped = 0
+ORDER BY c.object_id, c.column_id";
             using var reader = GetDataReader(sql, cancellation);
             var views = new List<ViewSchema>();
 
@@ -329,7 +335,32 @@ ORDER BY s.name, v.name";
                     ViewName = reader.GetString(1),
                     ViewSQL = reader.IsDBNull(2) ? null : reader.GetString(2)
                 });
+            var columns = views.ToDictionary(view => (view.SchemaName, view.ViewName), view => view.Columns);
+            reader.NextResult();
+            while (reader.Read())
+                if (columns.TryGetValue((reader.GetString(0), reader.GetString(1)), out var list))
+                    list.Add(new Column
+                    {
+                        Name = reader.GetString(2),
+                        Type = reader.GetString(3),
+                        MaxLength = Convert.ToInt32(reader.GetValue(4)),
+                        Scale = Convert.ToInt32(reader.GetValue(5))
+                    });
             return views;
+        }
+
+        /// <summary>The names of the active triggers, with the table or view that they belong to.</summary>
+        public List<string> ReadTriggers(System.Threading.CancellationToken cancellation = default)
+        {
+            const string sql = @"SELECT SCHEMA_NAME(o.schema_id) + '.' + o.name + '.' + t.name
+FROM sys.triggers t
+JOIN sys.objects o ON o.object_id = t.parent_id
+WHERE t.is_ms_shipped = 0 AND t.is_disabled = 0
+ORDER BY 1";
+            using var reader = GetDataReader(sql, cancellation);
+            var triggers = new List<string>();
+            while (reader.Read()) triggers.Add(reader.GetString(0));
+            return triggers;
         }
 
         private string GetDbName() => new SqlConnectionStringBuilder(ConnectionString).InitialCatalog;

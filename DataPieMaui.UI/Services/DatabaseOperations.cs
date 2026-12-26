@@ -135,6 +135,7 @@ internal sealed class DatabaseOperations
         access.LoadIndexes(schema.Tables, cancellation);
         schema.ViewDefinitions = access.ReadViewDefinitions(cancellation);
         schema.Procedures = access.ReadProcedureDefinitions(cancellation);
+        schema.Triggers = access.ReadTriggers(cancellation);
         using var output = new SQLiteMigrationOutput(path);
         var migration = SqlServerToSQLite.CreateSQLiteDatabase(schema, output.DatabasePath, null, true, cancellation);
         long rows = SqlServerToSQLite.CopySqlServerRowsToSQLiteDB(schema, connection.ConnectionString, output.DatabasePath, null,

@@ -27,14 +27,15 @@ internal sealed partial class SQLiteExpressionConversion
             System.Globalization.CultureInfo.InvariantCulture, out int number) ? number : null;
     }
 
-    private readonly SQLiteExpressionTypes types;
+    // The tables of the query that is being read.
+    private SQLiteExpressionTypes types;
     private List<string> tokens;
     private int position;
 
     private SQLiteExpressionConversion(SQLiteExpressionTypes types) => this.types = types;
 
-    internal static string Convert(List<string> statement, SQLiteExpressionTypes types)
-        => new SQLiteExpressionConversion(types).ReadStatement(statement);
+    internal static string Convert(List<string> statement, DbSchema schema, IEnumerable<(string Name, ValueKind Kind)> variables)
+        => new SQLiteExpressionConversion(new(statement, schema, variables)).ReadStatement(statement);
 
     private bool At(string word) => position < tokens.Count && tokens[position].Equals(word, StringComparison.OrdinalIgnoreCase);
     private bool AtComparison => position < tokens.Count && tokens[position] is "=" or "<>" or "!=" or "<" or ">" or "<=" or ">=";
@@ -55,6 +56,7 @@ internal sealed partial class SQLiteExpressionConversion
     private Value ReadAll(List<string> source, List<Column> inserted = null)
     {
         var (outer, outerPosition) = (tokens, position);
+        var outerTypes = types;
         (tokens, position) = (source, 0);
         var result = new List<string>();
         Value single = null;
@@ -68,6 +70,7 @@ internal sealed partial class SQLiteExpressionConversion
         while (position < tokens.Count)
         {
             bool first = position == 0;
+            if (At("SELECT")) types = new(outerTypes, SQLiteExpressionTypes.Branch(tokens, position));
             if (At("SELECT") || update && At("SET"))
             {
                 (item, itemStarts) = (0, true);
@@ -121,7 +124,7 @@ internal sealed partial class SQLiteExpressionConversion
                 result.Add(tokens[position++]);
             }
         }
-        (tokens, position) = (outer, outerPosition);
+        (tokens, position, types) = (outer, outerPosition, outerTypes);
         return single ?? new(result, subquery && !severalItems ? selected : ValueKind.Unknown);
     }
 
@@ -291,7 +294,7 @@ internal sealed partial class SQLiteExpressionConversion
         // The name of a function, or of a table with a list of columns.
         if (At("(")) return new([.. name, "(", .. ReadAll(ReadGroup()).Tokens, ")"], ValueKind.Unknown);
         var parts = name.Where(part => part != ".").Select(SqlText.Name).ToList();
-        if (types.Column(parts) is not { } column) return new(name, ValueKind.Unknown, MayBeDate: types.MayBeDate(parts[^1]));
+        if (types.Column(parts) is not { Type: not null } column) return new(name, ValueKind.Unknown, MayBeDate: types.MayBeDate(parts[^1]));
         string type = column.Type.Split('(')[0].Trim().ToLowerInvariant();
         return new(name, SQLiteExpressionTypes.KindOf(type), type is "decimal" or "numeric" ? column.Scale : null,
             column.MaxLength > 0 ? type.StartsWith('n') ? column.MaxLength / 2 : column.MaxLength : null, type is "char" or "nchar") { WholeSeconds = type is "date" or "smalldatetime" };
@@ -387,5 +390,99 @@ internal sealed partial class SQLiteExpressionConversion
             arguments[^1].Add(token);
         }
         return arguments;
+    }
+
+    /// <summary>Finds the columns of a subquery, or returns null if they are not known.</summary>
+    internal static List<Column> Describe(List<string> query, SQLiteExpressionTypes outer)
+    {
+        try
+        {
+            query = [.. query];
+            SQLiteViewMigration.ConvertTop(query);
+            List<Column> columns = null;
+            for (int start = 0; start < query.Count;)
+            {
+                if (!query[start].Equals("SELECT", StringComparison.OrdinalIgnoreCase)) return null;
+                var branch = SQLiteExpressionTypes.Branch(query, start);
+                var found = DescribeBranch(branch, new(outer, branch));
+                if (found == null || columns != null && columns.Count != found.Count) return null;
+                columns = columns == null ? found : columns.Zip(found, Combine).ToList();
+                start += branch.Count + 1;
+                if (start < query.Count && query[start].Equals("ALL", StringComparison.OrdinalIgnoreCase)) start++;
+            }
+            return columns;
+        }
+        // The same reason is reported when the subquery itself is converted.
+        catch (NotSupportedException) { return null; }
+    }
+
+    private static List<Column> DescribeBranch(List<string> branch, SQLiteExpressionTypes types)
+    {
+        int start = 1, depth = 0;
+        while (start < branch.Count && branch[start].ToUpperInvariant() is "DISTINCT" or "ALL") start++;
+        var items = new List<List<string>> { new() };
+        foreach (string token in branch.Skip(start))
+        {
+            if (depth == 0 && ListEnds.Contains(token)) break;
+            if (depth == 0 && token == ",") { items.Add(new()); continue; }
+            if (token == "(") depth++;
+            if (token == ")") depth--;
+            items[^1].Add(token);
+        }
+        var columns = new List<Column>();
+        foreach (var item in items)
+        {
+            if (item.Count == 0) return null;
+            if (item[^1] == "*")
+            {
+                if (item.Count is not (1 or 3) || types.All(item.Count == 1 ? null : SqlText.Name(item[0])) is not { } all) return null;
+                columns.AddRange(all);
+                continue;
+            }
+            string name = null;
+            var expression = item;
+            bool IsAlias(string token) => SqlTokens.IsName(token) || SqlTokens.IsText(token);
+            if (item.Count > 2 && item[1] == "=" && IsAlias(item[0])) (name, expression) = (item[0], item.Skip(2).ToList());
+            else if (item.Count > 2 && item[^2].Equals("AS", StringComparison.OrdinalIgnoreCase)) (name, expression) = (item[^1], item.Take(item.Count - 2).ToList());
+            else if (item.Count > 1 && IsAlias(item[^1]) && (item[^2] == ")" || IsAlias(item[^2]) || SqlTokens.IsNumber(item[^2]) || SqlTokens.IsVariable(item[^2]) ||
+                item[^2].ToUpperInvariant() is "END" or "NULL")) (name, expression) = (item[^1], item.Take(item.Count - 1).ToList());
+            else if (SqlTokens.IsName(item[^1])) name = item[^1];
+            var value = new SQLiteExpressionConversion(types).ReadAll(expression);
+            name = name == null ? "" : SqlTokens.IsText(name) ? name[1..^1] : SqlText.Name(name);
+            if (value.MayBeDate) types.AddDateColumn(name);
+            columns.Add(new Column
+            {
+                Name = name,
+                Type = value.Kind switch
+                {
+                    ValueKind.Bit => "bit", ValueKind.Integer => "bigint", ValueKind.Money => "money", ValueKind.Date => "date",
+                    ValueKind.Decimal => value.Scale == null ? "float" : "decimal",
+                    ValueKind.Text => value.Padded ? "nchar" : "nvarchar",
+                    ValueKind.DateTime => value.WholeSeconds ? "smalldatetime" : "datetime",
+                    ValueKind.Other => "sql_variant",
+                    _ => null
+                },
+                Scale = value.Scale,
+                MaxLength = 2 * (value.MaxLength ?? value.Constant?.Length ?? 0)
+            });
+        }
+        return columns;
+    }
+
+    // The column of a UNION. Its name comes from the first query.
+    private static Column Combine(Column first, Column second)
+    {
+        var (one, two) = (SQLiteExpressionTypes.KindOf(first.Type), SQLiteExpressionTypes.KindOf(second.Type));
+        bool numbers = one is ValueKind.Bit or ValueKind.Integer or ValueKind.Decimal or ValueKind.Money && two is ValueKind.Bit or ValueKind.Integer or ValueKind.Decimal or ValueKind.Money;
+        bool dates = one is ValueKind.Date or ValueKind.DateTime && two is ValueKind.Date or ValueKind.DateTime;
+        return new Column
+        {
+            Name = first.Name,
+            Type = first.Type == second.Type && first.Scale == second.Scale && (first.Type != "nchar" || first.MaxLength == second.MaxLength) ? first.Type
+                : numbers ? one == ValueKind.Decimal || two == ValueKind.Decimal ? "float" : one == ValueKind.Money || two == ValueKind.Money ? "money" : "bigint"
+                : dates ? "datetime" : one == ValueKind.Text && two == ValueKind.Text ? "nvarchar" : null,
+            Scale = first.Scale == second.Scale ? first.Scale : null,
+            MaxLength = first.MaxLength <= 0 || second.MaxLength <= 0 ? 0 : Math.Max(first.MaxLength, second.MaxLength)
+        };
     }
 }

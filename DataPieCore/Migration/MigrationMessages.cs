@@ -53,6 +53,7 @@ public static class MigrationMessages
         ("condition {0} is not supported; created without it as a non-unique index", "不支持条件 {0}，已去掉条件，建成普通索引"),
         ("condition {0} is not supported; created without it", "不支持条件 {0}，已去掉条件"),
         ("index requires manual conversion", "请在 SQL Server 中手动创建"),
+        ("triggers are written differently in SQLite; create it manually if it is still needed", "SQLite 的触发器写法不同，如果还需要，请手动创建"),
         // SQLite
         ("{0}no such table: {1}", "找不到表 {1}"),
         ("{0}no such column: {1}", "找不到列 {1}"),

@@ -402,6 +402,46 @@ internal static class ConversionChecks
             Check(SQLiteSqlServerExporter.Generate(Connection(path)).Sql.Contains("GETDATE()"), "GETDATE cannot be turned back");
             return Task.CompletedTask;
         });
+        await test("+ uses the column types of views, subqueries, WITH and UNION", () =>
+        {
+            var directory = Path.Combine(root, "nested-types"); Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "nested.db");
+            Column Field(string name, string type, int length = 0) => new() { Name = name, Type = type, MaxLength = length };
+            (string Sql, string Expected)[] queries =
+            [
+                ("SELECT A + 1, C + C, CONVERT(varchar(10), D, 120) FROM dbo.Base", "6|xx|2026-01-31"),
+                ("SELECT s.N + 1, s.C + '-', DATEADD(day, 1, s.D) FROM (SELECT A AS N, C, D FROM dbo.T) s", "6|x-|2026-02-01 00:00:00"),
+                ("SELECT N + 1, X + X FROM (SELECT * FROM (SELECT LEN(C) N, X = LEFT(C, 1) FROM T) a) b", "2|xx"),
+                ("SELECT q.V + q.V FROM (SELECT A AS V FROM T UNION ALL SELECT 2.5) q WHERE q.V > 3", "10"),
+                // U has a column A with text and T one with numbers: each query uses its own table.
+                ("SELECT A + 1, (SELECT A + 'y' FROM U) FROM T", "6|ay"),
+                ("SELECT A + 1 FROM T WHERE EXISTS (SELECT 1 FROM U WHERE U.B + T.A = 12 AND A + C = 'ax')", "6"),
+                ("WITH c (N, W) AS (SELECT A, C FROM T), d AS (SELECT N + 1 AS M, W FROM c) SELECT M + 1, W + '' FROM d", "7|x"),
+                ("WITH r AS (SELECT 1 AS I UNION ALL SELECT I + 1 FROM r WHERE I < 3) SELECT MAX(I) + 1 FROM r", "4")
+            ];
+            string[] refused = ["SELECT q.V + q.V FROM (SELECT A AS V FROM T UNION ALL SELECT 'a') q", "SELECT A + A FROM T, U", "SELECT Missing + 1 FROM dbo.Unknown"];
+            var schema = new DbSchema
+            {
+                Name = "Nested",
+                Tables = [new() { Name = "T", TableSchemaName = "dbo", Columns = [Field("A", "int"), Field("C", "nvarchar", 40), Field("D", "datetime")] }, new() { Name = "U", TableSchemaName = "dbo", Columns = [Field("A", "nvarchar", 40), Field("B", "int")] }],
+                ViewDefinitions = [new() { SchemaName = "dbo", ViewName = "Base", ViewSQL = "CREATE VIEW dbo.Base AS SELECT A, C, D FROM T", Columns = [Field("A", "int"), Field("C", "nvarchar", 40), Field("D", "datetime")] },
+                    new() { SchemaName = "dbo", ViewName = "Unknown", ViewSQL = "CREATE VIEW dbo.Unknown AS SELECT A AS Missing FROM T" },
+                    .. queries.Select(query => query.Sql).Concat(refused).Select((sql, index) => new ViewSchema { SchemaName = "dbo", ViewName = "V" + index, ViewSQL = $"CREATE VIEW dbo.V{index} AS {sql}" })],
+                Triggers = ["dbo.T.Added"]
+            };
+            var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
+            Check(result.Issues.Select(issue => issue.Name).SequenceEqual(["dbo.V8", "dbo.V9", "dbo.V10", "dbo.T.Added"]) && result.Issues[^1].Kind == MigrationKind.Trigger, "Wrong objects were skipped: " + string.Join(" / ", result.Issues));
+            Check(MigrationMessages.Chinese(result.Issues[^1].Reasons[0]).Contains("触发器"), "The trigger message is not translated");
+            using var db = new SQLiteConnection(Connection(path)); db.Open();
+            using (var fill = new SQLiteCommand("INSERT INTO T VALUES(5,'x','2026-01-31 00:00:00'); INSERT INTO U VALUES('a',7)", db)) fill.ExecuteNonQuery();
+            for (int i = 0; i < queries.Length; i++)
+            {
+                using var command = new SQLiteCommand($"SELECT * FROM V{i}", db); using var reader = command.ExecuteReader(); reader.Read();
+                string value = string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(column => Convert.ToString(reader[column], System.Globalization.CultureInfo.InvariantCulture)));
+                Check(value == queries[i].Expected, $"{queries[i].Sql} returned {value} instead of {queries[i].Expected}");
+            }
+            return Task.CompletedTask;
+        });
         await test("Migration results are grouped, and explained in Chinese", async () =>
         {
             MigrationIssue Issue(MigrationKind kind, string name, MigrationOutcome outcome, params string[] reasons) => new(kind, name, outcome, reasons);

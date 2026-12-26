@@ -435,6 +435,7 @@ namespace DataPieCore
             if (createViews) result.Issues.AddRange(SQLiteViewMigration.Create(connection, schema));
             cancellation.ThrowIfCancellationRequested();
             result.Issues.AddRange(SQLiteProcedureScripts.Export(connection, sqlitePath, schema));
+            result.Issues.AddRange(schema.Triggers.Select(trigger => new MigrationIssue(MigrationKind.Trigger, trigger, MigrationOutcome.Skipped, "triggers are written differently in SQLite; create it manually if it is still needed.")));
             cancellation.ThrowIfCancellationRequested();
             return result;
         }

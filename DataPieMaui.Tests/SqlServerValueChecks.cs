@@ -101,11 +101,13 @@ internal static class SqlServerValueChecks
             }
             var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, "store.db")); var context = workspace.Context;
             await context.Database.ConnectAsync(new("SQLSERVER", connection, name)); context.State.DatabaseType = "SQLSERVER"; await context.RefreshSchemaAsync();
+            On(name, "CREATE VIEW FirstView AS SELECT Id, Name FROM T"); On(name, "CREATE VIEW SecondView AS SELECT Id, Name + Name AS Twice FROM FirstView");
+            On(name, "CREATE TRIGGER Active ON Big AFTER DELETE AS SELECT 1"); On(name, "CREATE TRIGGER Off1 ON Big AFTER DELETE AS SELECT 1"); On(name, "DISABLE TRIGGER Off1 ON Big");
             string converted = Path.Combine(root, "converted.db");
             var steps = new List<string>();
             var summary = context.Database.ConvertToSqlite(converted, CancellationToken.None, step => { if (step.Index != null) steps.Add(step.Index); });
             using var sqlite = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = converted, Pooling = false }.ToString(), "SQLITE");
-            Check(summary.Indexes == 4 && summary.Issues.Single().ToString() == "dbo.Big.XI: not converted; XML indexes are not supported by SQLite." && steps.Count == 4, "Index summary is wrong: " + string.Join(" / ", summary.Issues));
+            Check(summary.Indexes == 4 && string.Join("|", summary.Issues) == "dbo.Big.Active: not converted; triggers are written differently in SQLite; create it manually if it is still needed.|dbo.Big.XI: not converted; XML indexes are not supported by SQLite." && steps.Count == 4, "Index summary is wrong: " + string.Join(" / ", summary.Issues));
             var indexes = QueryPreview.Load(sqlite, "SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name", 20);
             string created = string.Join("\n", Enumerable.Range(0, indexes.RowCount).Select(i => indexes.FormatCell(i, 0)));
             Check(created == """
@@ -115,6 +117,7 @@ internal static class SqlServerValueChecks
                 CREATE UNIQUE INDEX `UX_Extra` ON `Big` (`Extra`) WHERE ( `Extra` IS NOT NULL )
                 """.ReplaceLineEndings("\n"), "Indexes are wrong: " + created);
             Check(QueryPreview.Load(sqlite, "SELECT \"备注]\"\"x\" FROM \"员工 ]表\"", 10).FormatCell(0, 0) == "好", "Names with special characters were not converted");
+            Check(QueryPreview.Load(sqlite, "SELECT Twice FROM SecondView WHERE Id = 1", 10).FormatCell(0, 0) == "丙丙", "The column types of a view were not used");
             var copy = QueryPreview.Load(sqlite, "SELECT * FROM T", 10);
             string Cell(string column) => copy.FormatCell(0, Enumerable.Range(0, copy.ColumnCount).Single(i => copy.GetColumnName(i) == column));
             // SQLite keeps about 15 digits in numeric columns.

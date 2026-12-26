@@ -20,6 +20,9 @@ namespace DBUtil
 
         public List<Proc> Procedures { get; set; } = new();
 
+        /// <summary>Active triggers of the tables and views. Only loaded to report that they are not converted.</summary>
+        public List<string> Triggers { get; set; } = new();
+
     }
 
     public class TableStruct
@@ -106,6 +109,8 @@ namespace DBUtil
         public string ViewName;
 
         public string ViewSQL;
+        /// <summary>The names and types of the columns. Only loaded to convert a database.</summary>
+        public List<Column> Columns = new();
     }
 
 

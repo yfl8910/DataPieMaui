@@ -122,8 +122,6 @@ namespace DataPieCore
             ConvertTop(body);
             ConvertPivot(body);
             RemoveNoLock(body);
-            var types = new SQLiteExpressionTypes(body, schema, variables);
-
             for (int i = 0; i < body.Count; i++)
             {
                 if (!body[i].Equals("FROM", StringComparison.OrdinalIgnoreCase) &&
@@ -137,7 +135,7 @@ namespace DataPieCore
                 body[i + 1] = SQLiteName(SqlText.Name(body[i + 3]));
                 body.RemoveRange(i + 2, 2);
             }
-            return SQLiteExpressionConversion.Convert(body, types);
+            return SQLiteExpressionConversion.Convert(body, schema, variables);
         }
 
         // SQLite never reads changes that are not committed, so this hint is not needed.
@@ -219,7 +217,7 @@ namespace DataPieCore
 
         internal static void ConvertTop(List<string> body)
         {
-            if (body[0].Equals("INSERT", StringComparison.OrdinalIgnoreCase))
+            if (body[0].Equals("INSERT", StringComparison.OrdinalIgnoreCase) || body[0].Equals("WITH", StringComparison.OrdinalIgnoreCase))
             {
                 int insertDepth = 0;
                 for (int i = 1; i < body.Count; i++)
