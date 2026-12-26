@@ -103,6 +103,9 @@ public static class MigrationMessages
         ("FORMAT is only supported for dates, with yyyy, MM, dd, HH, mm and ss", "FORMAT 只支持日期，格式只能用 yyyy、MM、dd、HH、mm 和 ss"),
         ("LOG is not supported", "不支持函数 LOG"),
         ("COLLATE is not supported", "不支持 COLLATE"),
+        ("Unsupported LIKE condition", "不支持这样的 LIKE 条件"),
+        ("LIKE with [ ] is not supported: {0}", "SQLite 的 LIKE 不支持方括号 [ ]，请手动改写：{0}"),
+        ("REPLACE only finds texts with the same upper and lower case in SQLite", "SQLite 的 REPLACE 区分大小写，大小写不同的文字不会被替换"),
         // Only in scripts that were converted by earlier versions
         ("Explicit conversion is required for '+' or COLLATE", "不支持用 + 计算或连接文字，也不支持 COLLATE，请手动改写"),
         ("Explicit conversion is required for '+' or COLLATE inside function arguments", "函数参数中不支持 + 和 COLLATE，请手动改写"),

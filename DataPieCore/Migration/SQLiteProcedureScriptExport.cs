@@ -39,6 +39,8 @@ internal static partial class SQLiteProcedureScripts
                 sql = ConvertScript(connection, proc.CreateSql, metadata, objects, schema);
                 if (metadata.Warnings.Count > 0)
                     issues.Add(new(MigrationKind.Procedure, metadata.Source, MigrationOutcome.Partial, metadata.Warnings.ToArray(), metadata.SkippedParts));
+                if (metadata.Notes.Count > 0)
+                    issues.Add(new(MigrationKind.Procedure, metadata.Source, MigrationOutcome.Review, metadata.Notes));
             }
             catch (Exception ex) when (ex is NotSupportedException || ex is DbException)
             {
@@ -86,6 +88,7 @@ internal static partial class SQLiteProcedureScripts
         if (executable.All(IsFlow)) throw new NotSupportedException(NothingLeft + " " + string.Join(" ", metadata.Warnings));
         metadata.SkippedParts = statements.Count - executable.Count;
         RemoveUnusedVariables(executable, metadata);
+        foreach (var variable in metadata.Parameters.Concat(metadata.Locals)) variable.Declared = DeclaredType(variable);
         metadata.ReadOnly = executable.All(statement => IsFlow(statement) || statement.StartsWith("SELECT ", StringComparison.OrdinalIgnoreCase));
         string sql = string.Join(Environment.NewLine, Indent(statements));
         return metadata.Warnings.Count == 0 ? sql

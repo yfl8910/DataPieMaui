@@ -72,6 +72,9 @@ internal sealed partial class SQLiteViewExport
     internal static Result Convert(string definition, Func<string, IReadOnlyList<SqlColumn>?> objects)
     {
         var tokens = Tokenize(definition);
+        // SQL Server usually ignores the case anyway.
+        for (int i = tokens.Count - 2; i >= 0; i--)
+            if (tokens[i].Equals("COLLATE", StringComparison.OrdinalIgnoreCase) && tokens[i + 1].Equals("NOCASE", StringComparison.OrdinalIgnoreCase)) tokens.RemoveRange(i, 2);
         int start = FindTopLevel(tokens, 0, tokens.Count, "AS");
         if (start < 0) throw Unsupported("CREATE VIEW");
         var view = new SQLiteViewExport(tokens, objects) { _at = start + 1 };

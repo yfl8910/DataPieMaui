@@ -140,11 +140,11 @@ internal static partial class SQLiteProcedureScripts
         return changed;
     }
 
-    private static object Fit(object value, Parameter variable)
+    private static object FitBytes(object value, int most)
     {
-        if (value is not string text || variable is not { MaxBytes: > 0 }) return value;
+        if (value is not string text || most <= 0) return value;
         int bytes = 0, length = 0;
-        while (length < text.Length && (bytes += char.IsAscii(text[length]) ? 1 : 2) <= variable.MaxBytes) length++;
+        while (length < text.Length && (bytes += char.IsAscii(text[length]) ? 1 : 2) <= most) length++;
         return text[..length];
     }
 

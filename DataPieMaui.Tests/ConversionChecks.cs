@@ -463,6 +463,67 @@ internal static class ConversionChecks
             Check(SQLiteSqlServerExporter.Generate(Connection(path)).Sql.Contains("GETDATE()"), "GETDATE cannot be turned back");
             return Task.CompletedTask;
         });
+        await test("Comparisons ignore the case and char spaces as in SQL Server", () =>
+        {
+            // The expected values were read from SQL Server.
+            var directory = Path.Combine(root, "comparisons"); Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "comparisons.db");
+            Column Field(string name, string type, int length = 0, int? scale = null, bool sensitive = false) => new() { Name = name, Type = type, MaxLength = length, Scale = scale, IsNullable = true, IsCaseSensitive = sensitive };
+            (string Where, string Expected)[] conditions =
+            [
+                ("V = 'ABC'", "1,2"), ("'ABC' = V", "1,2"), ("LEFT(V, 1) = 'A'", "1,2"), ("LEFT(V, 1) IN ('A', 'B')", "1,2,3"), ("V IN (SELECT K FROM U)", "1,2"), ("LEFT(V, 3) IN (SELECT K FROM U)", "1,2"),
+                ("V <> 'abc'", "3"), ("CASE LEFT(V, 1) WHEN 'A' THEN 1 ELSE 0 END = 1", "1,2"), ("NULLIF(LEFT(V, 3), 'ABC') IS NULL", "1,2"), ("L1 = 'A'", "1,2"),
+                ("Cs = 'ABC'", "2"), ("LEFT(Cs, 1) = 'A'", "2"),
+                ("Ch = 'AB'", "1,2"), ("Ch IN ('ab', 'x')", "1,2"), ("Ch = N'中'", "3"), ("Ch = C2", "1,2,3"), ("Ch IN (SELECT C2 FROM T)", "1,2,3"), ("Ch LIKE '%b'", "1,2"), ("Ch = K2", "1,2"),
+                ("Num > 5", "1,2"), ("Num = 7", "1"), ("Num IN (SELECT Id + 6 FROM T)", "1"), ("Bt = 'true'", "1"), ("Tm > '09:00'", "2"), ("G = '11111111-2222-3333-4444-555555555555'", "1"),
+                ("V LIKE '%[_]%'", "3"), ("V LIKE 'b!_%' ESCAPE '!'", "3"), ("V NOT LIKE 'A%'", "3")
+            ];
+            (string Sql, string Expected)[] values =
+            [
+                ("SELECT COUNT(DISTINCT V) FROM T", "2"), ("SELECT COUNT(DISTINCT LEFT(V, 1)) FROM T", "2"), ("SELECT COUNT(*) FROM (SELECT DISTINCT LEFT(V, 1) L FROM T) x", "2"),
+                ("SELECT COUNT(*) FROM (SELECT LEFT(V, 1) L FROM T GROUP BY LEFT(V, 1)) x", "2"), ("SELECT TOP 1 V FROM T ORDER BY LTRIM(V) DESC", "b_c"),
+                ("SELECT AVG(DISTINCT A) FROM T", "3"), ("SELECT AVG(M) FROM T", "1.6111"), ("SELECT SUM(M / 3) FROM T", "1.611"), ("SELECT AVG(M) OVER (PARTITION BY Id) FROM T WHERE Id = 1", "1.5"),
+                ("SELECT REPLACE(V, 'b', 'x') FROM T WHERE Id = 2", "AxC"), ("SELECT REPLACE(V, 'BC', '') FROM T WHERE Id = 2", "A")
+            ];
+            var schema = new DbSchema
+            {
+                Name = "Comparisons",
+                Tables = [new() { Name = "T", TableSchemaName = "dbo", Columns = [Field("Id", "int"), Field("V", "varchar", 20), Field("Cs", "varchar", 20, sensitive: true), Field("Ch", "char", 5), Field("C2", "char", 3), Field("K2", "varchar", 5), Field("Num", "varchar", 9), Field("Bt", "bit"), Field("Tm", "time"), Field("G", "uniqueidentifier"), Field("M", "money"), Field("A", "int"), Field("P", "decimal", 0, 2)] },
+                    new() { Name = "U", TableSchemaName = "dbo", Columns = [Field("K", "varchar", 20)] }, new() { Name = "L", TableSchemaName = "dbo", Columns = [Field("K", "varchar", 30), Field("N", "decimal", 0, 2), Field("D", "datetime"), Field("C", "char", 5), Field("M", "money")] }],
+                ViewDefinitions = [new() { SchemaName = "dbo", ViewName = "Base", ViewSQL = "CREATE VIEW dbo.Base AS SELECT *, LEFT(V, 1) AS L1 FROM T", Columns = [Field("L1", "varchar", 1)] },
+                    .. conditions.Select((condition, index) => new ViewSchema { SchemaName = "dbo", ViewName = "C" + index, ViewSQL = condition.Where.StartsWith("L1") ? $"CREATE VIEW dbo.C{index} AS SELECT 1 AS Id FROM dbo.Base WHERE {condition.Where}" : $"CREATE VIEW dbo.C{index} AS SELECT Id FROM dbo.T WHERE {condition.Where}" }),
+                    .. values.Select((value, index) => new ViewSchema { SchemaName = "dbo", ViewName = "V" + index, ViewSQL = $"CREATE VIEW dbo.V{index} (Value) AS {value.Sql}" }),
+                    new() { SchemaName = "dbo", ViewName = "Range", ViewSQL = "CREATE VIEW dbo.Range AS SELECT Id FROM T WHERE V LIKE '[a-c]%'" }],
+                Procedures =
+                [
+                    new() { Name = "Limits", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Limits @s varchar(3), @c char(4), @p decimal(10, 1), @d date AS DECLARE @t varchar(2); SET @t = 'xyz'; INSERT INTO L(K, N, D, C, M) VALUES(@s + @c + '|' + @t, @p, @d, 'q', @p / 7); INSERT INTO L(N) VALUES('12.345')" },
+                    new() { Name = "Same", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Same @s varchar(10) AS IF @s = 'abc' INSERT INTO L(K) VALUES('same') ELSE INSERT INTO L(K) VALUES('other')" }
+                ]
+            };
+            var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
+            Check(string.Join(" / ", result.Issues.Select(issue => issue.Name + " " + issue.Outcome)) == "dbo.Range Skipped / dbo.V10 Review", "Messages differ: " + string.Join(" / ", result.Issues));
+            Check(result.Issues.SelectMany(issue => issue.Reasons).All(reason => MigrationMessages.Chinese(reason) != MigrationMessages.English(reason)), "A reason has no Chinese text");
+            using var access = (SQLiteDbAccess)DbAccessFactory.Create(Connection(path), "SQLITE");
+            string Read(string sql, string separator = ",")
+            {
+                using var db = new SQLiteConnection(Connection(path)); db.Open(); using var command = new SQLiteCommand(sql, db);
+                using var reader = command.ExecuteReader(); var rows = new List<string>();
+                while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture))));
+                return string.Join(separator, rows);
+            }
+            string guid = Convert.ToHexString(new Guid("11111111-2222-3333-4444-555555555555").ToByteArray());
+            Read($"INSERT INTO T VALUES(1,'abc','abc','ab   ','ab ','ab','007',1,'08:00:00',X'{guid}',1.5,5,1), (2,'ABC','ABC','AB   ','AB ','ab','12',0,'10:20:30',NULL,2.3333,5,1), (3,'b_c','x','中   ','中 ','x','5',NULL,NULL,NULL,1,2,1); INSERT INTO U VALUES('Abc'), (NULL)");
+            for (int i = 0; i < conditions.Length; i++) { string found = Read($"SELECT Id FROM C{i} ORDER BY Id"), expected = conditions[i].Where.StartsWith("L1") ? "1,1" : conditions[i].Expected; Check(found == expected, $"{conditions[i].Where} found {found} instead of {expected}"); }
+            for (int i = 0; i < values.Length; i++) { string found = Read($"SELECT * FROM V{i}"); Check(found == values[i].Expected, $"{values[i].Sql} returned {found} instead of {values[i].Expected}"); }
+            access.RunProcedure("Limits", [new SQLiteParameter("@s", "abcdef"), new SQLiteParameter("@c", "中"), new SQLiteParameter("@p", 1.25m), new SQLiteParameter("@d", new DateTime(2026, 1, 2, 3, 4, 5))], out _);
+            string limits = Read("SELECT K, N || '', strftime('%Y-%m-%d %H:%M:%S', D), C || '|', M || '' FROM L", ";");
+            Check(limits == "abc中  |xy|1.3|2026-01-02 00:00:00|q    ||0.1857;|12.35|||", "The declared types were not used: " + limits);
+            access.RunProcedure("Same", [new SQLiteParameter("@s", "ABC")], out _);
+            Check(Read("SELECT K FROM L WHERE K IN ('same','other')") == "same", "IF distinguishes upper and lower case");
+            var back = SQLiteSqlServerExporter.Generate(Connection(path));
+            Check(!back.Sql.Contains("NOCASE") && back.Sql.Contains("CREATE VIEW [dbo].[C2]"), "The collation was written into the SQL Server script");
+            return Task.CompletedTask;
+        });
         await test("+ uses the column types of views, subqueries, WITH and UNION", () =>
         {
             var directory = Path.Combine(root, "nested-types"); Directory.CreateDirectory(directory);

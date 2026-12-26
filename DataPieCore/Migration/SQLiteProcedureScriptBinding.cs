@@ -19,7 +19,7 @@ internal static partial class SQLiteProcedureScripts
         var variables = new Dictionary<string, IDbDataParameter>(StringComparer.OrdinalIgnoreCase);
         void Add(Parameter variable, object value)
         {
-            var parameter = new SQLiteParameter(variable.Name, variable.Type) { Value = value };
+            var parameter = new SQLiteParameter(variable.Name, variable.Type) { Value = Fit(value, variable) };
             bound.Add(parameter);
             variables.Add(variable.Name, parameter);
         }
@@ -61,6 +61,44 @@ internal static partial class SQLiteProcedureScripts
                 throw new ArgumentException($"Duplicate parameter: {name}");
         }
         return values;
+    }
+
+    /// <summary>The type if it limits the values. Without a size, texts have one character and decimals no decimals.</summary>
+    private static string DeclaredType(Parameter variable)
+    {
+        string type = variable.SqlType?.ToLowerInvariant();
+        return type switch
+        {
+            "char" or "varchar" or "nchar" or "nvarchar" => variable.Size?.Contains("max", StringComparison.OrdinalIgnoreCase) == true ? null : type + (variable.Size ?? "(1)"),
+            "decimal" or "numeric" => type + (variable.Size ?? "(18)"),
+            "money" or "smallmoney" or "date" => type,
+            _ => null
+        };
+    }
+
+    /// <summary>The value as a variable of its type holds it.</summary>
+    private static object Fit(object value, Parameter variable)
+    {
+        if (variable?.Declared is not { } declared) return FitBytes(value, variable?.MaxBytes ?? 0);
+        string type = declared.Split('(')[0];
+        int[] sizes = declared.Length == type.Length ? [] : declared[(type.Length + 1)..^1].Split(',').Select(size => int.Parse(size, CultureInfo.InvariantCulture)).ToArray();
+        switch (type)
+        {
+            case "date": return value is DateTime date ? date.Date : value;
+            case "decimal" or "numeric" or "money" or "smallmoney":
+                int scale = type.EndsWith("money", StringComparison.Ordinal) ? 4 : sizes.Length > 1 ? sizes[1] : 0;
+                return value switch
+                {
+                    decimal number => Math.Round(number, scale, MidpointRounding.AwayFromZero),
+                    double number when Math.Abs(number) < 1e15 => (double)Math.Round((decimal)number, scale, MidpointRounding.AwayFromZero),
+                    _ => value
+                };
+        }
+        if (value is not string text) return value;
+        // Chinese characters take two bytes in char and varchar.
+        bool unicode = type[0] == 'n';
+        text = unicode ? text[..Math.Min(text.Length, sizes[0])] : (string)FitBytes(text, sizes[0]);
+        return type is "char" or "nchar" ? text + new string(' ', Math.Max(0, sizes[0] - (unicode ? text.Length : text.Sum(letter => char.IsAscii(letter) ? 1 : 2)))) : text;
     }
 
     private static object InitialValue(Parameter local, DateTime now) => local.Initializer switch

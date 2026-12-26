@@ -56,7 +56,7 @@ internal static partial class SQLiteProcedureScripts
         for (int i = 0; i < statement.Count; i++)
             if (IsVariable(statement[i])) statement[i] = variables.Use(statement[i]);
         return SQLiteViewMigration.ConvertQuery(statement, objects, allowWrites: true, schema,
-            variables.All.Select(parameter => (parameter.Name, SQLiteExpressionTypes.KindOf(parameter.SqlType))));
+            variables.All.Select(parameter => (parameter.Name, SQLiteExpressionTypes.KindOf(parameter.SqlType))), variables.Metadata.Notes);
     }
 
     private static bool IsVariable(string token) => token.StartsWith("@", StringComparison.Ordinal);

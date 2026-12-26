@@ -17,6 +17,13 @@ internal sealed partial class SQLiteExpressionConversion
     private sealed record Value(List<string> Tokens, ValueKind Kind, int? Scale = null, int? MaxLength = null, bool Padded = false, bool MayBeDate = false, bool WholeSeconds = false)
     {
         public Value(string sql, ValueKind kind) : this([sql], kind) { }
+        /// <summary>The length counts bytes, of which Chinese characters take two, as for char and varchar.</summary>
+        public bool InBytes { get; init; }
+        /// <summary>The column of a table, which has its own collation.</summary>
+        public bool IsStored { get; init; }
+        public bool IsName { get; init; }
+        /// <summary>For other kinds, the type of the column, for example time.</summary>
+        public string Type { get; init; }
         public string Sql => string.Join(" ", Tokens);
         public bool IsDate => Kind is ValueKind.DateTime or ValueKind.Date;
         public bool IsNumber => Kind is ValueKind.Bit or ValueKind.Integer or ValueKind.Decimal or ValueKind.Money;
@@ -32,10 +39,15 @@ internal sealed partial class SQLiteExpressionConversion
     private List<string> tokens;
     private int position;
 
+    // Whether a column was read that distinguishes upper and lower case.
+    private bool caseSensitive;
+    // What was converted, but can return other values.
+    private List<string> notes;
+
     private SQLiteExpressionConversion(SQLiteExpressionTypes types) => this.types = types;
 
-    internal static string Convert(List<string> statement, DbSchema schema, IEnumerable<(string Name, ValueKind Kind)> variables)
-        => new SQLiteExpressionConversion(new(statement, schema, variables)).ReadStatement(statement);
+    internal static string Convert(List<string> statement, DbSchema schema, IEnumerable<(string Name, ValueKind Kind)> variables, List<string> notes = null)
+        => new SQLiteExpressionConversion(new(statement, schema, variables)) { notes = notes }.ReadStatement(statement);
 
     private bool At(string word) => position < tokens.Count && tokens[position].Equals(word, StringComparison.OrdinalIgnoreCase);
     private bool AtComparison => position < tokens.Count && tokens[position] is "=" or "<>" or "!=" or "<" or ">" or "<=" or ">=";
@@ -64,6 +76,8 @@ internal sealed partial class SQLiteExpressionConversion
         // The number of the column in the list of SELECT or SET, or -1 outside these lists.
         int item = -1;
         bool itemStarts = false;
+        // Whether equal values are combined in this list, or sorted.
+        bool distinct = false, sorted = false;
         // A subquery with one column has the kind of this column.
         var selected = ValueKind.Unknown;
         bool subquery = At("SELECT"), severalItems = false;
@@ -71,6 +85,10 @@ internal sealed partial class SQLiteExpressionConversion
         {
             bool first = position == 0;
             if (At("SELECT")) types = new(outerTypes, SQLiteExpressionTypes.Branch(tokens, position));
+            if (At("BY")) sorted = true;
+            else if (ListEnds.Contains(tokens[position]) || At("SELECT")) sorted = false;
+            if (At("SELECT")) distinct = false;
+            else if (itemStarts && At("DISTINCT")) distinct = true;
             if (At("SELECT") || update && At("SET"))
             {
                 (item, itemStarts) = (0, true);
@@ -89,8 +107,11 @@ internal sealed partial class SQLiteExpressionConversion
                     name = tokens[position];
                     position += 2;
                 }
+                bool before = StartValue();
                 if (ReadSum() is { } value)
                 {
+                    if (distinct) value = WithCollation(value);
+                    caseSensitive |= before;
                     var column = update ? name == null ? null : types.TargetColumn(name) : item < inserted?.Count ? inserted[item] : null;
                     if (column != null) value = Assign(column, value);
                     selected = value.Kind;
@@ -113,7 +134,11 @@ internal sealed partial class SQLiteExpressionConversion
                 } while (At(","));
                 continue;
             }
-            if (ReadCondition() is { } condition)
+            bool earlier = StartValue();
+            var condition = ReadCondition();
+            if (sorted && condition != null) condition = WithCollation(condition);
+            caseSensitive |= earlier;
+            if (condition != null)
             {
                 result.AddRange(condition.Tokens);
                 if (first && position == tokens.Count) single = condition;
@@ -134,6 +159,10 @@ internal sealed partial class SQLiteExpressionConversion
     private static Value Assign(Column column, Value value)
     {
         var kind = SQLiteExpressionTypes.KindOf(column.Type);
+        string type = column.Type.ToLowerInvariant().Split('(')[0];
+        if (kind == ValueKind.Text && type is "char" or "nchar" && value.Kind is not (ValueKind.Null or ValueKind.Unknown))
+            return PadTo(AsText(value), type == "nchar" ? column.MaxLength / 2 : column.MaxLength, type == "char");
+        if (kind is ValueKind.Decimal or ValueKind.Money && value.Constant != null && AsNumber(value) is { } number) value = number;
         if (value.Kind is ValueKind.Null or ValueKind.Unknown || kind == value.Kind && kind != ValueKind.Decimal) return value;
         switch (kind)
         {
@@ -142,7 +171,9 @@ internal sealed partial class SQLiteExpressionConversion
             case ValueKind.Text: return AsText(value);
             case ValueKind.Bit when value.IsNumber: return ChangeType(value, "bit", null);
             case ValueKind.Integer when value.Kind is ValueKind.Decimal or ValueKind.Money: return ChangeType(value, "bigint", null);
-            case ValueKind.Decimal when value.Kind is ValueKind.Decimal or ValueKind.Money && column.Type.ToLowerInvariant().Split('(')[0] is "decimal" or "numeric" && column.Scale is { } scale && !(value.Scale <= scale):
+            case ValueKind.Other when value.Constant != null: return AsStored(value, type);
+            case ValueKind.Money when value.Kind == ValueKind.Decimal && !(value.Scale <= 4): return new(Round(value.Sql, 4), ValueKind.Money);
+            case ValueKind.Decimal when value.Kind is ValueKind.Decimal or ValueKind.Money && type is "decimal" or "numeric" && column.Scale is { } scale && !(value.Scale <= scale):
                 return new(Round(value.Sql, scale), ValueKind.Decimal);
         }
         if (value.IsDate) throw new NotSupportedException($"A date cannot be stored in the column {column.Name}: {value.Sql}");
@@ -159,7 +190,9 @@ internal sealed partial class SQLiteExpressionConversion
             string comparison = tokens[position++];
             var right = ReadSum();
             if (right == null) return new([.. left.Tokens, comparison], ValueKind.Unknown);
-            var values = MatchDates([left, right]);
+            var values = MatchCompared([left, right]);
+            // SQLite uses the collation of the left column, or else that of the right one.
+            if (values[1].Kind != ValueKind.Text || !values[1].IsStored || left.IsName) values[0] = WithCollation(values[0], values[1]);
             return new([.. values[0].Tokens, comparison, .. values[1].Tokens], ValueKind.Unknown);
         }
         int start = position;
@@ -170,14 +203,26 @@ internal sealed partial class SQLiteExpressionConversion
             if (ReadSum() is not { } low || !At("AND")) throw new NotSupportedException("Unsupported BETWEEN condition.");
             position++;
             if (ReadSum() is not { } high) throw new NotSupportedException("Unsupported BETWEEN condition.");
-            var values = MatchDates([left, low, high]);
+            var values = MatchCompared([left, low, high]);
+            values[0] = WithCollation(values[0], values[1]);
             return new($"{values[0].Sql} {not}BETWEEN {values[1].Sql} AND {values[2].Sql}", ValueKind.Unknown);
         }
         if (At("IN") && position + 2 < tokens.Count && tokens[position + 1] == "(" && !tokens[position + 2].Equals("SELECT", StringComparison.OrdinalIgnoreCase))
         {
             position++;
-            var values = MatchDates([left, .. ReadArguments().Select(item => ReadAll(item))]);
+            var values = MatchCompared([left, .. ReadArguments().Select(item => ReadAll(item))]);
+            values[0] = WithCollation(values[0], values[1]);
             return new($"{values[0].Sql} {not}IN ({string.Join(", ", values.Skip(1).Select(value => value.Sql))})", ValueKind.Unknown);
+        }
+        if (At("IN") && position + 2 < tokens.Count && tokens[position + 1] == "(")
+        {
+            position++;
+            return ReadInQuery(left, not);
+        }
+        else if (At("LIKE"))
+        {
+            position++;
+            return ReadLike(left, not);
         }
         position = start;
         return left;
@@ -239,6 +284,12 @@ internal sealed partial class SQLiteExpressionConversion
             var kind = numbers ? NumberKind(left, right) : ValueKind.Unknown;
             if (operation == "%" && kind is ValueKind.Decimal or ValueKind.Money)
                 throw new NotSupportedException($"Unsupported calculation: {left.Sql} % {right.Sql}");
+            // Money keeps four decimals, and the others are cut off.
+            if (operation == "/" && kind == ValueKind.Money)
+            {
+                left = new($"({FourDecimals($"{left.Sql} * 1.0 / {right.Sql}")})", kind);
+                continue;
+            }
             // SQLite stores 10.00 as the integer 10, and divides integers without decimals.
             var dividend = operation == "/" && kind is ValueKind.Decimal or ValueKind.Money ? [$"CAST({left.Sql} AS REAL)"] : left.Tokens;
             left = new([.. dividend, operation, .. right.Tokens], kind);
@@ -296,8 +347,10 @@ internal sealed partial class SQLiteExpressionConversion
         var parts = name.Where(part => part != ".").Select(SqlText.Name).ToList();
         if (types.Column(parts) is not { Type: not null } column) return new(name, ValueKind.Unknown, MayBeDate: types.MayBeDate(parts[^1]));
         string type = column.Type.Split('(')[0].Trim().ToLowerInvariant();
+        caseSensitive |= column.IsCaseSensitive;
         return new(name, SQLiteExpressionTypes.KindOf(type), type is "decimal" or "numeric" ? column.Scale : null,
-            column.MaxLength > 0 ? type.StartsWith('n') ? column.MaxLength / 2 : column.MaxLength : null, type is "char" or "nchar") { WholeSeconds = type is "date" or "smalldatetime" };
+            column.MaxLength > 0 ? type.StartsWith('n') ? column.MaxLength / 2 : column.MaxLength : null, type is "char" or "nchar")
+        { WholeSeconds = type is "date" or "smalldatetime", InBytes = type is "char" or "varchar", IsStored = types.IsStored(column), IsName = true, Type = type };
     }
 
     private Value ReadCase()
@@ -322,6 +375,14 @@ internal sealed partial class SQLiteExpressionConversion
         }
         position++;
         var values = parts.Select(part => ReadAll(part.Tokens)).ToList();
+        // CASE value WHEN other compares them.
+        if (parts[0].Tokens.Count > 0)
+        {
+            var compared = parts.Select((part, index) => index == 0 || part.Keyword == "WHEN" ? index : -1).Where(index => index >= 0).ToList();
+            var matched = MatchCompared(compared.Select(index => values[index]).ToList());
+            for (int i = 0; i < compared.Count; i++) values[compared[i]] = matched[i];
+            values[0] = WithCollation(values[0], matched[^1]);
+        }
         var results = parts.Select((part, index) => part.Keyword is "THEN" or "ELSE" ? index : -1).Where(index => index >= 0).ToList();
         var kind = Match(values, results);
         var sql = new List<string>();
@@ -447,7 +508,8 @@ internal sealed partial class SQLiteExpressionConversion
             else if (item.Count > 1 && IsAlias(item[^1]) && (item[^2] == ")" || IsAlias(item[^2]) || SqlTokens.IsNumber(item[^2]) || SqlTokens.IsVariable(item[^2]) ||
                 item[^2].ToUpperInvariant() is "END" or "NULL")) (name, expression) = (item[^1], item.Take(item.Count - 1).ToList());
             else if (SqlTokens.IsName(item[^1])) name = item[^1];
-            var value = new SQLiteExpressionConversion(types).ReadAll(expression);
+            var conversion = new SQLiteExpressionConversion(types);
+            var value = conversion.ReadAll(expression);
             name = name == null ? "" : SqlTokens.IsText(name) ? name[1..^1] : SqlText.Name(name);
             if (value.MayBeDate) types.AddDateColumn(name);
             columns.Add(new Column
@@ -457,13 +519,14 @@ internal sealed partial class SQLiteExpressionConversion
                 {
                     ValueKind.Bit => "bit", ValueKind.Integer => "bigint", ValueKind.Money => "money", ValueKind.Date => "date",
                     ValueKind.Decimal => value.Scale == null ? "float" : "decimal",
-                    ValueKind.Text => value.Padded ? "nchar" : "nvarchar",
+                    ValueKind.Text => (value.InBytes ? "" : "n") + (value.Padded ? "char" : "varchar"),
                     ValueKind.DateTime => value.WholeSeconds ? "smalldatetime" : "datetime",
-                    ValueKind.Other => "sql_variant",
+                    ValueKind.Other => value.Type ?? "sql_variant",
                     _ => null
                 },
                 Scale = value.Scale,
-                MaxLength = 2 * (value.MaxLength ?? value.Constant?.Length ?? 0)
+                IsCaseSensitive = conversion.caseSensitive,
+                MaxLength = (value.InBytes ? 1 : 2) * (value.MaxLength ?? value.Constant?.Length ?? 0)
             });
         }
         return columns;
@@ -478,10 +541,11 @@ internal sealed partial class SQLiteExpressionConversion
         return new Column
         {
             Name = first.Name,
-            Type = first.Type == second.Type && first.Scale == second.Scale && (first.Type != "nchar" || first.MaxLength == second.MaxLength) ? first.Type
+            Type = first.Type == second.Type && first.Scale == second.Scale && (first.Type is not ("nchar" or "char") || first.MaxLength == second.MaxLength) ? first.Type
                 : numbers ? one == ValueKind.Decimal || two == ValueKind.Decimal ? "float" : one == ValueKind.Money || two == ValueKind.Money ? "money" : "bigint"
                 : dates ? "datetime" : one == ValueKind.Text && two == ValueKind.Text ? "nvarchar" : null,
             Scale = first.Scale == second.Scale ? first.Scale : null,
+            IsCaseSensitive = first.IsCaseSensitive || second.IsCaseSensitive,
             MaxLength = first.MaxLength <= 0 || second.MaxLength <= 0 ? 0 : Math.Max(first.MaxLength, second.MaxLength)
         };
     }

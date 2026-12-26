@@ -23,6 +23,9 @@ namespace DBUtil
         /// <summary>Active triggers of the tables and views. Only loaded to report that they are not converted.</summary>
         public List<string> Triggers { get; set; } = new();
 
+        /// <summary>Whether SQL Server distinguishes upper and lower case in texts that do not come from a column.</summary>
+        public bool IsCaseSensitive { get; set; }
+
     }
 
     public class TableStruct
@@ -55,6 +58,8 @@ namespace DBUtil
         public int? Precision { get; set; }
         public int? Scale { get; set; }
         public bool? IsComputed { get; set; }
+        /// <summary>Whether SQL Server distinguishes upper and lower case in this column, which it usually does not.</summary>
+        public bool IsCaseSensitive { get; set; }
         public bool DefaultLoaded { get; set; }
         public string DisplayType(string databaseType)
         {

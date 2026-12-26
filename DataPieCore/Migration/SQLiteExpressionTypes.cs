@@ -17,6 +17,7 @@ internal sealed class SQLiteExpressionTypes
     private readonly Dictionary<string, List<Column>> sources = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<Column>> commonTables = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> dateColumns;
+    private readonly HashSet<Column> tableColumns;
     private readonly DbSchema schema;
     private readonly SQLiteExpressionTypes outer;
 
@@ -28,6 +29,7 @@ internal sealed class SQLiteExpressionTypes
         foreach (var (name, kind) in variables ?? []) this.variables[name] = kind;
         dateColumns = this.schema.Tables.SelectMany(table => table.Columns).Concat(this.schema.ViewDefinitions.SelectMany(view => view.Columns))
             .Where(column => KindOf(column.Type) is ValueKind.DateTime or ValueKind.Date).Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        tableColumns = this.schema.Tables.SelectMany(table => table.Columns).ToHashSet();
         ReadSources(statement, ReadCommonTables(statement));
     }
 
@@ -35,7 +37,7 @@ internal sealed class SQLiteExpressionTypes
     internal SQLiteExpressionTypes(SQLiteExpressionTypes outer, List<string> branch)
     {
         this.outer = outer;
-        (schema, variables, dateColumns) = (outer.schema, outer.variables, outer.dateColumns);
+        (schema, variables, dateColumns, tableColumns) = (outer.schema, outer.variables, outer.dateColumns, outer.tableColumns);
         ReadSources(branch, 1);
     }
 
@@ -76,6 +78,11 @@ internal sealed class SQLiteExpressionTypes
     /// <summary>The columns of one table, or of all if there is no name. Returns null if they are not known.</summary>
     internal List<Column> All(string name)
         => name != null ? sources.GetValueOrDefault(name) : sources.Count == 0 || sources.Values.Contains(null) ? null : sources.Values.SelectMany(columns => columns).ToList();
+
+    /// <summary>Whether this is the column of a table, which has its own collation, and not that of a view or subquery.</summary>
+    internal bool IsStored(Column column) => tableColumns.Contains(column);
+
+    internal bool IsCaseSensitive => schema.IsCaseSensitive;
 
     internal void AddDateColumn(string name) => dateColumns.Add(name);
 
@@ -120,7 +127,7 @@ internal sealed class SQLiteExpressionTypes
         return Math.Max(0, Math.Min(position, tokens.Count) - 1);
     }
 
-    private static Column Rename(Column column, string name) => new() { Name = name, Type = column.Type, Scale = column.Scale, MaxLength = column.MaxLength };
+    private static Column Rename(Column column, string name) => new() { Name = name, Type = column.Type, Scale = column.Scale, MaxLength = column.MaxLength, IsCaseSensitive = column.IsCaseSensitive };
 
     private static List<string> ReadGroup(List<string> tokens, ref int position)
     {

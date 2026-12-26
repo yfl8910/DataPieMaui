@@ -101,6 +101,10 @@ internal static class SQLiteToTSql
     internal static string Body(string sql,IReadOnlyCollection<string> parameters)
     {
         var tokens=Tokens(sql);
+        // SQL Server usually ignores the case anyway.
+        for(int i=tokens.Count-2;i>=0;i--) if(tokens[i].Equals("COLLATE",StringComparison.OrdinalIgnoreCase)&&tokens[i+1].Equals("NOCASE",StringComparison.OrdinalIgnoreCase)) tokens.RemoveRange(i,2);
+        // Bytes, such as a unique identifier.
+        for(int i=tokens.Count-2;i>=0;i--) if(tokens[i].Equals("X",StringComparison.OrdinalIgnoreCase)&&Regex.IsMatch(tokens[i+1],"^'[0-9A-Fa-f]*'$")) { tokens[i]="0x"+tokens[i+1].Trim('\''); tokens.RemoveAt(i+1); }
         if (tokens.Any(ForbiddenTokens.Contains))throw new NotSupportedException("SQLite statement options, DDL or transaction commands require manual conversion.");
         foreach(var token in tokens.Where(t=>t.StartsWith("@")))if(!parameters.Contains(token,StringComparer.OrdinalIgnoreCase))throw new NotSupportedException("Parameter metadata missing for "+token);
         string statement = null;

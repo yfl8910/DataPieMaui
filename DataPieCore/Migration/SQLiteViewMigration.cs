@@ -18,6 +18,7 @@ namespace DataPieCore
         public static List<MigrationIssue> Create(DbConnection connection, DbSchema schema)
         {
             var issues = new List<MigrationIssue>();
+            var notes = new Dictionary<ViewSchema, List<string>>();
             var created = new List<ViewSchema>();
             var names = schema.Tables.Select(table => table.Name)
                 .Concat(schema.ViewDefinitions.Select(view => view.ViewName))
@@ -35,7 +36,7 @@ namespace DataPieCore
                 {
                     if (names[view.ViewName] != 1)
                         throw new NotSupportedException("Name conflicts with another table or view.");
-                    using var command = SQLiteConnections.Command(ConvertDefinition(view, objects, schema), connection);
+                    using var command = SQLiteConnections.Command(ConvertDefinition(view, objects, schema, notes[view] = []), connection);
                     command.ExecuteNonQuery();
                     created.Add(view);
                 }
@@ -67,10 +68,12 @@ namespace DataPieCore
                     }
                 }
             } while (removed);
+            issues.AddRange(created.Where(view => notes[view].Count > 0)
+                .Select(view => new MigrationIssue(MigrationKind.View, $"{view.SchemaName}.{view.ViewName}", MigrationOutcome.Review, notes[view])));
             return issues;
         }
 
-        private static string ConvertDefinition(ViewSchema view, HashSet<string> objects, DbSchema schema)
+        private static string ConvertDefinition(ViewSchema view, HashSet<string> objects, DbSchema schema, List<string> notes)
         {
             if (string.IsNullOrWhiteSpace(view.ViewSQL))
                 throw new NotSupportedException("View definition is unavailable (permissions or encryption).");
@@ -100,7 +103,7 @@ namespace DataPieCore
             }
             if (!Take("AS")) throw new NotSupportedException("View options such as SCHEMABINDING are not supported.");
             var body = tokens.Skip(position).ToList();
-            string query = ConvertQuery(body, objects, schema: schema);
+            string query = ConvertQuery(body, objects, schema: schema, notes: notes);
             string columnList = columns.Count == 0 ? "" : " (" + string.Join(" ", columns) + ")";
             return $"CREATE VIEW {SQLiteName(view.ViewName)}{columnList} AS {query}";
         }
@@ -112,7 +115,7 @@ namespace DataPieCore
                 .ToList();
 
         internal static string ConvertQuery(List<string> body, HashSet<string> objects, bool allowWrites = false,
-            DbSchema schema = null, IEnumerable<(string Name, ValueKind Kind)> variables = null)
+            DbSchema schema = null, IEnumerable<(string Name, ValueKind Kind)> variables = null, List<string> notes = null)
         {
             if (body.LastOrDefault() == ";") body.RemoveAt(body.Count - 1);
             if (body.Count == 0 || body.Contains(";"))
@@ -135,7 +138,7 @@ namespace DataPieCore
                 body[i + 1] = SQLiteName(SqlText.Name(body[i + 3]));
                 body.RemoveRange(i + 2, 2);
             }
-            return SQLiteExpressionConversion.Convert(body, schema, variables);
+            return SQLiteExpressionConversion.Convert(body, schema, variables, notes);
         }
 
         // SQLite never reads changes that are not committed, so this hint is not needed.

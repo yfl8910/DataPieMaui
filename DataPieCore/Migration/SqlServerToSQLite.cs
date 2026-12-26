@@ -602,6 +602,9 @@ namespace DataPieCore
                 if (col.MaxLength > 0 && !StoredAsBytes(col.Type) && col.Type is not ("time" or "datetimeoffset"))
                     sb.Append("(" + col.MaxLength + ")");
             }
+            // SQL Server usually ignores the case when it compares texts.
+            if (SQLiteExpressionTypes.KindOf(col.Type) == ValueKind.Text && !col.IsCaseSensitive)
+                sb.Append(" COLLATE NOCASE");
             if (!col.IsNullable)
                 sb.Append(" NOT NULL");
 

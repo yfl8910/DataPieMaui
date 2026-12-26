@@ -167,7 +167,7 @@ WITH PrimaryKeyColumns AS (
 )
 SELECT c.object_id, c.name, ty.name, c.max_length,
 OBJECT_DEFINITION(c.default_object_id), c.is_nullable, c.is_identity,
-CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END, c.precision, c.scale, c.is_computed
+CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END, c.precision, c.scale, c.is_computed, c.collation_name
 FROM sys.tables t
 JOIN sys.columns c ON c.object_id = t.object_id
 JOIN sys.types ty ON ty.user_type_id = CASE WHEN c.system_type_id = 240 THEN c.user_type_id ELSE c.system_type_id END
@@ -183,7 +183,7 @@ ORDER BY c.object_id, c.column_id";
             const string sql = @"DECLARE @id int = (SELECT t.object_id FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@schema AND t.name=@name);
 SELECT t.name, SCHEMA_NAME(t.schema_id), t.object_id FROM sys.tables t WHERE t.object_id=@id;
 SELECT c.object_id,c.name,ty.name,c.max_length,OBJECT_DEFINITION(c.default_object_id),c.is_nullable,c.is_identity,
-CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END,c.precision,c.scale,c.is_computed
+CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END,c.precision,c.scale,c.is_computed,c.collation_name
 FROM sys.columns c
 JOIN sys.types ty ON ty.user_type_id=CASE WHEN c.system_type_id=240 THEN c.user_type_id ELSE c.system_type_id END
 LEFT JOIN (SELECT ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id
@@ -233,7 +233,8 @@ WHERE c.object_id=@id ORDER BY c.column_id";
                     DefaultLoaded = true,
                     Precision = reader.FieldCount > 8 ? Convert.ToInt32(reader.GetValue(8)) : null,
                     Scale = reader.FieldCount > 9 ? Convert.ToInt32(reader.GetValue(9)) : null,
-                    IsComputed = reader.FieldCount > 10 ? reader.GetBoolean(10) : null
+                    IsComputed = reader.FieldCount > 10 ? reader.GetBoolean(10) : null,
+                    IsCaseSensitive = reader.FieldCount > 11 && IsCaseSensitive(reader.GetValue(11))
                 });
             }
             return tables;
@@ -319,7 +320,7 @@ JOIN sys.schemas s ON s.schema_id = v.schema_id
 LEFT JOIN sys.sql_modules m ON m.object_id = v.object_id
 WHERE v.is_ms_shipped = 0
 ORDER BY s.name, v.name;
-SELECT SCHEMA_NAME(v.schema_id), v.name, c.name, ty.name, c.max_length, c.scale
+SELECT SCHEMA_NAME(v.schema_id), v.name, c.name, ty.name, c.max_length, c.scale, c.collation_name
 FROM sys.views v
 JOIN sys.columns c ON c.object_id = v.object_id
 JOIN sys.types ty ON ty.user_type_id = CASE WHEN c.system_type_id = 240 THEN c.user_type_id ELSE c.system_type_id END
@@ -344,9 +345,20 @@ ORDER BY c.object_id, c.column_id";
                         Name = reader.GetString(2),
                         Type = reader.GetString(3),
                         MaxLength = Convert.ToInt32(reader.GetValue(4)),
-                        Scale = Convert.ToInt32(reader.GetValue(5))
+                        Scale = Convert.ToInt32(reader.GetValue(5)),
+                        IsCaseSensitive = IsCaseSensitive(reader.GetValue(6))
                     });
             return views;
+        }
+
+        // For example Chinese_PRC_CI_AS, Latin1_General_CS_AS or Latin1_General_BIN2. Numbers and dates have no collation.
+        private static bool IsCaseSensitive(object collation) => collation is string name && !name.Contains("_CI", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Whether the database distinguishes upper and lower case unless a column says otherwise.</summary>
+        public bool ReadCaseSensitivity(System.Threading.CancellationToken cancellation = default)
+        {
+            using var reader = GetDataReader("SELECT CONVERT(nvarchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation'))", cancellation);
+            return reader.Read() && IsCaseSensitive(reader.GetValue(0));
         }
 
         /// <summary>The names of the active triggers, with the table or view that they belong to.</summary>

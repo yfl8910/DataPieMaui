@@ -42,6 +42,9 @@ internal static partial class SQLiteProcedureScripts
         /// <summary>The size of a varchar that gets its value while the script runs. Chinese characters take two bytes.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int MaxBytes { get; set; }
+        /// <summary>The SQL Server type, if values have to be cut, rounded or filled with spaces for it, for example varchar(20).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public string Declared { get; set; }
         /// <summary>The SQL Server type. Only known during the conversion.</summary>
         [JsonIgnore]
         public string SqlType { get; set; }
@@ -60,6 +63,9 @@ internal static partial class SQLiteProcedureScripts
         [JsonIgnore]
         public int SkippedParts { get; set; }
         public List<string> Warnings { get; set; } = new List<string>();
+        /// <summary>What was converted, but can return other values. Only known during the conversion.</summary>
+        [JsonIgnore]
+        public List<string> Notes { get; } = new List<string>();
         public List<Parameter> Parameters { get; set; } = new List<Parameter>();
         public List<Parameter> Locals { get; set; } = new List<Parameter>();
         public List<ConditionalAssignment> Assignments { get; set; } = new List<ConditionalAssignment>();

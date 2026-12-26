@@ -24,10 +24,8 @@ internal sealed partial class SQLiteExpressionConversion
         {
             if (name is not ("SUM" or "MIN" or "MAX" or "AVG" or "COUNT")) throw new NotSupportedException("Unsupported OVER clause.");
             position++;
-            string window = value.Sql.EndsWith(" AS INTEGER)", StringComparison.Ordinal) && name == "AVG"
-                ? value.Sql[..^" AS INTEGER)".Length] + " OVER (" + ReadAll(ReadGroup()).Sql + ") AS INTEGER)"
-                : value.Sql + " OVER (" + ReadAll(ReadGroup()).Sql + ")";
-            return value with { Tokens = [window] };
+            string window = " OVER (" + ReadAll(ReadGroup()).Sql + ")";
+            return name == "AVG" ? Average(raw[0], window) : value with { Tokens = [value.Sql + window] };
         }
         return value;
     }
@@ -51,7 +49,37 @@ internal sealed partial class SQLiteExpressionConversion
             case "LOG": throw new NotSupportedException("LOG is not supported.");
         }
         if (!Known.Contains(name)) return null;
-        var values = raw.Select(argument => ReadAll(argument)).ToList();
+        // COUNT(DISTINCT x)
+        string distinct = name is "COUNT" or "SUM" or "AVG" or "MIN" or "MAX" && raw is [[var word, _, ..]] && word.ToUpperInvariant() is "DISTINCT" or "ALL" ? word + " " : "";
+        if (name == "AVG") { Expect(1, 1); return Average(raw[0], ""); }
+        bool earlier = StartValue();
+        var values = raw.Select(argument => ReadAll(distinct == "" ? argument : argument.Skip(1).ToList())).ToList();
+        if (name == "NULLIF" && values.Count == 2)
+        {
+            values = MatchCompared(values);
+            values[0] = WithCollation(values[0], values[1]);
+        }
+        else if (distinct != "") values[0] = WithCollation(values[0]);
+        try { return ConvertKnown(name, values, distinct, Expect); }
+        finally { caseSensitive |= earlier; }
+    }
+
+    // SQL Server drops the decimals of the average of integers, and all but four of money.
+    private Value Average(List<string> argument, string window)
+    {
+        string distinct = argument[0].ToUpperInvariant() is "DISTINCT" or "ALL" ? argument[0] + " " : "";
+        var value = ReadAll(distinct == "" ? argument : argument.Skip(1).ToList());
+        string average = $"AVG({distinct}{value.Sql}){window}";
+        return value.Kind switch
+        {
+            ValueKind.Integer or ValueKind.Bit => new($"CAST({average} AS INTEGER)", ValueKind.Integer),
+            ValueKind.Money => new($"({FourDecimals(average)})", ValueKind.Money),
+            _ => new(average, value.Kind)
+        };
+    }
+
+    private Value ConvertKnown(string name, List<Value> values, string distinct, Action<int, int> Expect)
+    {
         string Text(int index) => AsText(values[index]).Sql;
         switch (name)
         {
@@ -83,21 +111,18 @@ internal sealed partial class SQLiteExpressionConversion
                 Expect(2, int.MaxValue);
                 return new("(" + string.Join(" || ", values.Select(value => value.Constant != null ? value.Sql : value.Kind == ValueKind.Null ? "''" : $"IFNULL({AsText(value).Sql}, '')")) + ")", ValueKind.Text);
             case "NCHAR": Expect(1, 1); return new($"char({values[0].Sql})", ValueKind.Text);
-            case "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "REPLACE" or "CHAR":
+            case "REPLACE": Expect(3, 3); return Replace(values[0], values[1], values[2]);
+            case "UPPER" or "LOWER" or "LTRIM" or "RTRIM" or "CHAR":
                 return new($"{name}({string.Join(", ", name == "CHAR" ? values.Select(value => value.Sql) : values.Select((_, index) => Text(index)))})", ValueKind.Text);
             case "ROUND":
                 Expect(2, 2);
                 if (values[1].Number is not >= 0) throw new NotSupportedException("ROUND requires a nonnegative number of decimals.");
                 if (values[0].Kind is ValueKind.Integer or ValueKind.Bit) return new($"({values[0].Sql})", ValueKind.Integer);
                 return new(Round(values[0].Sql, values[1].Number.Value), values[0].Kind);
-            case "COUNT": Expect(1, 1); return new($"COUNT({values[0].Sql})", ValueKind.Integer);
-            case "AVG":
-                Expect(1, 1);
-                // SQL Server drops the decimals of the average of integers.
-                return values[0].Kind is ValueKind.Integer or ValueKind.Bit ? new($"CAST(AVG({values[0].Sql}) AS INTEGER)", ValueKind.Integer) : new($"AVG({values[0].Sql})", values[0].Kind);
+            case "COUNT": Expect(1, 1); return new($"COUNT({distinct}{values[0].Sql})", ValueKind.Integer);
             default:
                 Expect(1, 1);
-                return new($"{name}({values[0].Sql})", values[0].Kind == ValueKind.Bit && name is not ("MIN" or "MAX") ? ValueKind.Decimal : values[0].Kind) { MayBeDate = values[0].MayBeDate };
+                return new($"{name}({distinct}{values[0].Sql})", values[0].Kind == ValueKind.Bit && name is not ("MIN" or "MAX") ? ValueKind.Decimal : values[0].Kind) { MayBeDate = values[0].MayBeDate };
         }
     }
 
