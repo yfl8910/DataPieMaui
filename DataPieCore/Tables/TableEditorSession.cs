@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using System.Globalization;
 using System.Linq;
@@ -646,10 +647,11 @@ public sealed class TableEditorSession : IDisposable
             using var enable = access.conn.CreateCommand(); enable.CommandText = "PRAGMA foreign_keys=ON"; enable.ExecuteNonQuery();
         }
         using var transaction = access.conn.BeginTransaction();
+        var charColumns = CharColumns(access.conn, transaction);
         using var command = access.conn.CreateCommand(); command.Transaction = transaction; command.CommandTimeout = 30;
         foreach (var value in values)
         {
-            var parameter = command.CreateParameter(); parameter.ParameterName = "@p" + command.Parameters.Count; parameter.Value = StoredForm(value.Key, value.Value ?? DBNull.Value, null);
+            var parameter = command.CreateParameter(); parameter.ParameterName = "@p" + command.Parameters.Count; parameter.Value = StoredForm(value.Key, value.Value ?? DBNull.Value, null, charColumns);
             if (parameter is SqlParameter sql && Enum.TryParse<SqlDbType>(metadata[value.Key].SqlType, true, out var type)) sql.SqlDbType = type;
             command.Parameters.Add(parameter);
         }
@@ -670,9 +672,13 @@ public sealed class TableEditorSession : IDisposable
         if (!CanEdit || !ReferenceEquals(row.Table, Data) || row.RowState != DataRowState.Unchanged)
             throw new RefusedOperationException("Reload the table before editing this record.", "请先刷新表，再编辑这条记录。");
     }
+    private Dictionary<string, string> CharColumns(IDbConnection connection, IDbTransaction transaction)
+        => databaseType == DatabaseTypes.SQLite ? SQLiteCharColumns.Read((DbConnection)connection, (DbTransaction)transaction, destination) : [];
+
     // A SQLite date without a time stays without one, so that it equals the other dates of the column.
-    private object StoredForm(string column, object value, object before)
-        => databaseType == DatabaseTypes.SQLite && value is DateTime date && date.TimeOfDay == TimeSpan.Zero && (metadata[column].SqlType == "date" || before is string { Length: 10 })
+    private object StoredForm(string column, object value, object before, Dictionary<string, string> charColumns)
+        => charColumns.TryGetValue(column, out var type) ? SQLiteCharColumns.Fill(value, type)
+            : databaseType == DatabaseTypes.SQLite && value is DateTime date && date.TimeOfDay == TimeSpan.Zero && (metadata[column].SqlType == "date" || before is string { Length: 10 })
             ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value;
 
     private void Write(IReadOnlyList<DataRow> originals, IReadOnlyDictionary<string, object> changes)
@@ -686,6 +692,7 @@ public sealed class TableEditorSession : IDisposable
             enable.CommandText = "PRAGMA foreign_keys=ON"; enable.ExecuteNonQuery();
         }
         using var transaction = access.conn.BeginTransaction(IsolationLevel.Serializable);
+        var charColumns = CharColumns(access.conn, transaction);
         foreach (var original in originals)
         {
             using var command = access.conn.CreateCommand(); command.Transaction = transaction; command.CommandTimeout = 30;
@@ -698,7 +705,7 @@ public sealed class TableEditorSession : IDisposable
                 command.Parameters.Add(parameter); return name;
             }
             var stored = storedValues.GetValueOrDefault(original);
-            string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, StoredForm(c.Key, c.Value, stored?.GetValueOrDefault(c.Key)))));
+            string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, StoredForm(c.Key, c.Value, stored?.GetValueOrDefault(c.Key), charColumns))));
             // Compare the entire original row, including rowversion. Any conflict rolls back the batch.
             string predicate = string.Join(" AND ", Data.Columns.Cast<DataColumn>().Where(CanCompare).Select(c =>
             {

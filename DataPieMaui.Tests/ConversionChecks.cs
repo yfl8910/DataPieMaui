@@ -497,12 +497,14 @@ internal static class ConversionChecks
                 Procedures =
                 [
                     new() { Name = "Limits", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Limits @s varchar(3), @c char(4), @p decimal(10, 1), @d date AS DECLARE @t varchar(2); SET @t = 'xyz'; INSERT INTO L(K, N, D, C, M) VALUES(@s + @c + '|' + @t, @p, @d, 'q', @p / 7); INSERT INTO L(N) VALUES('12.345')" },
+                    new() { Name = "Codes", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Codes @c char(5), @d char(2), @v varchar(5), @n int AS DELETE FROM L WHERE K = 'n'; IF @n = 1 INSERT INTO L(K) SELECT 'n' FROM T WHERE Ch = @c; IF @n = 2 INSERT INTO L(K) SELECT 'n' FROM T WHERE Ch = @d; IF @n = 3 INSERT INTO L(K) SELECT 'n' FROM T WHERE Ch = @v; IF @n = 4 INSERT INTO L(K) SELECT 'n' FROM T WHERE K2 = @c; IF @n = 5 INSERT INTO L(K) SELECT 'n' FROM T WHERE Ch IN (@c, @v); IF @n = 6 AND @c = 'AB' AND @c = @d INSERT INTO L(K) SELECT 'n' FROM U" },
                     new() { Name = "Same", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Same @s varchar(10) AS IF @s = 'abc' INSERT INTO L(K) VALUES('same') ELSE INSERT INTO L(K) VALUES('other')" }
                 ]
             };
             var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
             Check(string.Join(" / ", result.Issues.Select(issue => issue.Name + " " + issue.Outcome)) == "dbo.Range Skipped / dbo.V10 Review", "Messages differ: " + string.Join(" / ", result.Issues));
             Check(result.Issues.SelectMany(issue => issue.Reasons).All(reason => MigrationMessages.Chinese(reason) != MigrationMessages.English(reason)), "A reason has no Chinese text");
+            Check(MigrationMessages.Chinese(result.Issues[0].Reasons[0]).EndsWith("：'[a-c]%'") && MigrationMessages.Chinese("SQLite Error 1: 'no such table: X'.") == "找不到表 X", "A quote is missing or left over: " + MigrationMessages.Chinese(result.Issues[0].Reasons[0]));
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(Connection(path), "SQLITE");
             string Read(string sql, string separator = ",")
             {
@@ -518,10 +520,85 @@ internal static class ConversionChecks
             access.RunProcedure("Limits", [new SQLiteParameter("@s", "abcdef"), new SQLiteParameter("@c", "中"), new SQLiteParameter("@p", 1.25m), new SQLiteParameter("@d", new DateTime(2026, 1, 2, 3, 4, 5))], out _);
             string limits = Read("SELECT K, N || '', strftime('%Y-%m-%d %H:%M:%S', D), C || '|', M || '' FROM L", ";");
             Check(limits == "abc中  |xy|1.3|2026-01-02 00:00:00|q    ||0.1857;|12.35|||", "The declared types were not used: " + limits);
+            for (int i = 1; i <= 6; i++)
+            {
+                access.RunProcedure("Codes", [new SQLiteParameter("@c", "ab"), new SQLiteParameter("@d", "ab"), new SQLiteParameter("@v", "ab"), new SQLiteParameter("@n", i)], out _);
+                Check(Read("SELECT COUNT(*) FROM L WHERE K = 'n'") == "2", $"char variables are compared wrongly in condition {i}: " + Read("SELECT COUNT(*) FROM L WHERE K = 'n'"));
+            }
             access.RunProcedure("Same", [new SQLiteParameter("@s", "ABC")], out _);
             Check(Read("SELECT K FROM L WHERE K IN ('same','other')") == "same", "IF distinguishes upper and lower case");
             var back = SQLiteSqlServerExporter.Generate(Connection(path));
             Check(!back.Sql.Contains("NOCASE") && back.Sql.Contains("CREATE VIEW [dbo].[C2]"), "The collation was written into the SQL Server script");
+            return Task.CompletedTask;
+        });
+        await test("Editing and imports fill char columns of converted databases", () =>
+        {
+            var directory = Path.Combine(root, "char-columns"); Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "converted.db"), plain = Path.Combine(directory, "plain.db");
+            Column Field(string name, string type, int length = 0) => new() { Name = name, Type = type, MaxLength = length, IsNullable = true };
+            var key = Field("Code", "char", 6); key.IsPrimaryKey = true; key.IsNullable = false;
+            var id = Field("Id", "int"); id.IsPrimaryKey = true; id.IsNullable = false;
+            var initial = Field("State", "char", 3); initial.Default = "('x')";
+            var reference = new ForeignKeySchema { ReferencedTableName = "Items" };
+            reference.ColumnNames.Add("Code"); reference.ReferencedColumnNames.Add("Code");
+            var schema = new DbSchema
+            {
+                Name = "Chars",
+                Tables = [new() { Name = "Items", TableSchemaName = "dbo", Columns = [key] },
+                    new() { Name = "Orders", TableSchemaName = "dbo", Columns = [id, Field("Code", "char", 6), Field("Wide", "nchar", 8), Field("V", "varchar", 6), initial], ForeignKeys = [reference] }]
+            };
+            SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
+            object? Scalar(string file, string sql)
+            {
+                using var access = DbAccessFactory.Create(Connection(file), "SQLITE"); access.conn.Open();
+                using var command = access.conn.CreateCommand(); command.CommandText = sql; return command.ExecuteScalar();
+            }
+            const string rows = "SELECT group_concat(Id || ':' || ifnull(Code, 'NULL') || ':' || ifnull(Wide, 'NULL') || ':' || ifnull(V, 'NULL') || ':' || ifnull(State, 'NULL'), ';') FROM (SELECT * FROM Orders ORDER BY Id)";
+            void Same(string file, string expected, string message) { string? found = Convert.ToString(Scalar(file, rows)); Check(found == expected, message + ": " + found); }
+
+            void Fill(string file)
+            {
+                Scalar(file, "DELETE FROM Orders");
+                using (var items = TableEditorSession.Open(Connection(file), "SQLITE", "", "Items")) items.Insert(new Dictionary<string, object> { ["Code"] = "中b" });
+                using (var orders = TableEditorSession.Open(Connection(file), "SQLITE", "", "Orders"))
+                {
+                    orders.Insert(new Dictionary<string, object> { ["Code"] = "A1", ["Wide"] = "中", ["V"] = "v" });
+                    orders.Insert(new Dictionary<string, object> { ["Code"] = DBNull.Value, ["State"] = "" });
+                }
+                using (var orders = TableEditorSession.Open(Connection(file), "SQLITE", "", "Orders"))
+                    orders.Save(orders.Data.Rows[1], new Dictionary<string, object> { ["Code"] = "b2", ["V"] = "w" });
+                using var data = new System.Data.DataTable(); data.Columns.Add("Code", typeof(object)); data.Columns.Add("V", typeof(object));
+                data.Rows.Add("A1", "v"); data.Rows.Add(1001d, 5d); data.Rows.Add(1001L, "v"); data.Rows.Add("中b", "v"); data.Rows.Add(DBNull.Value, "v");
+                using var reader = data.CreateDataReader();
+                using var access = (SQLiteDbAccess)DbAccessFactory.Create(Connection(file), "SQLITE"); access.BulkInsert("Orders", reader);
+            }
+            const string filled = "1:A1    :中   :v:x  ;2:b2    :NULL:w:   ;3:A1    :NULL:v:x  ;4:1001  :NULL:5:x  ;5:1001  :NULL:v:x  ;6:中b   :NULL:v:x  ;7:NULL:NULL:v:x  ";
+            Scalar(path, "INSERT INTO Items VALUES('A1    '),('B2    '),('1001  ')");
+            Fill(path);
+            Same(path, filled, "Values were not filled");
+            using (var orders = TableEditorSession.Open(Connection(path), "SQLITE", "", "Orders"))
+            {
+                try { orders.Save(orders.Data.Rows[0], new Dictionary<string, object> { ["Code"] = "zz" }); throw new Exception("A missing reference was accepted"); }
+                catch (Exception ex) when (ex.Message.Contains("FOREIGN KEY")) { }
+                orders.Save(orders.Data.Rows[0], new Dictionary<string, object> { ["V"] = "u" });
+                Check(Convert.ToString(Scalar(path, "SELECT Code || V FROM Orders WHERE Id=1")) == "A1    u", "Another column changed");
+            }
+            // A backup and a compacted file are still known as converted.
+            SQLiteCompaction.Run(Connection(path));
+            string backup = SQLiteBackup.Create(Connection(path), new DateTime(2026, 1, 1)); SQLiteBackup.Restore(Connection(path), backup);
+            Scalar(path, "DELETE FROM Orders"); Scalar(path, "DELETE FROM Items WHERE Code LIKE '中%'"); Fill(path);
+            Same(path, filled, "The mark was lost");
+
+            // Other databases keep what was entered.
+            SQLiteConnection.CreateFile(plain);
+            using (var created = new SQLiteConnection(Connection(plain)))
+            {
+                created.Open();
+                using var command = new SQLiteCommand("CREATE TABLE Items(Code char(6) PRIMARY KEY); CREATE TABLE Orders(Id INTEGER PRIMARY KEY, Code char(6) REFERENCES Items(Code), Wide nchar(8), V varchar(6), State char(3) DEFAULT 'x'); INSERT INTO Items VALUES('A1'),('b2'),('1001')", created);
+                command.ExecuteNonQuery();
+            }
+            Fill(plain);
+            Same(plain, "1:A1:中:v:x;2:b2:NULL:w:;3:A1:NULL:v:x;4:1001:NULL:5:x;5:1001:NULL:v:x;6:中b:NULL:v:x;7:NULL:NULL:v:x", "An ordinary database was changed");
             return Task.CompletedTask;
         });
         await test("+ uses the column types of views, subqueries, WITH and UNION", () =>

@@ -46,7 +46,7 @@ internal sealed partial class SQLiteExpressionConversion
 
     private SQLiteExpressionConversion(SQLiteExpressionTypes types) => this.types = types;
 
-    internal static string Convert(List<string> statement, DbSchema schema, IEnumerable<(string Name, ValueKind Kind)> variables, List<string> notes = null)
+    internal static string Convert(List<string> statement, DbSchema schema, IEnumerable<Column> variables, List<string> notes = null)
         => new SQLiteExpressionConversion(new(statement, schema, variables)) { notes = notes }.ReadStatement(statement);
 
     private bool At(string word) => position < tokens.Count && tokens[position].Equals(word, StringComparison.OrdinalIgnoreCase);
@@ -318,7 +318,7 @@ internal sealed partial class SQLiteExpressionConversion
             return new([token], point < 0 ? ValueKind.Integer : ValueKind.Decimal, point < 0 ? null : token.Length - point - 1);
         }
         if (SqlTokens.IsText(token)) { position++; return new(token, ValueKind.Text); }
-        if (SqlTokens.IsVariable(token)) { position++; return new(token, types.Variable(token)); }
+        if (SqlTokens.IsVariable(token)) { position++; return ReadVariable(token); }
         if (At("NULL")) { position++; return new(token, ValueKind.Null); }
         if (At("CASE")) return ReadCase();
         if (token == "(")
@@ -332,6 +332,14 @@ internal sealed partial class SQLiteExpressionConversion
         if (call && !SqlTokens.IsQuotedName(token) && ReadFunction(token.ToUpperInvariant()) is { } result) return result;
         if (At("CURRENT_TIMESTAMP")) { position++; return Now(utc: false); }
         return SqlTokens.IsName(token) ? ReadName() : null;
+    }
+
+    private Value ReadVariable(string token)
+    {
+        if (types.Variable(token) is not { Type: not null } variable) return new(token, ValueKind.Unknown);
+        string type = variable.Type.ToLowerInvariant();
+        // A char variable is filled with spaces, as char columns are.
+        return new Value(token, SQLiteExpressionTypes.KindOf(type)) { Padded = type is "char" or "nchar", MaxLength = variable.MaxLength > 0 ? variable.MaxLength : null, InBytes = type == "char" };
     }
 
     private Value ReadName()

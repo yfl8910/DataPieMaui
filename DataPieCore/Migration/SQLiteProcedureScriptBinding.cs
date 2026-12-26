@@ -4,6 +4,7 @@ using System.Data;
 using System.Data.SQLite;
 using System.Globalization;
 using System.Linq;
+using DBUtil;
 
 namespace DataPieCore;
 
@@ -98,7 +99,7 @@ internal static partial class SQLiteProcedureScripts
         // Chinese characters take two bytes in char and varchar.
         bool unicode = type[0] == 'n';
         text = unicode ? text[..Math.Min(text.Length, sizes[0])] : (string)FitBytes(text, sizes[0]);
-        return type is "char" or "nchar" ? text + new string(' ', Math.Max(0, sizes[0] - (unicode ? text.Length : text.Sum(letter => char.IsAscii(letter) ? 1 : 2)))) : text;
+        return type is "char" or "nchar" ? SQLiteCharColumns.Fill(text, sizes[0], !unicode) : text;
     }
 
     private static object InitialValue(Parameter local, DateTime now) => local.Initializer switch

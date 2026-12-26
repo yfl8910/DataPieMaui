@@ -56,8 +56,15 @@ internal static partial class SQLiteProcedureScripts
         for (int i = 0; i < statement.Count; i++)
             if (IsVariable(statement[i])) statement[i] = variables.Use(statement[i]);
         return SQLiteViewMigration.ConvertQuery(statement, objects, allowWrites: true, schema,
-            variables.All.Select(parameter => (parameter.Name, SQLiteExpressionTypes.KindOf(parameter.SqlType))), variables.Metadata.Notes);
+            variables.All.Select(AsColumn), variables.Metadata.Notes);
     }
+
+    // For char and nchar, the length is the number of characters that the variable always has.
+    private static Column AsColumn(Parameter variable) => new()
+    {
+        Name = variable.Name, Type = variable.SqlType,
+        MaxLength = variable.SqlType?.ToLowerInvariant() is not ("char" or "nchar") ? 0 : int.TryParse(variable.Size?.Trim('(', ')') ?? "1", out int length) ? length : 0
+    };
 
     private static bool IsVariable(string token) => token.StartsWith("@", StringComparison.Ordinal);
 }

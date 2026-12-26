@@ -232,5 +232,7 @@ public static class MigrationMessages
         ("alias type {0} expanded to its base type", "自定义类型 {0} 已换成它的基本类型"),
         ("ANSI_PADDING OFF column is scripted with ANSI_PADDING ON", "有列使用 ANSI_PADDING OFF，脚本中改为 ON"),
         ("EXECUTE AS principals and/or signatures are not exported", "没有带上 EXECUTE AS 用户或签名，请检查权限")
-    }.Select(entry => (new Regex("^" + Regex.Replace(Regex.Escape(entry.English), @"\\\{(\d)}", "(?<v$1>.*?)") + "'?$", RegexOptions.CultureInvariant), entry.Chinese)).ToArray();
+    }.Select(entry => (new Regex("^" + Regex.Replace(Regex.Escape(entry.English), @"\\\{(\d)}", "(?<v$1>.*?)")
+        // Microsoft.Data.Sqlite puts the message of SQLite in quotes. Elsewhere, a quote at the end belongs to the SQL that is shown.
+        + (entry.English.StartsWith("{0}", System.StringComparison.Ordinal) ? "'?$" : "$"), RegexOptions.CultureInvariant), entry.Chinese)).ToArray();
 }

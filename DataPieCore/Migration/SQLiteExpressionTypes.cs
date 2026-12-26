@@ -12,7 +12,7 @@ internal enum ValueKind { Unknown, Null, Bit, Integer, Decimal, Money, Text, Dat
 /// <summary>Finds the kind of the columns that a query uses, from the tables, views and subqueries that it names. Each subquery has its own instance.</summary>
 internal sealed class SQLiteExpressionTypes
 {
-    private readonly Dictionary<string, ValueKind> variables;
+    private readonly Dictionary<string, Column> variables;
     // The tables by their name or alias. Null if the columns are not known.
     private readonly Dictionary<string, List<Column>> sources = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<Column>> commonTables = new(StringComparer.OrdinalIgnoreCase);
@@ -22,11 +22,11 @@ internal sealed class SQLiteExpressionTypes
     private readonly SQLiteExpressionTypes outer;
 
     /// <summary>The types of a whole statement.</summary>
-    internal SQLiteExpressionTypes(List<string> statement, DbSchema schema, IEnumerable<(string Name, ValueKind Kind)> variables)
+    internal SQLiteExpressionTypes(List<string> statement, DbSchema schema, IEnumerable<Column> variables)
     {
         this.schema = schema ?? new DbSchema();
         this.variables = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, kind) in variables ?? []) this.variables[name] = kind;
+        foreach (var variable in variables ?? []) this.variables[variable.Name] = variable;
         dateColumns = this.schema.Tables.SelectMany(table => table.Columns).Concat(this.schema.ViewDefinitions.SelectMany(view => view.Columns))
             .Where(column => KindOf(column.Type) is ValueKind.DateTime or ValueKind.Date).Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         tableColumns = this.schema.Tables.SelectMany(table => table.Columns).ToHashSet();
@@ -61,7 +61,7 @@ internal sealed class SQLiteExpressionTypes
 
     internal Column TargetColumn(string token) => Target == null ? null : Find(Target.Columns, SqlText.Name(token));
 
-    internal ValueKind Variable(string name) => variables.GetValueOrDefault(name);
+    internal Column Variable(string name) => variables.GetValueOrDefault(name);
 
     /// <summary>Finds a column by its name, which can start with the name or alias of its table.</summary>
     internal Column Column(IReadOnlyList<string> parts)

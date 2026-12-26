@@ -426,6 +426,7 @@ namespace DataPieCore
             SQLiteConnection.CreateFile(sqlitePath);
             using var connection = SQLiteConnections.Create(CreateSQLiteConnectionString(sqlitePath, password));
             connection.Open();
+            SQLiteCharColumns.MarkConverted(connection);
             foreach (var table in schema.Tables)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -623,7 +624,13 @@ namespace DataPieCore
         private static string ConvertDefault(Column column)
         {
             string value = StripParentheses(column.Default ?? "");
-            if (Regex.IsMatch(value, @"^[Nn]?'(?:''|[^'])*'$")) return value.TrimStart('N', 'n');
+            if (Regex.IsMatch(value, @"^[Nn]?'(?:''|[^'])*'$"))
+            {
+                value = value.TrimStart('N', 'n');
+                if (column.Type is not ("char" or "nchar") || column.MaxLength <= 0) return value;
+                string text = value[1..^1].Replace("''", "'");
+                return "'" + SQLiteCharColumns.Fill(text, column.Type == "nchar" ? column.MaxLength / 2 : column.MaxLength, column.Type == "char").Replace("'", "''") + "'";
+            }
             if (Regex.Match(value, CurrentTime, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } now)
             {
                 // The rows were copied with dates that include the time 00:00:00, so new ones need the same form.

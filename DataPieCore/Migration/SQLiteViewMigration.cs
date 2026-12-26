@@ -115,7 +115,7 @@ namespace DataPieCore
                 .ToList();
 
         internal static string ConvertQuery(List<string> body, HashSet<string> objects, bool allowWrites = false,
-            DbSchema schema = null, IEnumerable<(string Name, ValueKind Kind)> variables = null, List<string> notes = null)
+            DbSchema schema = null, IEnumerable<Column> variables = null, List<string> notes = null)
         {
             if (body.LastOrDefault() == ";") body.RemoveAt(body.Count - 1);
             if (body.Count == 0 || body.Contains(";"))
