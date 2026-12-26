@@ -70,7 +70,14 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
         cancellation = source;
         State.SetStatus(status, chineseStatus);
         try { return await Task.Run(() => step(source.Token)); }
-        finally { cancellation = null; }
+        finally { if (ReferenceEquals(cancellation, source)) cancellation = null; }
+    }
+
+    /// <summary>Reads files, which changes nothing. <paramref name="stopped"/> is reported when the user stops it.</summary>
+    internal async Task<T> ReadFilesAsync<T>(Func<CancellationToken, T> read, string status, string chineseStatus, (string English, string Chinese) stopped)
+    {
+        try { return await RunCancelableAsync(read, status, chineseStatus, ("Cancel reading", "取消读取")); }
+        catch (OperationCanceledException ex) { throw new StoppedException(stopped.English, stopped.Chinese, ex); }
     }
 
     /// <summary>Writes files that are published only after everything has been written.</summary>

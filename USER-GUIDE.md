@@ -130,7 +130,7 @@ Select a table on SQL query, Import data, or Database objects, and click **Query
 3. **Delete selected**: select one or more rows, optionally use **Select all** for the current page, then review and confirm deletion.
 4. Closing a modified draft requires confirmation. Record dialogs support dragging, resizing, and maximizing.
 
-Tables without primary keys can be edited when records can be located safely. Writes are rejected or rolled back if a record cannot be identified uniquely or has changed; refresh and check before retrying. Simple and advanced filters are applied separately in this editor: applying simple search replaces the advanced filters.
+Tables without primary keys can be edited when records can be located safely. Writes are rejected or rolled back if a record cannot be identified uniquely or has changed; refresh and check before retrying. Simple and advanced filters are applied separately in this editor: applying simple search replaces the advanced filters. When searching, paging, or refreshing a large table takes a while, **Cancel search** or **Cancel loading** appears; after canceling, the previous records are still shown.
 
 ## 5. Import data
 
@@ -142,7 +142,7 @@ Tables without primary keys can be edited when records can be located safely. Wr
 
 For a SQLite destination, shared columns are matched case-insensitively and extra source columns are ignored. Missing destination columns use database defaults or NULL; a required field with no usable value causes failure. SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
 
-Click **Cancel import** at the bottom to stop an import; nothing from the current file is added. In a folder import, finished files are kept, and importing the folder again in the same window continues with the canceled file.
+Click **Cancel import** at the bottom to stop an import; nothing from the current file is added. In a folder import, finished files are kept, and importing the folder again in the same window continues with the canceled file. **Review files and fields** opens every file; click **Cancel reading** to stop it when the files are large.
 
 ## 6. Batch export and stored procedures
 
@@ -160,7 +160,7 @@ Under **Stored procedures**, search by name, select and run procedures without p
 
 ## 7. Table from Excel and migration
 
-Under **Table from Excel**, select an Excel file and worksheet. The first row supplies column names. Click **Generate SQL**; types are inferred from the first 1,000 data rows. Review and edit the SQL as needed, then click **Create table** and confirm. This creates structure only; import records separately. To delete a table, use **Database objects → More → Drop table**.
+Under **Table from Excel**, select an Excel file and worksheet. The first row supplies column names. Click **Generate SQL**; types are inferred from the first 1,000 data rows. Click **Cancel reading** to stop reading a large file. Review and edit the SQL as needed, then click **Create table** and confirm. This creates structure only; import records separately. To delete a table, use **Database objects → More → Drop table**.
 
 Under **Database migration**:
 

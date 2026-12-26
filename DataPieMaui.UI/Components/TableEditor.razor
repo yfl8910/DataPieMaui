@@ -48,7 +48,7 @@
                 <button data-open-exported-folder @onclick="() => OpenExportedAsync(true)">@L("Open folder", "打开文件夹")</button>
             </span>
         }
-        @if (CanStop && !importOpen) { <button class="danger" data-cancel-export @onclick="Stop">@L("Cancel export", "取消导出")</button> }
+        @if (CanStop && !importOpen && !searchDialogOpen) { <button class="danger" data-cancel-running @onclick="Stop">@L(stopText.English, stopText.Chinese)</button> }
         <div class="pagination">
         <button @onclick="() => LoadAsync(Session.Page - 1, refreshCount: false)" disabled="@(Session.Page == 0 || Session.IsBusy || DialogOpen)">@L("Previous", "上一页")</button>
         <span role="status">@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else if (Session.CountPending) { <text> · @L("Counting…", "正在统计…")</text> }</span>
@@ -125,7 +125,7 @@ else if (DialogOpen)
 
 @if (searchDialogOpen)
 {
-    <AdvancedSearch Fields="Session.FilterFields" Conditions="Session.Conditions" Filters="Session.AdvancedFilters" Validate="Session.ValidateAdvanced" ExternalError="@dialogError" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
+    <AdvancedSearch Fields="Session.FilterFields" Conditions="Session.Conditions" Filters="Session.AdvancedFilters" Validate="Session.ValidateAdvanced" ExternalError="@dialogError" Disabled="Session.IsBusy" CanStop="CanStop" OnStop="Stop" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
 }
 </div>
 </CascadingValue>
@@ -151,14 +151,16 @@ else if (DialogOpen)
     public Task ApplyAdvancedAsync(AnalysisFilterConfig config) => SearchTableAsync([], config, true);
     public Task ClearAdvancedSearchAsync() => SearchTableAsync([], null, false);
     private bool importOpen;
-    // The import or export that can be stopped now.
+    // The work that can be stopped now, and what the button in the footer says.
     private CancellationTokenSource? running;
-    private bool CanStop => running is { IsCancellationRequested: false };
+    private (string English, string Chinese) stopText;
+    private bool stopShown;
+    private bool CanStop => stopShown && running is { IsCancellationRequested: false };
     public void Stop()
     {
         if (!CanStop) return;
         running!.Cancel();
-        if (!importOpen) message = L("Canceling…", "正在取消…");
+        if (!importOpen && !searchDialogOpen) message = L("Canceling…", "正在取消…");
     }
     private bool rendered;
     protected override void OnAfterRender(bool firstRender) => rendered = true;
@@ -170,12 +172,31 @@ else if (DialogOpen)
         try { await action(); }
         finally { Session.IsBusy = false; }
     }
-    private async Task<T> RunCancelableAsync<T>(Func<CancellationToken, T> step)
+    private async Task<T> RunCancelableAsync<T>(Func<CancellationToken, T> step, (string, string) cancelText)
     {
         using var source = new CancellationTokenSource();
-        running = source;
+        (running, stopText, stopShown) = (source, cancelText, true);
         if (rendered) StateHasChanged();
         try { return await Task.Run(() => step(source.Token)); }
+        finally { running = null; }
+    }
+
+    // Most pages load at once. A button that comes and goes would only flicker, so it is offered after a moment.
+    private async Task LoadCancelableAsync(Action<CancellationToken> load, string status, (string, string) cancelText)
+    {
+        using var source = new CancellationTokenSource();
+        (running, stopText, stopShown) = (source, cancelText, false);
+        try
+        {
+            var work = Task.Run(() => load(source.Token));
+            if (await Task.WhenAny(work, Task.Delay(500)) != work)
+            {
+                stopShown = true;
+                if (!searchDialogOpen) message = status;
+                if (rendered) StateHasChanged();
+            }
+            await work;
+        }
         finally { running = null; }
     }
 
@@ -196,7 +217,7 @@ else if (DialogOpen)
         {
             try
             {
-                int count = await RunCancelableAsync(import.Run);
+                int count = await RunCancelableAsync(import.Run, ("Cancel import", "取消导入"));
                 importOpen = false; message = L($"Imported {count} file(s). Current search remains applied.", $"已导入 {count} 个文件，当前搜索条件仍有效。");
             }
             catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
@@ -220,8 +241,11 @@ else if (DialogOpen)
         {
             try
             {
-                if (fromDialog) await Task.Run(() => Session.SearchAdvanced(filters));
-                else await Task.Run(() => Session.Search(conditions));
+                await LoadCancelableAsync(cancellation =>
+                {
+                    if (fromDialog) Session.SearchAdvanced(filters, cancellation);
+                    else Session.Search(conditions, cancellation);
+                }, L("Searching the entire table…", "正在搜索整张表…"), ("Cancel search", "取消搜索"));
                 editorConditions = conditions;
                 selected.Clear();
                 if (fromDialog) CloseAdvancedSearch();
@@ -232,8 +256,9 @@ else if (DialogOpen)
             }
             catch (Exception ex)
             {
-                if (fromDialog) dialogError = L(ex);
-                else message = L(ex);
+                string text = ex is OperationCanceledException ? L("Search canceled. The previous records are still shown.", "已取消搜索，仍显示之前的记录。") : L(ex);
+                if (fromDialog) dialogError = text;
+                else message = text;
             }
         });
     }
@@ -264,7 +289,7 @@ else if (DialogOpen)
                 var path = await Desktop.SaveAsync(Session.TableName, ".xlsx");
                 if (path == null) return;
                 message = L("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
-                await RunCancelableAsync(cancellation => { Session.ExportExcel(path, FormattedExcel, cancellation); return true; });
+                await RunCancelableAsync(cancellation => { Session.ExportExcel(path, FormattedExcel, cancellation); return true; }, ("Cancel export", "取消导出"));
                 path = System.IO.Path.GetFullPath(path);
                 message = L("Export completed · File: ", "导出完成，文件：") + path;
                 exported = (message, path);
@@ -317,13 +342,14 @@ else if (DialogOpen)
         {
             try
             {
-                await Task.Run(() =>
+                await LoadCancelableAsync(cancellation =>
                 {
-                    if (refreshCount) Session.LoadPage(page);
-                    else Session.NavigateToPage(page);
-                });
+                    if (refreshCount) Session.LoadPage(page, cancellation);
+                    else Session.NavigateToPage(page, cancellation);
+                }, L("Loading the page…", "正在加载…"), ("Cancel loading", "取消加载"));
                 selected.Clear(); message = L("Table page loaded.", "已加载当前页。");
             }
+            catch (OperationCanceledException) { message = L("Loading canceled. The previous records are still shown.", "已取消加载，仍显示之前的记录。"); }
             catch (Exception ex) { ErrorLog.Write("Load table page failed", ex); message = L(ex); }
         });
     }

@@ -31,10 +31,12 @@
         var path = await Desktop.OpenAsync(".xlsx", ".xls");
         if (path == null) return;
         watch.Start();
-        var sheets = await Task.Run(() => ExcelTableSql.Sheets(path));
+        var sheets = await Context.Operations.ReadFilesAsync(cancellation => ExcelTableSql.Sheets(path, cancellation), "Reading the worksheets…", "正在读取工作表…",
+            ("Canceled. The file was not selected.", "已取消，没有选择该文件。"));
         Form.CreateTablePath = path;
         Form.CreateTableSheets = sheets;
         Form.CreateTableSheet = sheets.FirstOrDefault() ?? "";
+        State.SetStatus($"{sheets.Length:N0} worksheet(s) found in {watch.Elapsed.TotalSeconds:F1} s.", $"已读取 {sheets.Length:N0} 个工作表，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
     });
     public Task GenerateAsync() => RunAsync("Generate table SQL", async watch =>
     {
@@ -45,9 +47,11 @@
             && !await Dialogs.ConfirmAsync("Replace SQL draft", "Generating again will replace your edited SQL.", "Replace",
                 "替换 SQL 草稿", "重新生成将替换你编辑过的 SQL。", "替换")) return;
         watch.Start();
-        var sql = await Task.Run(() => ExcelTableSql.Generate(path, sheet, type));
+        var sql = await Context.Operations.ReadFilesAsync(cancellation => ExcelTableSql.Generate(path, sheet, type, cancellation), "Generating the SQL…", "正在生成 SQL…",
+            ("Canceled. The SQL was not changed.", "已取消，SQL 保持不变。"));
         Form.CreateTableSql = sql;
         Form.GeneratedTableSql = (path, sheet, sql);
+        State.SetStatus($"SQL generated in {watch.Elapsed.TotalSeconds:F1} s. Review it before creating the table.", $"已生成 SQL，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，请检查后再创建表。");
     });
     public Task CreateAsync() => RunAsync("Create table", async watch =>
     {

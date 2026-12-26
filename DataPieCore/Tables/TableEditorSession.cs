@@ -142,14 +142,17 @@ public sealed class TableEditorSession : IDisposable
         }
     }
 
-    public void LoadPage(int page)
-        => LoadPage(page, Conditions, AdvancedFilters);
+    // When loading is canceled, the current rows and search stay as they are.
+    public void LoadPage(int page, System.Threading.CancellationToken cancellation = default)
+        => LoadPage(page, Conditions, AdvancedFilters, cancellation: cancellation);
 
-    public void NavigateToPage(int page)
-        => LoadPage(page, Conditions, AdvancedFilters, refreshCount: false);
+    public void NavigateToPage(int page, System.Threading.CancellationToken cancellation = default)
+        => LoadPage(page, Conditions, AdvancedFilters, refreshCount: false, cancellation);
 
-    public void Search(IReadOnlyList<SearchCondition> conditions) => LoadPage(0, conditions.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray(), null);
-    public void SearchAdvanced(AnalysisFilterConfig config) => LoadPage(0, Array.Empty<SearchCondition>(), AnalysisFilters.Snapshot(config));
+    public void Search(IReadOnlyList<SearchCondition> conditions, System.Threading.CancellationToken cancellation = default)
+        => LoadPage(0, conditions.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray(), null, cancellation: cancellation);
+    public void SearchAdvanced(AnalysisFilterConfig config, System.Threading.CancellationToken cancellation = default)
+        => LoadPage(0, Array.Empty<SearchCondition>(), AnalysisFilters.Snapshot(config), cancellation: cancellation);
     public void ValidateAdvanced(AnalysisFilterConfig config) => BuildPredicate(Array.Empty<SearchCondition>(), config);
 
     private SearchColumn ResolveSearchColumn(string name)
@@ -199,14 +202,22 @@ public sealed class TableEditorSession : IDisposable
         finally { if (System.IO.File.Exists(temporary)) System.IO.File.Delete(temporary); }
     }
 
-    private void LoadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount = true)
+    private void LoadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount = true,
+        System.Threading.CancellationToken cancellation = default)
     {
-        try { ReadPage(page, conditions, advanced, refreshCount); }
-        catch (OverflowException) when (databaseType == DatabaseTypes.SqlServer && !wideDecimalsAsText)
+        try
         {
-            // A table column holds one type, so decimals beyond System.Decimal are shown as read-only text.
-            wideDecimalsAsText = true;
-            ReadPage(page, conditions, advanced, refreshCount);
+            try { ReadPage(page, conditions, advanced, refreshCount, cancellation); }
+            catch (OverflowException) when (databaseType == DatabaseTypes.SqlServer && !wideDecimalsAsText)
+            {
+                // A table column holds one type, so decimals beyond System.Decimal are shown as read-only text.
+                wideDecimalsAsText = true;
+                ReadPage(page, conditions, advanced, refreshCount, cancellation);
+            }
+        }
+        catch (Exception ex) when (cancellation.IsCancellationRequested && ex is not OperationCanceledException)
+        {
+            throw new OperationCanceledException("Loading canceled.", ex, cancellation);
         }
     }
 
@@ -219,14 +230,17 @@ public sealed class TableEditorSession : IDisposable
         public readonly HashSet<string> Insertable = new(StringComparer.Ordinal);
     }
 
-    private void ReadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount)
+    private void ReadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount,
+        System.Threading.CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         if (page < 0) throw new ArgumentOutOfRangeException(nameof(page));
         long offset = checked((long)page * PageSize);
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         access.conn.Open();
         using var command = access.conn.CreateCommand();
         command.CommandTimeout = 30;
+        using var interrupter = new DbCommandCancellation.Interrupter(command, cancellation);
         bool sqlite = databaseType == DatabaseTypes.SQLite;
         long? schemaVersion = null;
         if (sqlite)
@@ -263,6 +277,8 @@ public sealed class TableEditorSession : IDisposable
         var next = ReadRows(reader, keepNullable: fields == null);
         reader.Close();
         if (sqlite && fields != null) ReadSQLiteColumns(access.conn, next, fields);
+        // From here on the new page replaces the current one.
+        cancellation.ThrowIfCancellationRequested();
 
         bool hasNext = next.Rows.Count > PageSize;
         if (hasNext) next.Rows.RemoveAt(PageSize);

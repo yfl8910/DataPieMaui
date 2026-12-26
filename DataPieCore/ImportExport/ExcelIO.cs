@@ -39,23 +39,23 @@ namespace DataPieCore
             ReadCsv(filePath, sampleCsv, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
         }
 
-        internal static string[] ReadImportHeaders(string path, string worksheet, ImportReadOptions options)
+        internal static string[] ReadImportHeaders(string path, string worksheet, ImportReadOptions options, CancellationToken cancellation = default)
         {
             string[] names = Array.Empty<string>();
             void ReadNames(IDataReader reader) => names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
             switch (Path.GetExtension(path).ToLowerInvariant())
             {
-                case ".csv": ReadCsv(path, options.SampleCsv, ReadNames); break;
-                case ".xlsx" when options.UseMiniExcel: ReadXlsx(path, worksheet, ReadNames); break;
-                case ".xls" or ".xlsx": ReadExcel(path, worksheet, ReadNames); break;
+                case ".csv": ReadCsv(path, options.SampleCsv, ReadNames, cancellation); break;
+                case ".xlsx" when options.UseMiniExcel: ReadXlsx(path, worksheet, ReadNames, cancellation); break;
+                case ".xls" or ".xlsx": ReadExcel(path, worksheet, ReadNames, cancellation); break;
                 default: throw new RefusedOperationException("Unsupported file format: " + path, "不支持的文件格式：" + path);
             }
             return names;
         }
 
-        private static void ReadCsv(string path, bool sampleCsv, Action<IDataReader> read)
+        private static void ReadCsv(string path, bool sampleCsv, Action<IDataReader> read, CancellationToken cancellation = default)
         {
-            using var stream = OpenReadStream(path);
+            using var stream = OpenReadStream(path, cancellation);
             using var reader = CreateCsvReader(stream, sampleCsv);
             using var headerReader = new HeaderRowDataReader(reader);
             read(headerReader);
@@ -161,11 +161,12 @@ namespace DataPieCore
         private static OpenXmlConfiguration CreateExportConfiguration()
             => new OpenXmlConfiguration { TableStyles = TableStyles.None };
 
-        private static FileStream OpenReadStream(string filePath, CancellationToken cancellation = default) => new CancelableFileStream(filePath, cancellation);
+        internal static FileStream OpenReadStream(string filePath, CancellationToken cancellation = default, FileShare share = FileShare.Read)
+            => new CancelableFileStream(filePath, cancellation, share);
 
         /// <summary>Excel readers go through the whole file before they return the first row, so stopping has to happen while they read it.</summary>
-        private sealed class CancelableFileStream(string path, CancellationToken cancellation)
-            : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan)
+        private sealed class CancelableFileStream(string path, CancellationToken cancellation, FileShare share)
+            : FileStream(path, FileMode.Open, FileAccess.Read, share, 4096, FileOptions.SequentialScan)
         {
             public override int Read(byte[] buffer, int offset, int count)
             {

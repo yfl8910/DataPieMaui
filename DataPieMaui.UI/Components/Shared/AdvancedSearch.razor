@@ -2,7 +2,7 @@
 @using DataPieCore
 <div class="modal-overlay">
     <section class="editor-dialog advanced-search-dialog" role="dialog" aria-modal="true" aria-labelledby="filter-settings-title" tabindex="-1">
-        <div class="dialog-header"><h2 id="filter-settings-title">@L("Advanced search", "高级搜索")</h2><button data-dialog-close @onclick="OnCancel" aria-label="@L("Close filter settings", "关闭筛选设置")">×</button></div>
+        <div class="dialog-header"><h2 id="filter-settings-title">@L("Advanced search", "高级搜索")</h2><button data-dialog-close @onclick="OnCancel" disabled="@Disabled" aria-label="@L("Close filter settings", "关闭筛选设置")">×</button></div>
         <div class="dialog-body">
             <fieldset class="advanced-search-fields" disabled="@Disabled">
             <p>@L("All conditions must match (AND).", "所有条件都必须匹配（且）。")</p>
@@ -27,7 +27,8 @@
             </fieldset>
         </div>
         <div class="dialog-actions">
-            <button @onclick="OnCancel" disabled="@Disabled">@L("Cancel", "取消")</button>
+            @if (CanStop) { <button class="danger" data-cancel-running @onclick="OnStop">@L("Cancel search", "取消搜索")</button> }
+            else { <button @onclick="OnCancel" disabled="@Disabled">@L("Cancel", "取消")</button> }
             <button class="primary" @onclick="ApplyAsync" disabled="@Disabled">@L("Search", "搜索")</button>
         </div>
     </section>
@@ -39,6 +40,8 @@
     [Parameter] public Action<AnalysisFilterConfig>? Validate { get; set; }
     [Parameter] public string? ExternalError { get; set; }
     [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool CanStop { get; set; }
+    [Parameter] public EventCallback OnStop { get; set; }
     [Parameter] public EventCallback<AnalysisFilterConfig> OnApply { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
     private readonly List<Rule> rules = [];

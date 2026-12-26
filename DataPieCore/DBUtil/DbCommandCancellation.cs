@@ -29,26 +29,41 @@ internal static class DbCommandCancellation
     {
         if (!cancellation.CanBeCanceled) return command.ExecuteNonQuery();
         cancellation.ThrowIfCancellationRequested();
-        var gate = new object();
-        bool finished = false;
-        // An interrupt between two statements of a script has no effect, so repeat it until the command ends.
-        using var timer = new Timer(_ =>
-        {
-            if (!Monitor.TryEnter(gate)) return;
-            try { if (!finished) Interrupt(command); }
-            finally { Monitor.Exit(gate); }
-        });
-        using var registration = cancellation.Register(() => timer.Change(0, 20));
+        using var interrupter = new Interrupter(command, cancellation);
         try { return command.ExecuteNonQuery(); }
         catch (System.Data.Common.DbException ex) when (cancellation.IsCancellationRequested)
         {
-            Finish();
+            interrupter.Dispose();
             Rollback(command.Connection);
             throw new OperationCanceledException("SQL execution canceled.", ex, cancellation);
         }
-        finally { Finish(); }
+    }
 
-        void Finish() { lock (gate) finished = true; }
+    /// <summary>Stops a command that runs several statements. An interrupt between two statements has no effect, so it is repeated until this is disposed.</summary>
+    internal sealed class Interrupter : IDisposable
+    {
+        private readonly object gate = new();
+        private readonly Timer timer;
+        private readonly CancellationTokenRegistration registration;
+        private bool finished;
+
+        public Interrupter(IDbCommand command, CancellationToken cancellation)
+        {
+            timer = new Timer(_ =>
+            {
+                if (!Monitor.TryEnter(gate)) return;
+                try { if (!finished) Interrupt(command); }
+                finally { Monitor.Exit(gate); }
+            });
+            registration = cancellation.Register(() => timer.Change(0, 20));
+        }
+
+        public void Dispose()
+        {
+            registration.Dispose();
+            lock (gate) finished = true;
+            timer.Dispose();
+        }
     }
 
     // SQL Server keeps a transaction opened by the script, and a pooled connection would hold its locks. SQLite rolls back when it closes.

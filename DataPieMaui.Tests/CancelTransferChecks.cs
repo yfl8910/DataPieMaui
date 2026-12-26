@@ -116,10 +116,45 @@ internal static class CancelTransferChecks
             Check(session.Data.Rows.Count == 3 && !session.IsBusy, "The editor did not show the imported rows: " + session.Data.Rows.Count);
             editor.BeginAdd(); Check(!session.HasDraft, "An empty new record counts as changed"); editor.SetDraft("Word", "x"); Check(session.HasDraft, "The draft was not noticed"); editor.RequestClose(); Check(session.HasDraft, "The draft was discarded without asking"); editor.DiscardDraft(); Check(!session.HasDraft, "The draft was kept");
         });
+        await test("Canceling a slow search or page keeps the rows and the search of the table editor", async () =>
+        {
+            foreach (string password in new[] { "", "pw" })
+            {
+                string value = "Data Source=" + Path.Combine(root, $"slow{password}.db");
+                if (password != "") value = ConnectionCredentials.WithSqlitePassword(value, password);
+                // Every row builds a long text, so that looking through them takes much longer than the test waits.
+                using (var access = DbAccessFactory.Create(value + ";FailIfMissing=False", "SQLITE"))
+                    access.ExecuteSql("CREATE TABLE Slow(Id INTEGER PRIMARY KEY, Name TEXT, Word TEXT GENERATED ALWAYS AS (hex(zeroblob(20000))) VIRTUAL); WITH RECURSIVE n(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM n WHERE Id < 200000) INSERT INTO Slow(Id, Name) SELECT Id, 'name ' || Id FROM n");
+                using var session = TableEditorSession.Open(value, "SQLITE", "", "Slow", countOnDemand: true);
+                session.Search([new("Name", "name 1")]); session.NavigateToPage(1);
+                var data = session.Data; string first = session.Data.Rows[0]["Name"].ToString()!;
+                void Same(string what) => Check(ReferenceEquals(session.Data, data) && session.Page == 1 && session.HasNext && session.Conditions.Single().Text == "name 1" && session.AdvancedFilters == null, what + " changed the page or the search");
+                var filter = new AnalysisFilterConfig([new([new("w", "Word", "Contains", ["x"])])]);
+                foreach (var load in new Action<CancellationToken>[] { stop => session.Search([new("Word", "x")], stop), stop => session.SearchAdvanced(filter, stop) })
+                {
+                    using var stop = new CancellationTokenSource(400); var watch = System.Diagnostics.Stopwatch.StartNew();
+                    try { load(stop.Token); throw new Exception("Not canceled"); } catch (OperationCanceledException) { }
+                    Check(watch.Elapsed.TotalSeconds is > 0.3 and < 5, "The search did not stop in time: " + watch.Elapsed); Same("A canceled search");
+                }
+                foreach (var load in new Action<CancellationToken>[] { stop => session.LoadPage(0, stop), stop => session.NavigateToPage(2, stop) })
+                    try { load(new CancellationToken(true)); throw new Exception("Not canceled"); } catch (OperationCanceledException) { Same("A canceled page"); }
+                session.NavigateToPage(2, new CancellationTokenSource().Token); Check(session.Page == 2 && session.Data.Rows[0]["Name"].ToString() != first, "Paging stopped working after a cancellation");
+                if (password != "") continue;
+                // The editor offers to stop only when it takes a moment, and says what is shown afterwards.
+                using var editor = new DataPieMaui.Components.TableEditor { Session = session, Desktop = desktop };
+                data = session.Data; var run = editor.ApplyAdvancedAsync(filter); editor.Stop(); await Task.Delay(1000); Check(!run.IsCompleted && session.IsBusy, "The search stopped before that was offered");
+                editor.Stop(); await run.WaitAsync(TimeSpan.FromSeconds(5)); Check(!session.IsBusy && ReferenceEquals(session.Data, data) && session.AdvancedFilters == null, "The canceled search changed the editor");
+            }
+        });
         await test("Canceling stops while a workbook is still being opened", () =>
         {
             string file = Path.Combine(root, "open.xlsx");
             using (var access = DbAccessFactory.Create(connection, "SQLITE")) using (var reader = access.GetDataReader("SELECT * FROM Items")) ExcelIO.SaveMiniExcel(file, reader, "Items");
+            var stopped = new CancellationToken(true);
+            foreach (var read in new Action[] { () => ExcelTableSql.Sheets(file, stopped), () => ExcelTableSql.Generate(file, "Items", "SQLITE", stopped),
+                () => ExcelIO.ReadImportHeaders(file, "Items", new(false, false), stopped), () => ExcelIO.ReadImportHeaders(file, "Items", new(false, true), stopped) })
+                try { read(); throw new Exception("Not canceled"); } catch (OperationCanceledException) { }
+            using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) Check(ExcelTableSql.Sheets(file).Single() == "Items", "A workbook that is open elsewhere cannot be read");
             long before = Count();
             foreach (bool mini in new[] { false, true })
                 using (var access = DbAccessFactory.Create(connection, "SQLITE"))
@@ -171,6 +206,15 @@ internal static class CancelTransferChecks
                 }
                 using (var access = DbAccessFactory.Create(cs, "SQLSERVER")) { access.BulkInsert("Items", new CountingReader(5000, -1, null!), new CancellationTokenSource().Token); }
                 Check(Rows0("Items") == 5000, "Rows were lost by an import that can be canceled");
+                using (var session = TableEditorSession.Open(cs, "SQLSERVER", "dbo", "Items", countOnDemand: true))
+                using (var other = new SqlConnection(cs))
+                {
+                    other.Open(); using var hold = other.BeginTransaction(); using (var command = new SqlCommand("SELECT COUNT(*) FROM Items WITH (TABLOCKX)", other, hold)) command.ExecuteNonQuery();
+                    using var stop = new CancellationTokenSource(800); var watch = System.Diagnostics.Stopwatch.StartNew(); var data = session.Data;
+                    try { session.Search([new("Word", "1")], stop.Token); throw new Exception("Not canceled"); } catch (OperationCanceledException) { }
+                    Check(watch.Elapsed.TotalSeconds is > 0.6 and < 6 && ReferenceEquals(session.Data, data) && session.Conditions.Count == 0, "Canceling a search waited for a lock or changed the page: " + watch.Elapsed);
+                    hold.Rollback(); session.Search([new("Word", "12")], new CancellationTokenSource().Token); Check(session.Data.Rows.Count > 0 && session.Conditions.Count == 1, "Searching stopped working after a cancellation");
+                }
                 // A plain file database is copied without a wrapper.
                 using (var source = DbAccessFactory.Create(connection, "SQLITE")) using (var target = DbAccessFactory.Create(cs, "SQLSERVER")) using (var stop = new CancellationTokenSource(700))
                 {

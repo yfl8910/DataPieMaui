@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using ExcelDataReader;
 namespace DataPieCore;
 public static class ExcelTableSql
@@ -18,16 +19,17 @@ public static class ExcelTableSql
         "yyyy-M-d H:mm:ss.FFFFFFF", "yyyy/M/d H:mm:ss.FFFFFFF",
         "yyyy-M-d'T'H:mm", "yyyy-M-d'T'H:mm:ss", "yyyy-M-d'T'H:mm:ss.FFFFFFF"
     };
-    private static IExcelDataReader Open(string path, out Stream stream)
+    private static IExcelDataReader Open(string path, CancellationToken cancellation, out Stream stream)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        // The workbook may still be open in Excel.
+        stream = ExcelIO.OpenReadStream(path, cancellation, FileShare.ReadWrite);
         try { return ExcelIO.OpenExcel(stream); }
         catch { stream.Dispose(); throw; }
     }
-    public static string[] Sheets(string path)
+    public static string[] Sheets(string path, CancellationToken cancellation = default)
     {
-        using var reader = Open(path, out var stream);
+        using var reader = Open(path, cancellation, out var stream);
         using (stream)
         {
             var names = new List<string>();
@@ -35,10 +37,10 @@ public static class ExcelTableSql
             return names.ToArray();
         }
     }
-    public static string Generate(string path, string sheet, string databaseType)
+    public static string Generate(string path, string sheet, string databaseType, CancellationToken cancellation = default)
     {
         if (databaseType != DatabaseTypes.SqlServer && databaseType != DatabaseTypes.SQLite) throw new NotSupportedException("Unsupported database type.");
-        using var reader = Open(path, out var stream);
+        using var reader = Open(path, cancellation, out var stream);
         using (stream)
         {
             while (reader.Name != sheet)
