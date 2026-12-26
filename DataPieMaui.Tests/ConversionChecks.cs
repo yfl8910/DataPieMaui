@@ -531,7 +531,7 @@ internal static class ConversionChecks
             Check(!back.Sql.Contains("NOCASE") && back.Sql.Contains("CREATE VIEW [dbo].[C2]"), "The collation was written into the SQL Server script");
             return Task.CompletedTask;
         });
-        await test("Editing and imports fill char columns of converted databases", () =>
+        await test("Editing and imports fill char columns and check lengths in converted databases", () =>
         {
             var directory = Path.Combine(root, "char-columns"); Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, "converted.db"), plain = Path.Combine(directory, "plain.db");
@@ -583,6 +583,34 @@ internal static class ConversionChecks
                 orders.Save(orders.Data.Rows[0], new Dictionary<string, object> { ["V"] = "u" });
                 Check(Convert.ToString(Scalar(path, "SELECT Code || V FROM Orders WHERE Id=1")) == "A1    u", "Another column changed");
             }
+            // The declared lengths are those of SQL Server, and longer texts are refused as there.
+            string definition = Convert.ToString(Scalar(path, "SELECT sql FROM sqlite_master WHERE name='Orders'"))!;
+            Check(definition.Contains("nchar(4)") && definition.Contains("char(6)"), "Lengths differ: " + definition);
+            string? Refused(string column, string value, bool import)
+            {
+                try
+                {
+                    if (!import)
+                    {
+                        using var orders = TableEditorSession.Open(Connection(path), "SQLITE", "", "Orders");
+                        orders.Save(orders.Data.Rows[0], new Dictionary<string, object> { [column] = value });
+                        return null;
+                    }
+                    using var data = new System.Data.DataTable(); data.Columns.Add(column); data.Rows.Add(value); using var reader = data.CreateDataReader();
+                    using var access = (SQLiteDbAccess)DbAccessFactory.Create(Connection(path), "SQLITE"); access.BulkInsert("Orders", reader); return null;
+                }
+                catch (RefusedOperationException ex) { return ex.ChineseMessage; }
+            }
+            foreach (bool import in new[] { false, true })
+            {
+                foreach (var (column, value, length, most) in new[] { ("V", "1234567", 7, 6), ("V", "中文中文", 8, 6), ("Wide", "12345", 5, 4), ("State", "abcd", 4, 3) })
+                    Check(Refused(column, value, import)?.Contains($"长度为 {length}，超过上限 {most}") == true, $"{column} accepted {value}, import {import}: " + Refused(column, value, import));
+                foreach (var (column, value, stored) in new[] { ("V", "123456", "123456"), ("V", "中文中", "中文中"), ("V", "éééééé", "éééééé"), ("V", "123456   ", "123456"), ("Wide", "中文中文", "中文中文"), ("State", "ab    ", "ab ") })
+                {
+                    string? refused = Refused(column, value, import), found = Convert.ToString(Scalar(path, $"SELECT {column} FROM Orders ORDER BY Id" + (import ? " DESC" : "")));
+                    Check(refused == null && found == stored, $"{column} stored '{value}' as '{found}', import {import}: {refused}");
+                }
+            }
             // A backup and a compacted file are still known as converted.
             SQLiteCompaction.Run(Connection(path));
             string backup = SQLiteBackup.Create(Connection(path), new DateTime(2026, 1, 1)); SQLiteBackup.Restore(Connection(path), backup);
@@ -597,6 +625,7 @@ internal static class ConversionChecks
                 using var command = new SQLiteCommand("CREATE TABLE Items(Code char(6) PRIMARY KEY); CREATE TABLE Orders(Id INTEGER PRIMARY KEY, Code char(6) REFERENCES Items(Code), Wide nchar(8), V varchar(6), State char(3) DEFAULT 'x'); INSERT INTO Items VALUES('A1'),('b2'),('1001')", created);
                 command.ExecuteNonQuery();
             }
+            using (var items = TableEditorSession.Open(Connection(plain), "SQLITE", "", "Items")) items.Insert(new Dictionary<string, object> { ["Code"] = "longer than six" });
             Fill(plain);
             Same(plain, "1:A1:中:v:x;2:b2:NULL:w:;3:A1:NULL:v:x;4:1001:NULL:5:x;5:1001:NULL:v:x;6:中b:NULL:v:x;7:NULL:NULL:v:x", "An ordinary database was changed");
             return Task.CompletedTask;

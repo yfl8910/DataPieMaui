@@ -52,7 +52,7 @@ Changes since 3.1.0, to be included in the next version.
 
 - Converting SQL Server to SQLite includes indexes and unique constraints. It can be canceled at any time, and a canceled or failed conversion leaves no incomplete file.
 - Columns with decimals that are too long to be stored exactly are listed in the result.
-- Texts are compared as in SQL Server: upper and lower case of A to Z are the same, except in columns that distinguish them, and spaces at the end of `char` columns do not matter; editing and importing fill them with spaces. This applies to newly converted databases; convert earlier ones again.
+- Texts are compared as in SQL Server: upper and lower case of A to Z are the same, except in columns that distinguish them, and spaces at the end of `char` columns do not matter; editing and importing fill them with spaces. Text columns keep their length, and longer texts are refused when you edit or import. This applies to newly converted databases; convert earlier ones again.
 - Parameters and variables of procedures keep to their declared length, decimals, and date type. `LIKE '[a-c]%'`, which SQLite does not support, is skipped with a note.
 - More views and stored procedures are converted, with common date, text, and conversion functions, and `IF … ELSE`, `RETURN`, and variable assignments in procedures.
 - SQL Server scripts generated from SQLite include indexes, unique constraints, and simple views.

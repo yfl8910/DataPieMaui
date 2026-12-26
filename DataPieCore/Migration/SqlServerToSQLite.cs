@@ -426,7 +426,7 @@ namespace DataPieCore
             SQLiteConnection.CreateFile(sqlitePath);
             using var connection = SQLiteConnections.Create(CreateSQLiteConnectionString(sqlitePath, password));
             connection.Open();
-            SQLiteCharColumns.MarkConverted(connection);
+            SQLiteTextColumns.MarkConverted(connection);
             foreach (var table in schema.Tables)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -601,7 +601,8 @@ namespace DataPieCore
                     sb.Append(StoredAsBytes(col.Type) ? "blob" : col.Type is "time" or "datetimeoffset" ? "text" : col.Type);
                 }
                 if (col.MaxLength > 0 && !StoredAsBytes(col.Type) && col.Type is not ("time" or "datetimeoffset"))
-                    sb.Append("(" + col.MaxLength + ")");
+                    // SQL Server counts nchar and nvarchar in bytes here, but declares them in characters.
+                    sb.Append("(" + (col.Type is "nchar" or "nvarchar" ? col.MaxLength / 2 : col.MaxLength) + ")");
             }
             // SQL Server usually ignores the case when it compares texts.
             if (SQLiteExpressionTypes.KindOf(col.Type) == ValueKind.Text && !col.IsCaseSensitive)
@@ -629,7 +630,7 @@ namespace DataPieCore
                 value = value.TrimStart('N', 'n');
                 if (column.Type is not ("char" or "nchar") || column.MaxLength <= 0) return value;
                 string text = value[1..^1].Replace("''", "'");
-                return "'" + SQLiteCharColumns.Fill(text, column.Type == "nchar" ? column.MaxLength / 2 : column.MaxLength, column.Type == "char").Replace("'", "''") + "'";
+                return "'" + SQLiteTextColumns.Fill(text, column.Type == "nchar" ? column.MaxLength / 2 : column.MaxLength, column.Type == "char").Replace("'", "''") + "'";
             }
             if (Regex.Match(value, CurrentTime, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } now)
             {

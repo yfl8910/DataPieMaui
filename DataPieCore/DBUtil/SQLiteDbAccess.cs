@@ -164,8 +164,8 @@ namespace DBUtil
                 command.Parameters.Add(parameters[i]);
             }
             command.Prepare();
-            var charColumns = SQLiteCharColumns.Read(connection, transaction, SQLiteName(tableName));
-            var filled = names.Select(charColumns.GetValueOrDefault).ToArray();
+            var textColumns = SQLiteTextColumns.Read(connection, transaction, SQLiteName(tableName));
+            var declaredTypes = names.Select(textColumns.GetValueOrDefault).ToArray();
             var references = new SQLiteForeignKeys.ImportCheck(connection, transaction, tableName, destinationColumns.Keys);
             long rowNumber = 0;
             while (reader.Read())
@@ -181,7 +181,7 @@ namespace DBUtil
                         var value = reader.GetValue(column) ?? DBNull.Value;
                         if (blankAsNull[column] && value is string text && string.IsNullOrWhiteSpace(text)) value = DBNull.Value;
                         if (value != DBNull.Value) value = CheckValue(value, kinds[column]);
-                        if (filled[column] != null) value = SQLiteCharColumns.Fill(value, filled[column]);
+                        if (declaredTypes[column] != null) value = SQLiteTextColumns.Fit(value, declaredTypes[column]);
                         // SQLiteParameter retains inferred types; each row may contain a different CLR type.
                         parameters[i].ResetDbType();
                         parameters[i].Value = value;

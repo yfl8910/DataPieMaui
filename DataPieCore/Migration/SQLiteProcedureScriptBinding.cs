@@ -99,7 +99,7 @@ internal static partial class SQLiteProcedureScripts
         // Chinese characters take two bytes in char and varchar.
         bool unicode = type[0] == 'n';
         text = unicode ? text[..Math.Min(text.Length, sizes[0])] : (string)FitBytes(text, sizes[0]);
-        return type is "char" or "nchar" ? SQLiteCharColumns.Fill(text, sizes[0], !unicode) : text;
+        return type is "char" or "nchar" ? SQLiteTextColumns.Fill(text, sizes[0], !unicode) : text;
     }
 
     private static object InitialValue(Parameter local, DateTime now) => local.Initializer switch
