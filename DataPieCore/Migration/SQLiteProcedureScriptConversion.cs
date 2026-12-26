@@ -10,8 +10,6 @@ namespace DataPieCore;
 /// <summary>Converts the statements of a SQL Server procedure to SQLite.</summary>
 internal static partial class SQLiteProcedureScripts
 {
-    private static readonly HashSet<string> ControlFlow = new(StringComparer.OrdinalIgnoreCase)
-        { "IF", "WHILE", "ELSE", "BEGIN", "END", "RETURN", "GOTO", "THROW", "RAISERROR" };
     private static readonly HashSet<string> Queries = new(StringComparer.OrdinalIgnoreCase) { "SELECT", "INSERT", "UPDATE", "DELETE" };
 
     private static List<string> ConvertProcedure(string definition, Metadata metadata, HashSet<string> objects, DbSchema schema)
@@ -20,43 +18,8 @@ internal static partial class SQLiteProcedureScripts
             throw new NotSupportedException("Definition unavailable: permissions, encryption or CLR procedure.");
         var body = ReadBody(ReadDeclaration(SQLiteViewMigration.Tokenize(definition), metadata));
         var variables = new Variables(metadata, body);
-        body = SeparateStatements(ReadLeadingAssignments(body, variables));
-        metadata.ReadOnly = true;
-
-        var result = new List<string>();
-        var statement = new List<string>();
-        for (int tokenIndex = 0; tokenIndex <= body.Count; tokenIndex++)
-        {
-            string token = tokenIndex == body.Count ? ";" : body[tokenIndex];
-            if (token != ";") { statement.Add(token); continue; }
-            if (statement.Count == 0) continue;
-            string original = string.Join(" ", statement);
-            string verb = statement[0].ToUpperInvariant();
-            if (ControlFlow.Contains(verb))
-            {
-                string reason = "Control flow, declarations or assignments require manual conversion; remaining statements were skipped.";
-                metadata.Warnings.Add(reason);
-                result.Add(CommentSkipped(original + "; " + string.Join(" ", body.Skip(tokenIndex + 1)), reason));
-                break;
-            }
-            try
-            {
-                if (verb == "DECLARE") ReadDeclare(statement, variables);
-                else if (verb == "SET") ReadSet(statement, variables);
-                else if (AssignsVariable(statement)) throw new NotSupportedException(UnsupportedAssignment);
-                else result.Add(ConvertStatement(statement, variables, objects, schema));
-            }
-            catch (NotSupportedException ex)
-            {
-                // Statements that use a variable which this one would have set are skipped, too.
-                if (verb == "SET") variables.Unavailable.UnionWith(statement.Skip(1).Take(1).Where(IsVariable));
-                else if (verb == "DECLARE" || AssignsVariable(statement)) variables.Unavailable.UnionWith(statement.Where(IsVariable));
-                metadata.Warnings.Add(ex.Message);
-                result.Add(CommentSkipped(original, ex.Message));
-            }
-            statement = new List<string>();
-        }
-        if (result.Count == 0) throw new NotSupportedException("Procedure has no supported SQL statements.");
+        var result = new BodyConverter(SplitStatements(ReadLeadingAssignments(body, variables)), variables, objects, schema).Convert();
+        if (result.All(IsFlow)) throw new NotSupportedException("Procedure has no supported SQL statements.");
         return result;
     }
 
@@ -94,47 +57,6 @@ internal static partial class SQLiteProcedureScripts
             if (IsVariable(statement[i])) statement[i] = variables.Use(statement[i]);
         return SQLiteViewMigration.ConvertQuery(statement, objects, allowWrites: true, schema,
             variables.All.Select(parameter => (parameter.Name, SQLiteExpressionTypes.KindOf(parameter.SqlType))));
-    }
-
-    private static List<string> SeparateStatements(List<string> tokens)
-    {
-        var result = new List<string>();
-        string verb = null;
-        int depth = 0;
-        bool insertSelect = false;
-        bool updateSet = false;
-        bool controlFlow = false;
-        int cases = 0;
-        foreach (string token in tokens)
-        {
-            string keyword = token.ToUpperInvariant();
-            // ELSE and END also belong to CASE expressions.
-            if (depth == 0 && cases == 0 && !controlFlow && ControlFlow.Contains(keyword))
-            {
-                controlFlow = true;
-                if (verb != null) { result.Add(";"); verb = null; }
-            }
-            if (keyword == "CASE") cases++;
-            else if (keyword == "END" && cases > 0) cases--;
-            bool start = Queries.Contains(keyword) || keyword is "DECLARE" or "EXEC" or "EXECUTE";
-            bool compound = result.LastOrDefault()?.ToUpperInvariant() is "UNION" or "ALL" or "EXCEPT" or "INTERSECT";
-            bool selectSource = keyword == "SELECT" && verb == "INSERT" && !insertSelect;
-            // The first SET of an UPDATE belongs to it.
-            if (keyword == "SET" && depth == 0 && verb == "UPDATE" && !updateSet) updateSet = true;
-            else if (keyword == "SET") start = true;
-            if (!controlFlow && depth == 0 && start && verb != null && !compound && !selectSource)
-            {
-                result.Add(";");
-                verb = null;
-            }
-            if (token == ";") verb = null;
-            else if (verb == null) { verb = keyword; insertSelect = updateSet = false; }
-            else if (selectSource) insertSelect = true;
-            result.Add(token);
-            if (token == "(") depth++;
-            if (token == ")") depth--;
-        }
-        return result;
     }
 
     private static bool IsVariable(string token) => token.StartsWith("@", StringComparison.Ordinal);

@@ -318,8 +318,8 @@ internal static class ConversionChecks
                     Procedure("Changed", "@id int AS SELECT @id AS V; SET @id = @id + 1; SELECT @id AS V; SET @id = 9; UPDATE T SET D = @id; SELECT @id AS V"),
                     // The assignments run in the order in which they were written.
                     Procedure("LastMonth", "AS DECLARE @y int, @m int; SET @y = YEAR(GETDATE()); SET @m = MONTH(GETDATE()) - 1; IF @m = 0 SET @y = @y - 1; DECLARE @old int = @y; IF @m = 0 SET @m = 12; SET @y = @y + 1; SELECT @old, @m, @y"),
-                    Procedure("Skipped", "@id int AS DECLARE @a int = 1, @b int; SET @a = @id * 2; SELECT @a; SET @b = @a; SELECT @b; SELECT @id; SET @a = 5; SELECT @a"),
-                    // Without semicolons: CASE is part of the query, IF starts a statement that is not supported.
+                    Procedure("Computed", "@id int AS DECLARE @a int = 1, @b int; SET @a = @id * 2; SELECT @a; SET @b = @a; SELECT @b; SELECT @id; SET @a = 5; SELECT @a"),
+                    // Without semicolons: CASE is part of the query, IF starts a statement.
                     Procedure("Case", "@id int AS SELECT CASE WHEN @id > 3 THEN 1 ELSE 0 END SET @id = 9 SELECT @id IF @id > 1 SET @id = 0; SELECT @id"),
                     Procedure("Option", "WITH SCHEMABINDING AS SELECT 1")
                 }
@@ -328,7 +328,7 @@ internal static class ConversionChecks
             string[] defaults = Messages(MigrationKind.Default), procedures = Messages(MigrationKind.Procedure);
             string[] Messages(MigrationKind kind) => result.Issues.Where(issue => issue.Kind == kind).Select(issue => issue.ToString()).ToArray();
             Check(defaults.SequenceEqual(["dbo.T.G: left out; default value (newid()) is not supported; created without it.", "dbo.T.H: left out; default value ((1)+(2)) is not supported; created without it.", "dbo.T.Later: left out; default value (dateadd(day,(7),getdate())) is not supported; created without it."]), "Default messages differ: " + string.Join(" / ", defaults));
-            Check(procedures.Length == 3 && procedures[0].StartsWith("dbo.Skipped: partly") && procedures[1].StartsWith("dbo.Case: partly") && procedures[2] == "dbo.Option: not converted; Unsupported procedure option: SCHEMABINDING", "Procedure messages differ: " + string.Join(" / ", procedures));
+            Check(procedures.Length == 1 && procedures[0] == "dbo.Option: not converted; Unsupported procedure option: SCHEMABINDING", "Procedure messages differ: " + string.Join(" / ", procedures));
             using var db = new SQLiteConnection(Connection(path)); db.Open();
             string Rows(string sql, params IDataParameter[] parameters)
             {
@@ -340,7 +340,12 @@ internal static class ConversionChecks
             string Run(string name, params IDataParameter[] supplied)
             {
                 var script = SQLiteProcedureScripts.Load(Connection(path), name);
-                return Rows(script.Sql, SQLiteProcedureScripts.Bind(script, supplied, new DateTime(2026, 1, 15)).ToArray());
+                var rows = new List<string>();
+                using var transaction = db.BeginTransaction();
+                SQLiteProcedureScripts.Run(db, transaction, script, SQLiteProcedureScripts.Bind(script, supplied, new DateTime(2026, 1, 15)), default,
+                    reader => { while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i])))); });
+                transaction.Commit();
+                return string.Join(" ", rows);
             }
             Rows("INSERT INTO T(Id) VALUES(1)");
             Check(Rows("SELECT A,B,C,D,F IS NULL,length(E),I FROM T") == "待审核|it's (5) ok|GETDATE|-1|1|19|5", "Default values differ: " + Rows("SELECT A,B,C,D,F IS NULL,length(E),I FROM T"));
@@ -350,9 +355,65 @@ internal static class ConversionChecks
             Check(Run("Options", new SQLiteParameter("@id", 7L)) == "7|2" && Run("Simple") == "3|x;y", "Options or simple assignments differ");
             Check(Run("Changed", new SQLiteParameter("@id", 4L)) == "4 5 9" && Rows("SELECT D FROM T") == "9", "A changed variable has the wrong value: " + Run("Changed", new SQLiteParameter("@id", 4L)));
             Check(Run("LastMonth") == "2025|12|2026", "Assignments ran in the wrong order: " + Run("LastMonth"));
-            Check(Run("Skipped", new SQLiteParameter("@id", 4L)) == "4 5", "A value that is not known was used: " + Run("Skipped", new SQLiteParameter("@id", 4L)));
-            Check(Run("Case", new SQLiteParameter("@id", 4L)) == "1 9", "Statements were separated wrongly: " + Run("Case", new SQLiteParameter("@id", 4L)));
+            Check(Run("Computed", new SQLiteParameter("@id", 4L)) == "8 8 4 5", "A computed value differs: " + Run("Computed", new SQLiteParameter("@id", 4L)));
+            Check(Run("Case", new SQLiteParameter("@id", 4L)) == "1 9 0", "Statements were separated wrongly: " + Run("Case", new SQLiteParameter("@id", 4L)));
             Check(SQLiteSqlServerExporter.Generate(Connection(path)).Procedures == 4, "Converted procedures cannot be turned back");
+            return Task.CompletedTask;
+        });
+        await test("IF, RETURN and values from queries run as in SQL Server", () =>
+        {
+            var directory = Path.Combine(root, "procedure-flow"); Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "flow.db");
+            Column Field(string name, string type, int length = 0, int? scale = null, bool key = false) => new() { Name = name, Type = type, MaxLength = length, Scale = scale, IsNullable = !key, IsPrimaryKey = key, Default = "" };
+            Proc Procedure(string name, string sql) => new() { Name = name, SchemaName = "dbo", CreateSql = $"CREATE PROC dbo.{name} {sql}" };
+            var schema = new DbSchema
+            {
+                Name = "Flow",
+                Tables = [new() { Name = "T", TableSchemaName = "dbo", Columns = [Field("Id", "int", key: true), Field("S", "nvarchar", 40), Field("P", "decimal", 0, 2), Field("D", "datetime")] },
+                    new() { Name = "L", TableSchemaName = "dbo", Columns = [Field("K", "nvarchar", 40), Field("N", "decimal", 0, 2), Field("D", "datetime")] }],
+                Procedures =
+                [
+                    Procedure("Upsert", "@id int, @s nvarchar(40) AS SET NOCOUNT ON IF EXISTS (SELECT 1 FROM T WHERE Id = @id) UPDATE T SET S = @s WHERE Id = @id ELSE BEGIN INSERT INTO T(Id, S) VALUES(@id, @s) PRINT 'new' INSERT INTO L(K) SELECT 'new' END"),
+                    // Without a row, the variables keep their values. The int variable cuts 12.75, and Chinese characters take two bytes.
+                    Procedure("Read", "@id int AS DECLARE @p int = 5, @d datetime, @s varchar(4) = 'none'; SELECT @p = P, @d = D, @s = S FROM T WHERE Id = @id; INSERT INTO L(K, N, D) VALUES(@s, @p, @d); IF @d = '20260105' SET @p += 1; ELSE IF @p > 4 SET @p = (SELECT COUNT(*) FROM T); INSERT INTO L(N) SELECT @p"),
+                    Procedure("Stop", "@id int = NULL AS IF @id IS NULL BEGIN INSERT INTO L(K) VALUES('stop'); RETURN; END; IF @id > 1.5 DELETE FROM T WHERE Id = @id; INSERT INTO L(K) VALUES(CASE WHEN @id > 1 THEN 'big' ELSE 'small' END)"),
+                    Procedure("Total", "AS DECLARE @t decimal(9, 2) = 0; SELECT @t = @t + P FROM T; INSERT INTO L(N) VALUES(@t); INSERT INTO L(K) VALUES('end')"),
+                    // Nothing of an IF that is not converted completely is run, nor what follows.
+                    Procedure("Loop", "@id int AS INSERT INTO L(K) VALUES('start'); IF @id = 1 BEGIN DELETE FROM T; WHILE @id < 3 SET @id = @id + 1; END INSERT INTO L(K) VALUES('end')"),
+                    Procedure("Temp", "@id int AS IF OBJECT_ID('tempdb..#t') IS NOT NULL DROP TABLE #t; DELETE FROM T")
+                ]
+            };
+            var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
+            string messages = string.Join(" / ", result.Issues.Where(issue => issue.Kind == MigrationKind.Procedure));
+            Check(result.Issues.Count(issue => issue.Kind == MigrationKind.Procedure) == 3 && messages.Contains("dbo.Total: partly converted; Adding up the rows") && messages.Contains("dbo.Loop: partly converted; Control flow") && messages.Contains("dbo.Temp: not converted"), "Messages differ: " + messages);
+            using var access = DbAccessFactory.Create(Connection(path), "SQLITE");
+            string Rows(string sql)
+            {
+                using var db = new SQLiteConnection(Connection(path)); db.Open();
+                using var command = new SQLiteCommand(sql, db); using var reader = command.ExecuteReader(); var rows = new List<string>();
+                do while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)))); while (reader.NextResult());
+                return string.Join(" ", rows);
+            }
+            void Run(string name, string expected, params IDataParameter[] supplied)
+            {
+                Rows("DELETE FROM T; DELETE FROM L; INSERT INTO T VALUES(1, '中文字', 12.75, '2026-01-05 00:00:00'), (2, 'b', 2, NULL)");
+                ((SQLiteDbAccess)access).RunProcedure(name, supplied, out _);
+                string found = Rows("SELECT Id || S FROM T ORDER BY Id; SELECT '/' || IFNULL(K, '') || IFNULL(N, '') || IFNULL(',' || D, '') FROM L ORDER BY rowid");
+                Check(found == expected, $"{name} differs: {found}");
+            }
+            SQLiteParameter Id(object value) => new("@id", value);
+            Run("Upsert", "1中文字 2x", Id(2L), new SQLiteParameter("@s", "x")); Run("Upsert", "1中文字 2b 3x /new", Id(3L), new SQLiteParameter("@s", "x"));
+            Run("Read", "1中文字 2b /中文12,2026-01-05 00:00:00 /13", Id(1L)); Run("Read", "1中文字 2b /b2 /2", Id(2L)); Run("Read", "1中文字 2b /none5 /2", Id(9L));
+            Run("Stop", "1中文字 2b /stop"); Run("Stop", "1中文字 /big", Id(2L)); Run("Stop", "1中文字 2b /small", Id(1L));
+            Run("Total", "1中文字 2b /end"); Run("Loop", "1中文字 2b /start");
+
+            // The script can be edited, but only with complete IF statements.
+            var target = access.ShowDbSchema().DefinitionObjects.Single(item => item.Kind == "Procedure" && item.Name == "Stop");
+            string sql = ((IDefinitionReader)access).ReadDefinition(target).Sql;
+            Check(SQLiteDefinitionValidator.Prepare(target, sql) == sql, "A converted script cannot be saved");
+            foreach (string wrong in new[] { "IF 1 = 1; SELECT 1", "ELSE; SELECT 1", "IF 1 = 1; ELSE; ELSE; END IF", "SET @a; SELECT 1", "SET (@a, b) = SELECT 1, 2", "END IF; SELECT 1", "IF; SELECT 1; END IF", "CREATE TABLE X(A)" })
+                try { SQLiteDefinitionValidator.Prepare(target, wrong); throw new Exception("Accepted: " + wrong); } catch (InvalidInputException) { }
+            Check(SQLiteSqlServerExporter.Generate(Connection(path)).Procedures == 0, "Scripts with IF cannot be turned back yet");
             return Task.CompletedTask;
         });
         await test("Dates, text functions and + return the same values as SQL Server", () =>

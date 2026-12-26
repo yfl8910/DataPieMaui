@@ -9,10 +9,13 @@ namespace DataPieCore;
 public static class SQLiteDefinitionValidator
 {
     internal static List<List<string>> Statements(string sql)
-        => Statements(sql, out _);
+        => Statements(sql, out _, out _);
 
-    internal static List<List<string>> Statements(string sql, out List<string> text)
+    /// <summary>Also returns the text of each statement and where its words start in that text.</summary>
+    internal static List<List<string>> Statements(string sql, out List<string> text, out List<List<int>> offsets)
     {
+        offsets = new();
+        var positions = new List<int>();
         text = new();
         int statementStart = 0;
         var result = new List<List<string>>();
@@ -28,7 +31,7 @@ public static class SQLiteDefinitionValidator
                 if (i < 0) throw new InvalidInputException("Unterminated SQL comment.", "SQL 中有未结束的注释。");
                 continue;
             }
-            if (c == ';') { if (tokens.Count > 0) { result.Add(tokens); text.Add(sql.Substring(statementStart, i - statementStart)); } tokens = new(); statementStart = ++i; continue; }
+            if (c == ';') { if (tokens.Count > 0) { result.Add(tokens); offsets.Add(positions); text.Add(sql.Substring(statementStart, i - statementStart)); } tokens = new(); positions = new(); statementStart = ++i; continue; }
             int start = i++;
             if (c is '\'' or '"' or '`' or '[')
             {
@@ -38,9 +41,9 @@ public static class SQLiteDefinitionValidator
             else if (char.IsLetterOrDigit(c) || c is '_' or '@' or ':' or '$' or '?')
                 while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_')) i++;
             else if (i < sql.Length && new[] { "||", "<=", ">=", "!=", "<>", "==", "<<", ">>" }.Contains(sql.Substring(start, 2))) i++;
-            tokens.Add(sql.Substring(start, i - start));
+            tokens.Add(sql.Substring(start, i - start)); positions.Add(start - statementStart);
         }
-        if (tokens.Count > 0) { result.Add(tokens); text.Add(sql.Substring(statementStart)); }
+        if (tokens.Count > 0) { result.Add(tokens); offsets.Add(positions); text.Add(sql.Substring(statementStart)); }
         if (result.Count == 0) throw new InvalidInputException("SQL cannot be empty.", "SQL 不能为空。");
         return result;
     }
@@ -50,9 +53,9 @@ public static class SQLiteDefinitionValidator
         var statements = Statements(sql);
         if (target.Kind == "Procedure")
         {
-            foreach (var statement in statements)
-                if (!new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH" }.Contains(statement[0].ToUpperInvariant()))
-                    throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements only. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，不能包含修改结构、事务或连接的命令。");
+            foreach (var (statement, step) in statements.Zip(SQLiteProcedureScripts.ReadSteps(sql)))
+                if (step.Kind == SQLiteProcedureScripts.StepKind.Sql && !new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH" }.Contains(statement[0].ToUpperInvariant()))
+                    throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements, and SET, IF, ELSE, END IF and RETURN as written by the conversion. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，以及转换时写入的 SET、IF、ELSE、END IF 和 RETURN，不能包含修改结构、事务或连接的命令。");
             return sql;
         }
         if (target.Kind != "View" || target.Schema != "main" || statements.Count != 1)

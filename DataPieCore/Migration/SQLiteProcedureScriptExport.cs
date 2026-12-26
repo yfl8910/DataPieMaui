@@ -83,11 +83,11 @@ internal static partial class SQLiteProcedureScripts
         var statements = ConvertProcedure(definition, metadata, objects, schema);
         SkipStatementsThatDoNotCompile(connection, statements, metadata);
         var executable = statements.Where(statement => !IsSkipped(statement)).ToList();
-        if (executable.Count == 0) throw new NotSupportedException(NothingLeft + " " + string.Join(" ", metadata.Warnings));
+        if (executable.All(IsFlow)) throw new NotSupportedException(NothingLeft + " " + string.Join(" ", metadata.Warnings));
         metadata.SkippedParts = statements.Count - executable.Count;
         RemoveUnusedVariables(executable, metadata);
-        metadata.ReadOnly = executable.All(statement => statement.StartsWith("SELECT ", StringComparison.OrdinalIgnoreCase));
-        string sql = string.Join(Environment.NewLine, statements.Select(statement => IsSkipped(statement) ? statement : statement + ";"));
+        metadata.ReadOnly = executable.All(statement => IsFlow(statement) || statement.StartsWith("SELECT ", StringComparison.OrdinalIgnoreCase));
+        string sql = string.Join(Environment.NewLine, Indent(statements));
         return metadata.Warnings.Count == 0 ? sql
             : "-- PARTIAL: unsupported statements were skipped; review before relying on the results." + Environment.NewLine + sql;
     }
@@ -98,9 +98,11 @@ internal static partial class SQLiteProcedureScripts
         for (int i = 0; i < statements.Count; i++)
         {
             if (IsSkipped(statements[i])) continue;
+            if (statements[i] is "ELSE" or "END IF" or "RETURN") continue;
+            string sql = !IsFlow(statements[i]) ? null : ReadSteps(statements[i] + (statements[i].StartsWith("IF ", StringComparison.Ordinal) ? "; END IF" : ""))[0].Sql;
             try
             {
-                using var command = SQLiteConnections.Command("EXPLAIN " + statements[i], connection);
+                using var command = SQLiteConnections.Command("EXPLAIN " + (sql ?? statements[i]), connection);
                 foreach (var parameter in metadata.Parameters.Concat(metadata.Locals))
                     SQLiteConnections.AddParameters(command, new[] { new SQLiteParameter(parameter.Name, parameter.Type) { Value = DBNull.Value } });
                 using var reader = command.ExecuteReader();
@@ -108,6 +110,8 @@ internal static partial class SQLiteProcedureScripts
             }
             catch (DbException ex)
             {
+                // Without a condition or value, the other statements could do something else.
+                if (IsFlow(statements[i])) throw;
                 metadata.Warnings.Add(ex.Message);
                 statements[i] = CommentSkipped(statements[i], ex.Message);
             }
@@ -127,6 +131,21 @@ internal static partial class SQLiteProcedureScripts
                 used.Add(metadata.Locals[i].SourceVariable);
         metadata.Parameters.RemoveAll(parameter => !used.Contains(parameter.Name));
         metadata.Locals.RemoveAll(local => !used.Contains(local.Name));
+    }
+
+    /// <summary>Whether DataPie carries out this statement itself, see <see cref="ReadSteps"/>.</summary>
+    private static bool IsFlow(string statement) => statement is "ELSE" or "END IF" or "RETURN" ||
+        statement.StartsWith("IF ", StringComparison.Ordinal) || statement.StartsWith("SET ", StringComparison.Ordinal);
+
+    private static IEnumerable<string> Indent(List<string> statements)
+    {
+        int depth = 0;
+        foreach (string statement in statements)
+        {
+            if (statement is "ELSE" or "END IF") depth--;
+            yield return new string(' ', depth * 4) + statement + (IsSkipped(statement) ? "" : ";");
+            if (statement == "ELSE" || statement.StartsWith("IF ", StringComparison.Ordinal)) depth++;
+        }
     }
 
     private static bool IsSkipped(string statement) => statement.StartsWith(Unsupported, StringComparison.Ordinal);

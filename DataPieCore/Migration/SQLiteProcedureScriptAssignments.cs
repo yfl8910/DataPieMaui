@@ -83,7 +83,7 @@ internal static partial class SQLiteProcedureScripts
         string name = reader.Next();
         var target = variables.Find(name);
         if (target == null || !reader.Take("=")) throw new NotSupportedException("Unsupported assignment.");
-        var value = new Parameter { Name = target.Name, Type = target.Type, SqlType = target.SqlType, HasDefault = true };
+        var value = new Parameter { Name = target.Name, Type = target.Type, SqlType = target.SqlType, Size = target.Size, HasDefault = true };
         ReadValue(reader, value, variables);
         return (name, value);
     }

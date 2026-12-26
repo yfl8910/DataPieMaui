@@ -39,9 +39,15 @@ internal static partial class SQLiteProcedureScripts
         /// <summary>For a local variable, the number of conditional assignments that run before it gets its value.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int After { get; set; }
+        /// <summary>The size of a varchar that gets its value while the script runs. Chinese characters take two bytes.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int MaxBytes { get; set; }
         /// <summary>The SQL Server type. Only known during the conversion.</summary>
         [JsonIgnore]
         public string SqlType { get; set; }
+        /// <summary>The size of the SQL Server type, for example (50). Null if there is none. Only known during the conversion.</summary>
+        [JsonIgnore]
+        public string Size { get; set; }
     }
 
     internal sealed class Metadata

@@ -185,11 +185,7 @@ namespace DBUtil
             {
                 if (conn.State != ConnectionState.Open) conn.Open();
                 using var transaction = ((DbConnection)conn).BeginTransaction();
-                using var command = SQLiteConnections.Command(script.Sql, (DbConnection)conn);
-                command.Transaction = transaction;
-                command.CommandTimeout = 600;
-                SQLiteConnections.AddParameters(command, bound);
-                rowsAffected = DbCommandCancellation.ExecuteNonQuery(command, cancellation);
+                rowsAffected = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation);
                 transaction.Commit();
                 return rowsAffected;
             }

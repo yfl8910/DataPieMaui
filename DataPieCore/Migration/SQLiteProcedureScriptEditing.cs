@@ -43,7 +43,7 @@ internal static partial class SQLiteProcedureScripts
                 throw new InvalidOperationException("Script changed since it was opened. Reopen it before editing.");
             var script = Load(connectionString, name);
             var parameters = script.Metadata.Parameters.Concat(script.Metadata.Locals).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var statements = SQLiteDefinitionValidator.Statements(draft, out var texts);
+            var statements = SQLiteDefinitionValidator.Statements(draft);
             foreach (var token in statements.SelectMany(s => s))
                 if (token[0] is '@' or ':' or '$' or '?')
                     if (!parameters.Contains(token) || token[0] != '@')
@@ -51,7 +51,7 @@ internal static partial class SQLiteProcedureScripts
             using (var connection = SQLiteConnections.Create(connectionString))
             {
                 connection.Open();
-                foreach (string sql in texts)
+                foreach (string sql in ReadSteps(draft).Select(step => step.Sql).Where(sql => sql != null))
                 {
                     using var command = SQLiteConnections.Command("EXPLAIN " + sql, connection);
                     command.CommandTimeout = 30;

@@ -271,6 +271,8 @@ StoredProcedures 中的 `.datapie-<hash>.json` 使用版本 2 对象格式，记
 
 Database migration 读取当前 StoredProcedures/*.txt 正文转换为 SQL Server 过程，包含编辑后的内容。有索引时仅转换 Status = Success 的记录；没有索引时支持独立脚本。失败、部分成功及不支持的脚本会跳过并报告。SQL Server → SQLite 不再保存原始 T-SQL。
 
+过程中的 `IF … ELSE`、`RETURN` 和运行时才能确定的变量赋值，会写成 `IF 条件;`、`ELSE;`、`END IF;`、`RETURN;`、`SET @a = 值;` 和 `SET (@a, @b) = SELECT …;`。这些语句由 DataPie 执行，其他 SQLite 工具和旧版 DataPie 不能运行；整个过程仍在一个事务中，出错或取消时全部撤销。包含这些语句的过程暂不能转换回 SQL Server。
+
 ### Database migration：SQLite → SQL Server
 
 连接 SQLite 后，选择 Database migration → SQLite → SQL Server，保存为 `.sql` 文件。读取架构元数据，并抽样每张表返回的前 1000 行推断文本列长度，生成 dbo 下的表列、主键、AUTOINCREMENT 自增列、索引、可处理的外键及简单视图。不复制数据行，不连接 SQL Server，不执行生成的 SQL，也不修改源数据库或删除目标表。

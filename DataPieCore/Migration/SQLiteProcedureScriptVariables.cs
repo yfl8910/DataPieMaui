@@ -56,7 +56,7 @@ internal static partial class SQLiteProcedureScripts
         reader.Take("AS");
         parameter.SqlType = reader.Next();
         parameter.Type = ParameterType(parameter.SqlType);
-        SkipSize(reader, "Unsupported parameter type specification.", "Invalid parameter type.");
+        parameter.Size = ReadSize(reader, "Unsupported parameter type specification.", "Invalid parameter type.");
         if (reader.Take("=")) SetDefault(parameter, reader.Next(), reader, "Only literal parameter defaults are supported.");
         if (Find(metadata.Parameters, parameter.Name) != null) throw new NotSupportedException("Duplicate parameter.");
         if (parameter.HasDefault) CheckDefault(parameter, "default value");
@@ -105,7 +105,7 @@ internal static partial class SQLiteProcedureScripts
         reader.Take("AS");
         string type = reader.Next();
         var local = new Parameter { Name = name, Type = ParameterType(type), SqlType = type, HasDefault = true };
-        SkipSize(reader, "Unsupported local variable type.", "Invalid local variable type.");
+        local.Size = ReadSize(reader, "Unsupported local variable type.", "Invalid local variable type.");
         if (reader.Take("=")) ReadValue(reader, local, variables);
         return local;
     }
@@ -154,17 +154,20 @@ internal static partial class SQLiteProcedureScripts
         }
     }
 
-    // Skips the size of a type, such as (50), (18, 2) or (MAX).
-    private static void SkipSize(TokenReader reader, string unsupported, string invalid)
+    // Reads the size of a type, such as (50), (18, 2) or (MAX). Null if there is none.
+    private static string ReadSize(TokenReader reader, string unsupported, string invalid)
     {
-        if (!reader.Take("(")) return;
+        if (!reader.Take("(")) return null;
+        string text = "(";
         while (!reader.AtEnd && !reader.At(")"))
         {
             string size = reader.Next();
             if (size != "," && !size.Equals("MAX", StringComparison.OrdinalIgnoreCase) && !int.TryParse(size, out _))
                 throw new NotSupportedException(unsupported);
+            text += size;
         }
         if (!reader.Take(")")) throw new NotSupportedException(invalid);
+        return text + ")";
     }
 
     private static void SetDefault(Parameter parameter, string value, TokenReader reader, string unsupported)
