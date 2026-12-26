@@ -13,8 +13,9 @@
     <InternalsVisibleTo Include="DataPieMaui.UI" />
     <InternalsVisibleTo Include="DataPieMaui" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
-    <PackageReference Include="MiniExcel" Version="1.46.0" />
-    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.0.3" />
+    <PackageReference Include="MiniExcel" Version="2.0.1" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
     <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" />
     <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />

@@ -97,7 +97,7 @@ namespace DataPieCore
                 throw new RefusedOperationException($"Worksheet '{sheetName}' was not found in the workbook.", $"文件中没有名为“{sheetName}”的工作表。");
 
             stream.Position = 0;
-            using var reader = MiniExcel.GetReader(stream, true, sheetName: sheetName);
+            using var reader = MiniExcel.GetReader(stream, true, sheetName: sheetName, configuration: new OpenXmlConfiguration { MaxSynthesizedCells = null }); // Many empty rows are not an error.
             read(reader);
         }
 

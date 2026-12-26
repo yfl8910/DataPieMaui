@@ -178,6 +178,25 @@ internal static class DataTransferChecks
             Check(Count(destination, "Destination") == 4, "MiniExcel used destination name as source worksheet");
             DatabaseOperations.Import(path, "Destination", target, sourceTableName: "Items");
             Check(Count(destination, "Destination") == 6, "SQLite source table mapping failed");
+            // MiniExcel refuses more than 100,000 empty cells unless the limit is lifted.
+            string gap = Path.Combine(root, "gap.xlsx"); MiniExcelLibs.MiniExcel.SaveAs(gap, new[] { new { Id = 1, Name = "first" } }, sheetName: "Items");
+            using (var book = System.IO.Compression.ZipFile.Open(gap, System.IO.Compression.ZipArchiveMode.Update))
+            {
+                var sheet = book.Entries.Single(e => e.Name == "sheet1.xml"); string xml, name = sheet.FullName;
+                using (var reader = new StreamReader(sheet.Open())) xml = reader.ReadToEnd();
+                string prefix = xml.Contains("</x:sheetData>") ? "x:" : "", end = $"</{prefix}sheetData>"; Check(xml.Contains(end), "The sheet has no rows");
+                sheet.Delete();
+                using var writer = new StreamWriter(book.CreateEntry(name).Open());
+                writer.Write(xml.Replace(end, $"<{prefix}row r=\"60000\"><{prefix}c r=\"A60000\"><{prefix}v>60000</{prefix}v></{prefix}c></{prefix}row>" + end));
+            }
+            int rows = 0, last = 0;
+            using (var file = DbAccessFactory.Create(Connection(destination), "SQLITE"))
+            {
+                file.ExecuteSql("CREATE TABLE Gap(Id INTEGER, Name TEXT)");
+                DatabaseOperations.Import(gap, "Gap", file, sourceTableName: "Items", options: options);
+                var result = file.Rows("SELECT COUNT(Id), MAX(Id) FROM Gap").Rows[0]; rows = Convert.ToInt32(result[0]); last = Convert.ToInt32(result[1]);
+            }
+            Check(rows == 2 && last == 60000, $"Rows after a large gap were lost: {rows}, {last}");
             return Task.CompletedTask;
         });
         await test("Full CSV export is independent of preview limit", () =>

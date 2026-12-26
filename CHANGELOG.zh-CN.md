@@ -57,6 +57,7 @@
 ### 其他
 
 - .NET MAUI 更新到 11.0.20，ASP.NET 和日志组件更新到 11.0.1。
+- SQL Server 驱动更新到 Microsoft.Data.SqlClient 8.0.0，Excel 组件更新到 MiniExcel 2.0.1。
 
 ## 3.1.0（2026-12-25）
 

@@ -13,4 +13,8 @@
     <EnableMsixTooling>true</EnableMsixTooling>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- SqlClient 8 no longer tries Named Pipes for remote servers unless this is off. Servers without TCP need it. -->
+    <RuntimeHostConfigurationOption Include="Switch.Microsoft.Data.SqlClient.EnableMultiSubnetFailoverByDefault" Value="false" />
+  </ItemGroup>
 </Project>

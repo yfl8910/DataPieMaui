@@ -180,7 +180,7 @@ SQL Server 由数据库检查依赖限制；SQLite 先检查其他表的外键�
 
 弹窗 JavaScript 失败或超时时，控件保留在普通打开的对话框中。WebView 消失时取消待确认操作；运行中的过程或定义保存会保留操作锁直至完成。
 
-SQL Server 使用 Microsoft.Data.SqlClient 7.0.3，连接默认 Encrypt=Mandatory、TrustServerCertificate=True：流量加密，但跳过服务器证书验证。旧保存设置在成功连接后更新。支持 Windows 和 SQL 登录；未包含 Azure 身份验证扩展。
+SQL Server 使用 Microsoft.Data.SqlClient 8.0.0，连接默认 Encrypt=Mandatory、TrustServerCertificate=True：流量加密，但跳过服务器证书验证。旧保存设置在成功连接后更新。支持 Windows 和 SQL 登录；未包含 Azure 身份验证扩展。
 
 连接配置保存于 `%LOCALAPPDATA%\DataPie\connections.db`，未提供应用层加密，连接字符串可能包含数据库密码，请作为私有配置保管。创建空白 SQLite 数据库不会添加保存配置。
 

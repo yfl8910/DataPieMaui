@@ -57,6 +57,7 @@ Changes since 3.1.0, to be included in the next version.
 ### Other
 
 - .NET MAUI was updated to 11.0.20, and the ASP.NET and logging components to 11.0.1.
+- The SQL Server driver was updated to Microsoft.Data.SqlClient 8.0.0, and the Excel component to MiniExcel 2.0.1.
 
 ## 3.1.0 (2026-12-25)
 

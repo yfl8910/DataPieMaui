@@ -83,6 +83,7 @@ internal static class ConnectionChecks
             var integrated = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(config.GetConstring());
             Check(integrated.IntegratedSecurity && integrated.InitialCatalog == "sample", "Windows auth failed");
             Check(integrated.Encrypt == Microsoft.Data.SqlClient.SqlConnectionEncryptOption.Mandatory && integrated.TrustServerCertificate, "Secure connection defaults changed");
+            Check(!new Microsoft.Data.SqlClient.SqlConnectionStringBuilder().MultiSubnetFailover, "Servers that only offer Named Pipes cannot be reached");
             foreach (var value in new[] { config.GetConstring(), config.GetSQLmasterConstring() })
             {
                 var trusted = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(value);
