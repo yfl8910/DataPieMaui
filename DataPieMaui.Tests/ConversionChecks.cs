@@ -203,6 +203,48 @@ internal static class ConversionChecks
             Check(current.SequenceEqual(legacy) && current.Length==2,"Legacy index compatibility failed");
             return Task.CompletedTask;
         });
+        await test("Converted procedure parameters, local variables and IF SET assignments keep their values", () =>
+        {
+            var directory = Path.Combine(root, "procedure-variables"); Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "variables.db"); SQLiteConnection.CreateFile(path);
+            Proc Procedure(string name, string sql) => new() { Name = name, SchemaName = "dbo", CreateSql = $"CREATE PROC dbo.{name} {sql}" };
+            var schema = new DbSchema
+            {
+                Tables = new(),
+                Procedures = new()
+                {
+                    // The previous month, as reports often compute it: no semicolons between the statements.
+                    Procedure("LastMonth", "AS BEGIN SET NOCOUNT ON DECLARE @y int = YEAR(GETDATE()) DECLARE @m int = MONTH(GETDATE()) - 1 IF @m = 0 SET @y = @y - 1 IF @m = 0 SET @m = 12 SELECT @y * 100 + @m END"),
+                    Procedure("Defaults", "@id int, @name nvarchar(50) = N'a''b', @unused int = 5 AS DECLARE @next int = @id + 2, @rate decimal(9, 2) = -1.5; SELECT @next, @name, @rate"),
+                    Procedure("Partial", "@id int, @out int OUTPUT AS DECLARE @a int; SET @a = 3; SELECT @a; SELECT @id; SET @out = 1"),
+                    Procedure("Refused", "@id int = GETDATE() AS SELECT @id")
+                }
+            };
+            using var db = new SQLiteConnection(Connection(path)); db.Open();
+            var errors = SQLiteProcedureScripts.Export(db, path, schema);
+            Check(errors.Count == 2 && errors[0].StartsWith("dbo.Partial: partial conversion") && errors[1] == "dbo.Refused: Only literal parameter defaults are supported.", "Unexpected conversion messages: " + string.Join(" / ", errors));
+            string Run(string name, DateTime now, params IDataParameter[] supplied)
+            {
+                var script = SQLiteProcedureScripts.Load(Connection(path), name);
+                using var command = new SQLiteCommand(script.Sql, db); command.Parameters.AddRange(SQLiteProcedureScripts.Bind(script, supplied, now).Cast<SQLiteParameter>().ToArray());
+                using var reader = command.ExecuteReader(); Check(reader.Read(), "No row from " + name);
+                return string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            void Refused(string message, Action action)
+            {
+                try { action(); } catch (ArgumentException ex) when (ex.Message == message) { return; }
+                throw new Exception("Not refused: " + message);
+            }
+            Check(Run("LastMonth", new DateTime(2026, 1, 31)) == "202512" && Run("LastMonth", new DateTime(2026, 12, 1)) == "202611", "The previous month differs");
+            var day = new DateTime(2026, 5, 1);
+            Check(Run("Defaults", day, new SQLiteParameter("ID", 7L)) == "9|a'b|-1.5", "Defaults or initial values differ: " + Run("Defaults", day, new SQLiteParameter("ID", 7L)));
+            Check(Run("Defaults", day, new SQLiteParameter("@id", DBNull.Value), new SQLiteParameter("@name", "x")) == "|x|-1.5", "NULL was not passed on");
+            Check(!SQLiteProcedureScripts.Load(Connection(path), "Defaults").Metadata.Parameters.Any(p => p.Name == "@unused"), "An unused parameter is still asked for");
+            Refused("Required parameter: @id", () => Run("Defaults", day));
+            Refused("Unknown or non-input parameter: @other", () => Run("Defaults", day, new SQLiteParameter("@other", 1)));
+            Check(Run("Partial", day, new SQLiteParameter("@id", 4L)) == "4", "A supported statement was lost");
+            return Task.CompletedTask;
+        });
         await test("SQLite SQL Server export writes schema only and keeps source data intact", () =>
         {
             var path=Path.Combine(root,"reverse-schema.db"); SQLiteConnection.CreateFile(path);

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Data.SQLite;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -12,7 +11,7 @@ internal static partial class SQLiteProcedureScripts
 {
     internal static List<string> SqlServerDefinitions(string connectionString,List<string> warnings)
     {
-        string database=new SQLiteConnectionStringBuilder(connectionString).DataSource;
+        string database=DatabasePath(connectionString);
         var result=new List<string>(); string folder=Folder(database);
         if(!Directory.Exists(folder))return result;
         Dictionary<string,ProcedureExportEntry> entries=null;
@@ -22,7 +21,7 @@ internal static partial class SQLiteProcedureScripts
             if(document.RootElement.ValueKind!=JsonValueKind.Array)
             {
                 var index=JsonSerializer.Deserialize<ProcedureExportIndex>(document.RootElement.GetRawText());
-                if(index?.Version!=2 || !string.Equals(index.DatabaseFile,Path.GetFileName(database),StringComparison.OrdinalIgnoreCase))throw new IOException("Invalid procedure export index.");
+                if(index?.Version!=2 || !IsNameOf(index.DatabaseFile,database))throw new IOException("Invalid procedure export index.");
                 entries=index.Procedures.ToDictionary(e=>e.ScriptFile??e.Name+".txt",StringComparer.OrdinalIgnoreCase);
             }
         }
@@ -37,7 +36,7 @@ internal static partial class SQLiteProcedureScripts
                 if(text.StartsWith(Header,StringComparison.Ordinal))
                 {
                     var script=Read(path); metadata=script.Metadata??throw new IOException("Missing procedure metadata.");text=script.Sql;
-                    if(!string.Equals(metadata.DatabaseFile,Path.GetFileName(database),StringComparison.OrdinalIgnoreCase))throw new NotSupportedException("Script belongs to another database.");
+                    if(!BelongsTo(metadata,database))throw new NotSupportedException("Script belongs to another database.");
                     if(metadata.Error!=null || metadata.Warnings.Count>0)throw new NotSupportedException("Failed or partial conversion metadata.");
                 }
                 var variables=metadata.Parameters.Concat(metadata.Locals).ToList();

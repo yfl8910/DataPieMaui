@@ -1,5 +1,4 @@
 using System;
-using System.Data.SQLite;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -12,7 +11,7 @@ internal static partial class SQLiteProcedureScripts
 {
     private static readonly object EditLock = new();
     private static string ScriptPath(string connectionString, string name)
-        => Path.Combine(Folder(new SQLiteConnectionStringBuilder(connectionString).DataSource), name + ".txt");
+        => Path.Combine(Folder(DatabasePath(connectionString)), name + ".txt");
     private static string Revision(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     internal static ObjectDefinition ReadDefinition(string connectionString, string name)
@@ -24,11 +23,8 @@ internal static partial class SQLiteProcedureScripts
             var bytes = File.ReadAllBytes(ScriptPath(connectionString, name));
             using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, true);
             string header = reader.ReadLine();
-            if (header == null || !header.StartsWith(Header, StringComparison.Ordinal)) throw new IOException("Invalid script header.");
-            var metadata = System.Text.Json.JsonSerializer.Deserialize<Metadata>(header.Substring(Header.Length));
-            string database = new SQLiteConnectionStringBuilder(connectionString).DataSource;
-            if (metadata == null || metadata.Error != null || !string.Equals(metadata.DatabaseFile,
-                Path.GetFileName(database), StringComparison.OrdinalIgnoreCase))
+            if (!TryReadMetadata(header, out var metadata)) throw new IOException("Invalid script header.");
+            if (metadata == null || metadata.Error != null || !BelongsTo(metadata, DatabasePath(connectionString)))
                 throw new IOException("Script metadata changed or belongs to another database. Reopen the definition.");
             string sql = reader.ReadToEnd();
             if (sql != script.Sql) throw new IOException("Script changed while loading. Reopen the definition.");

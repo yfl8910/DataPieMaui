@@ -1,0 +1,105 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.SQLite;
+using System.Globalization;
+using System.Linq;
+
+namespace DataPieCore;
+
+/// <summary>Computes the values of the parameters and local variables before a converted procedure runs.</summary>
+internal static partial class SQLiteProcedureScripts
+{
+    internal static IDbDataParameter[] Bind(Script script, IDataParameter[] supplied, DateTime? executionTime = null)
+    {
+        // All date-derived locals share one snapshot per invocation, including across result sets.
+        DateTime now = executionTime ?? DateTime.Now;
+        var values = SuppliedValues(script.Metadata, supplied);
+        var bound = new List<IDbDataParameter>();
+        var variables = new Dictionary<string, IDbDataParameter>(StringComparer.OrdinalIgnoreCase);
+        void Add(Parameter variable, object value)
+        {
+            var parameter = new SQLiteParameter(variable.Name, variable.Type) { Value = value };
+            bound.Add(parameter);
+            variables.Add(variable.Name, parameter);
+        }
+        foreach (var parameter in script.Metadata.Parameters)
+        {
+            if (!values.TryGetValue(parameter.Name, out var value))
+                value = parameter.HasDefault ? DefaultValue(parameter) : throw new ArgumentException($"Required parameter: {parameter.Name}");
+            Add(parameter, value);
+        }
+        foreach (var local in script.Metadata.Locals)
+            Add(local, AddOffset(local, local.SourceVariable != null ? variables[local.SourceVariable].Value : InitialValue(local, now)) ?? DBNull.Value);
+        foreach (var assignment in script.Metadata.Assignments)
+            if (IsMet(assignment, variables))
+                variables[assignment.Target].Value = (object)Evaluate(assignment.Expression, variables) ?? DBNull.Value;
+        return bound.ToArray();
+    }
+
+    private static Dictionary<string, object> SuppliedValues(Metadata metadata, IDataParameter[] supplied)
+    {
+        var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in supplied ?? Array.Empty<IDataParameter>())
+        {
+            string name = "@" + parameter.ParameterName.TrimStart('@');
+            if (parameter.Direction != ParameterDirection.Input || Find(metadata.Parameters, name) == null)
+                throw new ArgumentException($"Unknown or non-input parameter: {name}");
+            if (!values.TryAdd(name, parameter.Value ?? DBNull.Value))
+                throw new ArgumentException($"Duplicate parameter: {name}");
+        }
+        return values;
+    }
+
+    private static object InitialValue(Parameter local, DateTime now) => local.Initializer switch
+    {
+        null => DefaultValue(local),
+        "GETDATE" => now,
+        "YEAR" => (long)now.Year,
+        "MONTH" => (long)now.Month,
+        "DAY" => (long)now.Day,
+        _ => throw new NotSupportedException($"Unsupported local initializer: {local.Initializer}")
+    };
+
+    private static object AddOffset(Parameter local, object value)
+    {
+        if (value == DBNull.Value || value == null || local.Offset == 0) return value;
+        return local.Type switch
+        {
+            DbType.Int64 => (object)checked(Convert.ToInt64(value, CultureInfo.InvariantCulture) + local.Offset),
+            DbType.Decimal => checked(Convert.ToDecimal(value, CultureInfo.InvariantCulture) + local.Offset),
+            DbType.Double => Convert.ToDouble(value, CultureInfo.InvariantCulture) + local.Offset,
+            _ => throw new NotSupportedException("Initializer arithmetic requires a numeric type.")
+        };
+    }
+
+    // As in SQL Server, a comparison with NULL is not met.
+    private static bool IsMet(ConditionalAssignment assignment, Dictionary<string, IDbDataParameter> variables)
+    {
+        long? left = Evaluate(assignment.Left, variables), right = Evaluate(assignment.Right, variables);
+        if (!left.HasValue || !right.HasValue) return false;
+        return assignment.Operator switch
+        {
+            "=" => left == right, "<>" or "!=" => left != right,
+            "<" => left < right, ">" => left > right, "<=" => left <= right, ">=" => left >= right,
+            _ => throw new NotSupportedException("Unsupported conditional comparison.")
+        };
+    }
+
+    // Adds and subtracts integers and variables. NULL if one of the variables is NULL.
+    private static long? Evaluate(string expression, Dictionary<string, IDbDataParameter> variables)
+    {
+        long total = 0;
+        int sign = 1;
+        foreach (string token in SQLiteViewMigration.Tokenize(expression))
+        {
+            if (token == "+") continue;
+            if (token == "-") { sign = -sign; continue; }
+            object value = IsVariable(token) ? variables[token].Value : token;
+            if (value == null || value == DBNull.Value) return null;
+            total = checked(total + checked(sign * Convert.ToInt64(value, CultureInfo.InvariantCulture)));
+            sign = 1;
+        }
+        return total;
+    }
+}
