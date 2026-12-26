@@ -42,6 +42,9 @@ public static class MigrationMessages
         return text;
     }
 
+    /// <summary>The warnings of a script file, which are joined with " | ".</summary>
+    public static string ChineseList(string messages) => string.Join("；", (messages ?? "").Split(" | ", System.StringSplitOptions.RemoveEmptyEntries).Select(Chinese));
+
     private static readonly (Regex Pattern, string Chinese)[] Patterns = new (string English, string Chinese)[]
     {
         // Default values

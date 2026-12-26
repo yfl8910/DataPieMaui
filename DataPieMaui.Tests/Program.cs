@@ -23,6 +23,7 @@ int passed = 0;
     ("TableStructure", () => TableStructureChecks.Run(root, Test)),
     ("SqlProtection", () => SqlProtectionChecks.Run(root, Test, new TableStructureChecks.NoDesktop())),
     ("Export", () => ExportChecks.Run(root, Test)),
+    ("Workflow", () => WorkflowChecks.Run(root, Test)),
     ("GoScript", () => GoScriptChecks.Run(Test)),
     ("CancelTransfer", () => CancelTransferChecks.Run(root, Test)),
     ("SqlEditor", () => SqlEditorChecks.Run(root, Test)),

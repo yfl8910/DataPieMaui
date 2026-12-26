@@ -137,7 +137,7 @@ internal static class CancelTransferChecks
             var import = new TableEditorImport(session, desktop); import.Options.Batch = true; await import.Options.BrowseAsync();
             try { import.Run(default); throw new Exception("A duplicate key was imported"); } catch (BatchImportException ex) { Check(ex.Message.Contains("Imported: a.csv") && ex.Message.Contains("Failed: b.csv") && import.Attempted, "Failed folder: " + ex.Message); }
             try { import.Run(new CancellationToken(true)); throw new Exception("Not canceled"); } catch (OperationCanceledException) { Check(import.Stopped.English.Contains("1 of 2 files"), "Stopped: " + import.Stopped.English); }
-            File.WriteAllText(bad, "Id,Word\n2,two\n"); Check(import.Run(default) == 2, "The folder did not continue");
+            File.WriteAllText(bad, "Id,Word\n2,two\n"); Check(import.Run(default) == (2, 2), "The folder did not continue");
             import.Options.Batch = false; import.Options.Path = Path.Combine(folder, "missing.csv");
             try { import.Run(default); throw new Exception("A missing file was accepted"); } catch (UserException) { Check(!import.Attempted, "A missing file reached the database"); }
             using var editor = new DataPieMaui.Components.TableEditor { Session = session, Desktop = desktop };

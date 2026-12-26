@@ -17,26 +17,32 @@ namespace DataPieCore
 
     public static class ExcelIO
     {
-        public static void ExcelDataReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
+        public static long ExcelDataReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            ReadExcel(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation), cancellation);
+            long rows = 0;
+            ReadExcel(filePath, worksheetName ?? tableName, reader => rows = BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation), cancellation);
+            return rows;
         }
 
-        public static void MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
+        public static long MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
-            ReadXlsx(filePath, worksheetName ?? tableName, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation), cancellation);
+            long rows = 0;
+            ReadXlsx(filePath, worksheetName ?? tableName, reader => rows = BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation), cancellation);
+            return rows;
         }
 
-        public static void CsvImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, bool sampleCsv = false, CancellationToken cancellation = default)
+        public static long CsvImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, bool sampleCsv = false, CancellationToken cancellation = default)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (dbAccess is null) throw new ArgumentNullException(nameof(dbAccess));
 
-            ReadCsv(filePath, sampleCsv, reader => BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
+            long rows = 0;
+            ReadCsv(filePath, sampleCsv, reader => rows = BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
+            return rows;
         }
 
         internal static string[] ReadImportHeaders(string path, string worksheet, ImportReadOptions options, CancellationToken cancellation = default)
@@ -95,12 +101,12 @@ namespace DataPieCore
             read(reader);
         }
 
-        private static void BulkInsertFile(IDbAccess access, string tableName, IDataReader reader, string filePath, bool validateFieldLengths, CancellationToken cancellation)
+        private static long BulkInsertFile(IDbAccess access, string tableName, IDataReader reader, string filePath, bool validateFieldLengths, CancellationToken cancellation)
         {
             if (validateFieldLengths && access is SqlServerDbAccess sqlServer)
-                sqlServer.BulkInsert(tableName, reader, filePath, cancellation);
+                return sqlServer.BulkInsert(tableName, reader, filePath, cancellation);
             else
-                access.BulkInsert(tableName, reader, cancellation);
+                return access.BulkInsert(tableName, reader, cancellation);
         }
 
         public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default)

@@ -145,6 +145,26 @@ public static class SqlRisk
         return false;
     }
 
+    /// <summary>Whether the SQL may add, change or remove tables, views or procedures. Temporary SQL Server tables do not count.</summary>
+    public static bool MayChangeSchema(string sql, string databaseType)
+    {
+        bool sqlServer = databaseType == DatabaseTypes.SqlServer;
+        List<SQLiteTableSql.Token> tokens;
+        try { tokens = SQLiteTableSql.Tokenize(sql ?? "", sqlServer); }
+        catch (FormatException) { return false; }
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (Variable(tokens, i)) continue;
+            bool definition = tokens[i].Is("CREATE") || tokens[i].Is("ALTER") || tokens[i].Is("DROP") || sqlServer && tokens[i].Text.Equals("sp_rename", StringComparison.OrdinalIgnoreCase);
+            bool into = sqlServer && tokens[i].Is("INTO") && i > 0 && !tokens[i - 1].Is("INSERT") && !tokens[i - 1].Is("MERGE");
+            if (!definition && !into) continue;
+            // The name follows TABLE, or TABLE IF EXISTS.
+            if (sqlServer && tokens.Skip(i + 1).Take(into ? 1 : 4).TakeWhile(t => t.Text != "(").Any(t => t.Text.StartsWith('#'))) continue;
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Whether a SQL Server script contains only statements that read. Unknown statements count as changes.</summary>
     internal static bool ReadsOnly(string sql) => SqlServerScript.Parts(sql ?? "").All(batch => BatchReadsOnly(batch.Text));
 

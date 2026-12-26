@@ -11,11 +11,17 @@ namespace DBUtil;
 
 public sealed record ProcedureParameter(string Name, SqlDbType Type, int Size, byte Precision, byte Scale, ParameterDirection Direction)
 {
+    /// <summary>The type to show instead of that of SQL Server.</summary>
+    public string TypeName { get; init; }
+    /// <summary>Whether the parameter can be omitted. SQL Server does not tell.</summary>
+    public bool? HasDefault { get; init; }
+    /// <summary>The default value. Null means NULL.</summary>
+    public string DefaultText { get; init; }
     public bool Supported => Type is SqlDbType.BigInt or SqlDbType.Int or SqlDbType.SmallInt or SqlDbType.TinyInt or SqlDbType.Bit
         or SqlDbType.Decimal or SqlDbType.Money or SqlDbType.SmallMoney or SqlDbType.Float or SqlDbType.Real
         or SqlDbType.Date or SqlDbType.DateTime or SqlDbType.DateTime2 or SqlDbType.SmallDateTime or SqlDbType.DateTimeOffset or SqlDbType.Time
         or SqlDbType.UniqueIdentifier or SqlDbType.Char or SqlDbType.NChar or SqlDbType.VarChar or SqlDbType.NVarChar or SqlDbType.Text or SqlDbType.NText or SqlDbType.Xml;
-    public string Description => Type is SqlDbType.Decimal ? $"{Type}({Precision},{Scale})" : Size != 0 ? $"{Type}({(Size == -1 ? "max" : Size.ToString())})" : Type.ToString();
+    public string Description => TypeName ?? (Type is SqlDbType.Decimal ? $"{Type}({Precision},{Scale})" : Size != 0 ? $"{Type}({(Size == -1 ? "max" : Size.ToString())})" : Type.ToString());
     public SqlParameter Bind(string mode, string text)
     {
         if (!Supported) throw new InvalidInputException($"{Name}: unsupported parameter type {Type}.", $"{Name}：不支持的参数类型 {Type}。");
@@ -54,7 +60,7 @@ public sealed record ProcedureParameter(string Name, SqlDbType Type, int Size, b
     }
 }
 
-public sealed record ProcedureExecutionResult(int RowsAffected, int ReturnValue, IReadOnlyDictionary<string, object> Outputs);
+public sealed record ProcedureExecutionResult(int RowsAffected, int? ReturnValue, IReadOnlyDictionary<string, object> Outputs);
 
 public partial class SqlServerDbAccess
 {

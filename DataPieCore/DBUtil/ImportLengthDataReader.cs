@@ -13,7 +13,8 @@ namespace DBUtil
         protected override IDataReader Reader { get; }
         private readonly string sourceFile;
         private readonly List<(int Ordinal, int Length)> limits = new();
-        private long rowNumber;
+        /// <summary>The data row being read, without the header.</summary>
+        public long RowNumber { get; private set; }
         private readonly bool[] blankAsNull;
 
         public ImportLengthDataReader(IDataReader reader, IReadOnlyDictionary<string, int> lengthLimits, string sourceFile, IReadOnlyCollection<string> blankAsNullColumns = null)
@@ -37,16 +38,15 @@ namespace DBUtil
         public override bool Read()
         {
             if (!Reader.Read()) return false;
-            if (limits.Count == 0) return true;
-            rowNumber++;
+            RowNumber++;
             foreach (var limit in limits)
             {
                 if (Reader.GetValue(limit.Ordinal) is string value && value.Length > limit.Length)
                 {
                     string column = Reader.GetName(limit.Ordinal);
                     throw new RefusedOperationException(
-                        $"A value is too long for its column. File: {sourceFile ?? "(not provided)"}; data row: {rowNumber} (header not counted); column: {column}; length: {value.Length}; allowed: {limit.Length} (UTF-16 units).",
-                        $"导入字段长度超限。文件：{sourceFile ?? "（未提供）"}；数据行号：{rowNumber}（不含表头）；列名：{column}；实际长度：{value.Length}；允许长度：{limit.Length}（UTF-16 单元）。");
+                        $"A value is too long for its column. File: {sourceFile ?? "(not provided)"}; data row: {RowNumber} (header not counted); column: {column}; length: {value.Length}; allowed: {limit.Length} (UTF-16 units).",
+                        $"导入字段长度超限。文件：{sourceFile ?? "（未提供）"}；数据行号：{RowNumber}（不含表头）；列名：{column}；实际长度：{value.Length}；允许长度：{limit.Length}（UTF-16 单元）。");
                 }
             }
             return true;

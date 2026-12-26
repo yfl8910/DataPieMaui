@@ -28,8 +28,9 @@ internal static partial class SQLiteProcedureScripts
                 throw new IOException("Script metadata changed or belongs to another database. Reopen the definition.");
             string sql = reader.ReadToEnd();
             if (sql != script.Sql) throw new IOException("Script changed while loading. Reopen the definition.");
-            return new(sql, "Converted SQLite script. Saving edits the script file only; parameters, local initializers and conversion warnings are retained. " + string.Join(" | ", metadata.Warnings))
-            { CanEdit = true, Version = Revision(bytes), EditRestriction = "" };
+            string warnings = string.Join(" | ", metadata.Warnings);
+            return new(sql, "Converted SQLite script. Saving edits the script file only; parameters, local initializers and conversion warnings are retained. " + warnings)
+            { ChineseNotice = "这是转换后的 SQLite 脚本。保存只修改脚本文件，参数、变量初始值和转换说明保持不变。" + (warnings.Length == 0 ? "" : "转换说明：" + MigrationMessages.ChineseList(warnings) + "。"), CanEdit = true, Version = Revision(bytes), EditRestriction = "" };
         }
     }
 
@@ -40,14 +41,14 @@ internal static partial class SQLiteProcedureScripts
             SQLiteDefinitionValidator.Prepare(new("Procedure", "", name), draft);
             var current = ReadDefinition(connectionString, name);
             if (current.Version != original.Version || current.Sql != original.Sql)
-                throw new InvalidOperationException("Script changed since it was opened. Reopen it before editing.");
+                throw new RefusedOperationException("Script changed since it was opened. Reopen it before editing.", "脚本在打开后已被修改，请重新打开后再编辑。");
             var script = Load(connectionString, name);
             var parameters = script.Metadata.Parameters.Concat(script.Metadata.Locals).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var statements = SQLiteDefinitionValidator.Statements(draft);
             foreach (var token in statements.SelectMany(s => s))
                 if (token[0] is '@' or ':' or '$' or '?')
                     if (!parameters.Contains(token) || token[0] != '@')
-                        throw new ArgumentException("Unknown parameter or local variable: " + token + ". Edit only the SQL body using existing @parameters.");
+                        throw new InvalidInputException("Unknown parameter or local variable: " + token + ". Edit only the SQL body using existing @parameters.", "没有参数或变量 " + token + "。只能修改 SQL 语句，并使用已有的 @参数。");
             using (var connection = SQLiteConnections.Create(connectionString))
             {
                 connection.Open();

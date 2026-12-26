@@ -10,6 +10,6 @@ public sealed class UserException(string message, string chineseMessage) : Inval
 
 internal static class ExceptionText
 {
-    /// <summary>The Chinese explanation, or the original message when the database or the system reported the error.</summary>
-    public static string Chinese(this Exception ex) => (ex as ILocalizedError)?.ChineseMessage ?? ex.Message;
+    /// <summary>The Chinese explanation, or the original message when the error is not known.</summary>
+    public static string Chinese(this Exception ex) => DatabaseMessages.Chinese(ex);
 }

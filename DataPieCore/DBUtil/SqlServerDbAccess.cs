@@ -88,13 +88,13 @@ namespace DBUtil
 
         #region 批量插入操作
 
-        public bool BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default)
+        public long BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default)
             => BulkInsert(tableName, reader, null, false, cancellation);
 
-        public bool BulkInsert(string tableName, IDataReader reader, string sourceFile, System.Threading.CancellationToken cancellation = default)
+        public long BulkInsert(string tableName, IDataReader reader, string sourceFile, System.Threading.CancellationToken cancellation = default)
             => BulkInsert(tableName, reader, sourceFile, true, cancellation);
 
-        private bool BulkInsert(string tableName, IDataReader reader, string sourceFile, bool validateFieldLengths, System.Threading.CancellationToken cancellation)
+        private long BulkInsert(string tableName, IDataReader reader, string sourceFile, bool validateFieldLengths, System.Threading.CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
@@ -136,9 +136,10 @@ namespace DBUtil
             {
                 using var transaction = connection.BeginTransaction();
                 using var insert = new SqlCommand($"INSERT INTO {destination} DEFAULT VALUES", connection, transaction);
-                while (reader.Read()) { cancellation.ThrowIfCancellationRequested(); insert.ExecuteNonQuery(); }
+                long count = 0;
+                while (reader.Read()) { cancellation.ThrowIfCancellationRequested(); insert.ExecuteNonQuery(); count++; }
                 transaction.Commit();
-                return true;
+                return count;
             }
             using var bulkTransaction = connection.BeginTransaction();
             using var bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.Default, bulkTransaction)
@@ -149,14 +150,25 @@ namespace DBUtil
             };
             AddColumnMappings(bulkCopy, reader, destinationColumns);
             // Keep the provider reader visible to SqlBulkCopy when no value transformations are needed.
-            if (reader is System.Data.Common.DbDataReader providerReader
-                && lengthLimits.Count == 0 && blankAsNullColumns.Count == 0)
-                Write(null, providerReader);
-            else
-                Write(new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns), null);
+            ImportLengthDataReader checkedReader = null;
+            try
+            {
+                if (reader is System.Data.Common.DbDataReader providerReader
+                    && lengthLimits.Count == 0 && blankAsNullColumns.Count == 0)
+                    Write(null, providerReader);
+                else
+                    Write(checkedReader = new ImportLengthDataReader(reader, lengthLimits, sourceFile, blankAsNullColumns), null);
+            }
+            catch (Exception ex) when (DatabaseMessages.WrongType(ex) is { } wrong)
+            {
+                var (location, chineseLocation) = checkedReader == null ? ("", "") : ($"data row {checkedReader.RowNumber} (header not counted), ", $"第 {checkedReader.RowNumber} 行数据（不含表头），");
+                throw new RefusedOperationException($"Import into {tableName} failed at {location}column {wrong.Column}: \"{wrong.Value}\" is not a valid {wrong.Type} value.",
+                    $"导入 {tableName} 失败，出错位置：{chineseLocation}{wrong.Column} 列。原因：“{wrong.Value}”不是有效的 {wrong.Type} 值。", ex);
+            }
             cancellation.ThrowIfCancellationRequested();
+            long rowsCopied = bulkCopy.RowsCopied64;
             bulkTransaction.Commit();
-            return true;
+            return rowsCopied;
 
             // SqlBulkCopy cannot be stopped while it waits for the table. This takes the same lock before, without locking any row.
             void LockForWriting()

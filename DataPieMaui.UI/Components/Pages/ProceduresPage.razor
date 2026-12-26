@@ -3,7 +3,7 @@
 @using DataPieMaui.Services.Shared
 @inherits WorkspacePageBase
 <section class="card">
-    @if (IsSqlServer)
+    @if (ShowTabs)
     {
         <div class="tabs" aria-label="@L("Procedure types", "存储过程类型")">
             <button class="@(!ParameterizedTab ? "active" : "")" aria-pressed="@Aria(!ParameterizedTab)" @onclick='() => ChangeTab("WithoutParameters")'>@L("Without parameters", "无参数")</button>
@@ -49,9 +49,11 @@
 </section>
 
 @code {
-    private bool IsSqlServer => Model.State.DatabaseType == DatabaseTypes.SqlServer;
-    private bool ParameterizedTab => IsSqlServer && Form.ProcedureTab == "WithParameters";
-    private IEnumerable<SelectableObject> TabProcedures => Procedures.Where(p => !IsSqlServer || (p.DefinitionObject?.HasParameters == true) == ParameterizedTab);
+    // SQLite only has converted procedures, and often none with parameters.
+    private bool ShowTabs => Model.State.DatabaseType == DatabaseTypes.SqlServer || Procedures.Any(HasParameters);
+    private static bool HasParameters(SelectableObject item) => item.DefinitionObject?.HasParameters == true;
+    private bool ParameterizedTab => ShowTabs && Form.ProcedureTab == "WithParameters";
+    private IEnumerable<SelectableObject> TabProcedures => Procedures.Where(p => HasParameters(p) == ParameterizedTab);
     public List<SelectableObject> VisibleProcedures => TabProcedures.Where(p => p.DisplayName.Contains(Form.ProcedureSearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
     public void ChangeTab(string tab)
     {
@@ -72,6 +74,6 @@
     }
 
     public Task RunProceduresAsync() => ParameterizedTab ? Task.CompletedTask : Context.ProcedureActions.RunProceduresAsync(
-        Procedures.Where(x => x.Selected && (!IsSqlServer || x.DefinitionObject?.HasParameters != true))
+        Procedures.Where(x => x.Selected && !HasParameters(x))
             .Select(x => x.DefinitionObject ?? throw new InvalidOperationException(L("Procedure metadata is missing. Reconnect.", "缺少存储过程的元数据，请重新连接。"))).ToArray());
 }

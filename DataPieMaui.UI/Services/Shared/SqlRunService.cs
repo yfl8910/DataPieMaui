@@ -50,6 +50,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
             if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
             if (results is { OnlyChanged: true, Affected: { } affected }) await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, affected, SqlHistoryEntry.Changed);
             else await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, results.Items.Sum(item => item.TotalRows));
+            await RefreshObjectsAsync(sql);
         }
         catch (OperationCanceledException)
         {
@@ -62,6 +63,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
             query.ErrorPlace = SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start);
             State.SetStatus("Query failed.", "查询失败，请查看消息。");
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
+            await RefreshObjectsAsync(sql, ex);
         }
     });
 
@@ -143,6 +145,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
             query.ErrorPlace = SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start);
             State.SetStatus("SQL execution failed.", "SQL 执行失败，请查看消息。");
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
+            await RefreshObjectsAsync(sql, ex);
             return;
         }
         finally { query.Executing = false; }
@@ -152,8 +155,17 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, Math.Max(count, 0), SqlHistoryEntry.Changed);
         State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {count:N0} rows affected{(saved == null ? "" : ". Backup: " + saved)}",
             $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{(saved == null ? "" : "备份：" + saved)}");
+        await RefreshObjectsAsync(sql);
     });
 
+    /// <summary>Shows new and removed objects on the other pages. After an error, statements that ran before it may have changed some.</summary>
+    private async Task RefreshObjectsAsync(string sql, Exception? error = null)
+    {
+        // Reading the objects again would wait for a lost connection.
+        if (error is not (null or SQLiteException or Microsoft.Data.SqlClient.SqlException { Class: < 20 }) || !SqlRisk.MayChangeSchema(sql, Type)) return;
+        try { await Context.RefreshSchemaAsync(); }
+        catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("The objects were not read again after running SQL: {0}", ex); }
+    }
 
     /// <summary>Asks before running the SQL. Warnings replace the ordinary question.</summary>
     private Task<bool> ConfirmAsync(IReadOnlyList<SqlWarning> warnings, BackupOption? backup, string sql,

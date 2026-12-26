@@ -97,8 +97,8 @@
             }
         </div>
         <footer class="statusbar" aria-live="polite">
-            <span class="status-dot @(Controller.Context.State.Busy ? "working" : "")"></span>
-            <span class="status-text">@L(Controller.Context.State.Status, Controller.Context.State.ChineseStatus ?? Controller.Context.State.Status)</span>
+            <span class="status-dot @(Controller.Context.State.Busy && !WaitingForUser ? "working" : "")"></span>
+            <span class="status-text">@(WaitingForUser ? L("Continue in the open window.", "请在打开的窗口中操作。") : L(Controller.Context.State.Status, Controller.Context.State.ChineseStatus ?? Controller.Context.State.Status))</span>
             @if (Tabs.Active == null && Controller.Context.Section == "Query" && Queries.Closed != null && Queries.ClosedStatusVersion == Controller.Context.State.StatusVersion)
             {
                 <button data-restore-query @onclick="RestoreQuery">@L("Undo", "撤销关闭")</button>
@@ -138,6 +138,9 @@
     private LoggedErrorBoundary? boundary;
     private WorkspaceTabs Tabs => Controller.Tabs;
     private SqlQueryTabs Queries => Controller.Context.SqlWorkbench.Queries;
+    /// <summary>Whether the operation waits for the user in a window instead of working.</summary>
+    private bool WaitingForUser => Controller.Context is { Dialogs.Current: { } dialog } context && dialog.Form is not IDialogTask { Running: true }
+        && context.State.Status.EndsWith('…') && !context.State.Converting && !context.Operations.CanCancel && !context.Preview.IsRunning;
     private void RestoreQuery()
     {
         Queries.Restore();

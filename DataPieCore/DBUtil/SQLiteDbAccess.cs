@@ -3,6 +3,8 @@ using System.Data.Common;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.SQLite;
+using System.Globalization;
 using System.Linq;
 using DataPieCore;
 
@@ -69,7 +71,7 @@ namespace DBUtil
         }
 
 
-        public bool BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default)
+        public long BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default)
         {
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             if (string.IsNullOrWhiteSpace(tableName)) throw new ArgumentException(nameof(tableName));
@@ -81,6 +83,7 @@ namespace DBUtil
             if (connection.State != ConnectionState.Open) connection.Open();
             using var transaction = connection.BeginTransaction();
             var blankAsNull = new bool[names.Length];
+            var kinds = new ImportKind[names.Length];
             var primaryKeys = new List<(string Name, string Type)>();
             var destinationColumns = new Dictionary<string, (string Name, string Type)>(StringComparer.OrdinalIgnoreCase);
             using (var schema = connection.CreateCommand())
@@ -115,6 +118,7 @@ namespace DBUtil
                 if (!matchedNames.Add(destination.Name)) throw new RefusedOperationException($"Multiple source columns match destination column '{destination.Name}'.", $"文件中有多个列对应目标表的“{destination.Name}”列，请只保留一个。");
                 matched.Add(i);
                 blankAsNull[i] = NumericOrDateColumn(destination.Type);
+                kinds[i] = ImportKindOf(destination.Type);
             }
             if (matched.Count == 0) throw new DataPieCore.RefusedOperationException("No matching columns were found in the destination table.", "文件中没有与目标表同名的字段。请检查文件首行的字段名和所选的目标表。");
             var ordinals = matched.Where(i => !string.Equals(names[i], identity, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -132,7 +136,7 @@ namespace DBUtil
                 command.Parameters.Add(parameters[i]);
             }
             command.Prepare();
-            int rowNumber = 0;
+            long rowNumber = 0;
             while (reader.Read())
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -145,6 +149,7 @@ namespace DBUtil
                         column = ordinals[i];
                         var value = reader.GetValue(column) ?? DBNull.Value;
                         if (blankAsNull[column] && value is string text && string.IsNullOrWhiteSpace(text)) value = DBNull.Value;
+                        if (value != DBNull.Value) value = CheckValue(value, kinds[column]);
                         // SQLiteParameter retains inferred types; each row may contain a different CLR type.
                         parameters[i].ResetDbType();
                         parameters[i].Value = value;
@@ -156,13 +161,81 @@ namespace DBUtil
                 {
                     var (location, chineseLocation) = column >= 0 ? (", column " + names[column], $"，{names[column]} 列") : ("", "");
                     throw new RefusedOperationException($"Import into {tableName} failed at data row {rowNumber} (header not counted){location}: {ex.Message}",
-                        $"导入 {tableName} 失败，出错位置：第 {rowNumber} 行数据（不含表头）{chineseLocation}。原因：{ex.Message}", ex);
+                        $"导入 {tableName} 失败，出错位置：第 {rowNumber} 行数据（不含表头）{chineseLocation}。原因：{DatabaseMessages.Chinese(ex)}", ex);
                 }
             }
             cancellation.ThrowIfCancellationRequested();
             transaction.Commit();
-            return true;
+            return rowNumber;
         }
+
+        private enum ImportKind { Any, Integer, Number, Date, Time }
+        // Booleans are left out: SQLite stores them in several forms.
+        private static ImportKind ImportKindOf(string declaredType)
+        {
+            var type = declaredType.ToUpperInvariant();
+            if (type.Contains("INT")) return ImportKind.Integer;
+            if (!NumericOrDateColumn(type)) return ImportKind.Any;
+            if (type.Contains("DATE") || type.Contains("TIMESTAMP")) return ImportKind.Date;
+            if (type.Contains("TIME")) return ImportKind.Time;
+            return new[] { "REAL", "FLOA", "DOUB", "DEC", "NUMERIC", "NUMBER", "MONEY" }.Any(type.Contains) ? ImportKind.Number : ImportKind.Any;
+        }
+
+        /// <summary>The value to store. A value that could not be read later is refused.</summary>
+        private static object CheckValue(object value, ImportKind kind)
+        {
+            if (kind is ImportKind.Date or ImportKind.Time) return ReadableDate(value, kind);
+            if (kind != ImportKind.Any) CheckNumber(value, kind);
+            return value;
+        }
+
+        private static readonly string[] Times = { " HH:mm", " HH:mm:ss", " HH:mm:ss.FFFFFFF", "'T'HH:mm", "'T'HH:mm:ss", "'T'HH:mm:ss.FFFFFFF" };
+        private static readonly string[] IsoDates = Times.Select(time => "yyyy-MM-dd" + time).Prepend("yyyy-MM-dd").ToArray();
+        // The year comes first, so that day and month cannot be confused.
+        private static readonly string[] OtherDates = new[] { "yyyy-M-d", "yyyy/M/d", "yyyy.M.d", "yyyy年M月d日" }
+            .SelectMany(day => Times.Select(time => day + time.Replace("HH", "H")).Prepend(day)).ToArray();
+
+        // One value that SQLite cannot read as a date makes every query of the table fail.
+        private static object ReadableDate(object value, ImportKind kind)
+        {
+            if (value is DateTime or DateTimeOffset or TimeSpan) return value;
+            string text = Convert.ToString(value, CultureInfo.InvariantCulture).Trim();
+            if (DateTime.TryParseExact(text, IsoDates, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return text;
+            if (DateTime.TryParseExact(text, OtherDates, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                return date.ToString(text.Contains(':') ? "yyyy-MM-dd HH:mm:ss.FFFFFFF" : "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (kind == ImportKind.Time && DateTime.TryParseExact(text, new[] { "H:mm", "H:mm:ss", "H:mm:ss.FFFFFFF" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+                return time.ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture);
+            // Compact dates and time zones are left as they are. A time alone would read as a time of today.
+            if (text.Length >= 8 && text.Take(4).All(char.IsAsciiDigit))
+                try { SQLiteConvert.ToDateTime(text, SQLiteDateFormats.ISO8601, DateTimeKind.Unspecified, null); return value; }
+                catch (FormatException) { }
+            throw kind == ImportKind.Time
+                ? new FieldValueException($"\"{text}\" is not a valid time. Write times like 13:45:00.", $"“{text}”不是有效的时间，请使用 13:45:00 这样的写法。", null)
+                : new FieldValueException($"\"{text}\" is not a valid date. Write dates like 2026-01-31.", $"“{text}”不是有效的日期，请使用 2026-01-31 这样的写法。", null);
+        }
+
+        // SQLite would keep other values as text, which later reads as 0.
+        private static void CheckNumber(object value, ImportKind kind)
+        {
+            if (value is string text)
+            {
+                if (kind == ImportKind.Integer && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) return;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) || !double.IsFinite(number))
+                    throw new FieldValueException($"\"{text}\" is not a number.", $"“{text}”不是数字。", null);
+                if (kind == ImportKind.Integer) CheckWhole(number, text);
+            }
+            else if (value is DateTime date)
+                throw new FieldValueException($"{date:yyyy-MM-dd HH:mm:ss} is a date, not a number.", $"{date:yyyy-MM-dd HH:mm:ss} 是日期，不是数字。", null);
+            else if (kind == ImportKind.Integer && value is double or float or decimal)
+                CheckWhole(Convert.ToDouble(value, CultureInfo.InvariantCulture), Convert.ToString(value, CultureInfo.InvariantCulture));
+        }
+
+        private static void CheckWhole(double number, string text)
+        {
+            if (number != Math.Truncate(number)) throw new FieldValueException($"{text} is not a whole number.", $"{text} 不是整数。", null);
+            if (Math.Abs(number) >= 9223372036854775808d) throw new FieldValueException($"{text} is too large for a whole number.", $"{text} 超出整数范围。", null);
+        }
+
         private static bool NumericOrDateColumn(string declaredType)
         {
             var type = declaredType.ToUpperInvariant();

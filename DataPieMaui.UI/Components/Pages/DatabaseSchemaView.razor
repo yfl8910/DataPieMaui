@@ -97,7 +97,7 @@
                 @if (selected.Kind == "Procedure") { <button @onclick="Browser.RunSelectedProcedureAsync">@L("Run", "运行")</button> }
                 <button @onclick="Browser.ShowDefinitionAsync">@L("View definition", "查看定义")</button>
             </div>
-            @if (selected.Kind == "Procedure" && Type == DatabaseTypes.SqlServer) { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
+            @if (selected.Kind == "Procedure") { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
         }
         @if (Browser.AwaitingPreview)
         {

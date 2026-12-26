@@ -1,10 +1,11 @@
 @inherits DialogFormView<ProcedureExecutionSession>
 @using DataPieMaui.Services.Shared
 <p>@L("Database:", "数据库：") <strong>@Form.Database</strong><br />@L("Procedure:", "存储过程：") <strong>@Form.Target.DisplayName</strong></p>
+@if (Form.Skipped.Length > 0) { <p class="callout">@L("Some statements were left out when this procedure was converted: " + Form.Skipped, "转换时有部分语句没有保留：" + DataPieCore.MigrationMessages.ChineseList(Form.Skipped))</p> }
 @if (!string.IsNullOrEmpty(Form.Error)) { <p class="callout danger" role="alert">@L(Form.Error, Form.ChineseError)</p> }
 @if (Form.Result is { } result)
 {
-    <p role="status">@L($"Completed in {Form.ElapsedSeconds:F1} s. Return value: {result.ReturnValue}. Rows affected:", $"执行完成，耗时 {Form.ElapsedSeconds:F1} 秒。返回值：{result.ReturnValue}。受影响的行数：") @(result.RowsAffected < 0 ? L("Not reported", "未报告") : result.RowsAffected.ToString()).</p>
+    <p role="status">@L($"Completed in {Form.ElapsedSeconds:F1} s.{(result.ReturnValue is { } code ? $" Return value: {code}." : "")} Rows affected:", $"执行完成，耗时 {Form.ElapsedSeconds:F1} 秒。{(result.ReturnValue is { } value ? $"返回值：{value}。" : "")}受影响的行数：") @(result.RowsAffected < 0 ? L("Not reported", "未报告") : result.RowsAffected.ToString()).</p>
     @foreach (var output in result.Outputs) { <p><strong>@output.Key:</strong> @(output.Value is null or DBNull ? "NULL" : Convert.ToString(output.Value, System.Globalization.CultureInfo.InvariantCulture))</p> }
     <p class="muted">@L("Result sets are not displayed in this execution window.", "此执行窗口仅显示运行状态和输出参数。")</p>
 }
@@ -16,13 +17,20 @@ else if (Form.Reviewing)
 }
 else
 {
+    @if (Form.RollsBack)
+    {
+        <p class="muted">@L("Enter the values. Empty text is an empty string; choose NULL for no value. Use ISO dates and a decimal point.", "请填写参数值。空文本表示空字符串，没有值请选择 NULL。日期使用 ISO 格式（如 2026-01-31），小数使用点号。")</p>
+    }
+    else
+    {
     <p class="muted">@L("Choose Value, NULL, or Omit (server default if available). Empty text is an empty string. Use ISO dates and a decimal point. OUTPUT parameters can also accept an initial value.", "请选择输入值、NULL 或省略（如有服务器默认值则使用默认值）。空文本表示空字符串。日期使用 ISO 格式，小数使用点号。OUTPUT 参数也可以提供初始值。")</p>
+    }
     @if (!Form.Supported) { <p class="callout danger">@L("This procedure has unsupported parameter types. Execution from this window is unavailable.", "此存储过程含有不受支持的参数类型，无法在此窗口执行。")</p> }
     @foreach (var input in Form.Inputs)
     {
         <div class="procedure-parameter">
-            <label>@input.Parameter.Name · @input.Parameter.Description · @input.Parameter.Direction
-                <select @bind="input.Mode" disabled="@(!input.Parameter.Supported)"><option value="Value">@L("Value", "值")</option><option value="NULL">NULL</option><option value="Omit">@L("Omit (default if available)", "省略（如有默认值则使用）")</option></select>
+            <label>@input.Parameter.Name · @input.Parameter.Description@(input.Parameter.Direction == System.Data.ParameterDirection.Input ? "" : " · OUTPUT")
+                <select @bind="input.Mode" disabled="@(!input.Parameter.Supported)"><option value="Value">@L("Value", "值")</option><option value="NULL">NULL</option>@if (input.CanOmit) { <option value="Omit">@L(input.OmitText.English, input.OmitText.Chinese)</option> }</select>
             </label>
             @if (input.Mode == "Value") { <label>@L($"Value for {input.Parameter.Name}", $"{input.Parameter.Name} 的值")<input @bind="input.Text" @bind:event="oninput" disabled="@(!input.Parameter.Supported)" autocomplete="off" /></label> }
         </div>

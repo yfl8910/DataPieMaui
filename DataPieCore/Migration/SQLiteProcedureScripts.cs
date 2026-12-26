@@ -124,7 +124,7 @@ internal static partial class SQLiteProcedureScripts
         {
             using var reader = File.OpenText(Path.Combine(folder, name + ".txt"));
             if (TryReadMetadata(reader.ReadLine(), out var metadata) && metadata.Error == null && BelongsTo(metadata, database))
-                result.Add(new Proc { Name = name, ScriptWarning = string.Join(" | ", metadata.Warnings) });
+                result.Add(new Proc { Name = name, HasParameters = metadata.Parameters.Count > 0, ScriptWarning = string.Join(" | ", metadata.Warnings) });
         }
         return result;
     }

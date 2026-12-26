@@ -16,7 +16,8 @@ namespace DBUtil
         int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default);
 
         /// <summary>Adds all rows of the reader to a table. Nothing is added when a row fails or the import is canceled.</summary>
-        bool BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default);
+        /// <summary>Adds all rows, or none when a row is refused. Returns the number of rows.</summary>
+        long BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default);
 
         IDataReader GetDataReader(string strSql, System.Threading.CancellationToken cancellation = default);
 

@@ -11,6 +11,8 @@ internal sealed class BatchImportProgress(string[] files)
 {
     private int next;
     public int Count => files.Length;
+    /// <summary>The rows imported so far.</summary>
+    public long Rows { get; private set; }
 
     /// <summary>What to say when the user stops the import.</summary>
     public (string English, string Chinese) Stopped => next == 0 ? WorkspaceOperationRunner.ImportStopped
@@ -26,13 +28,13 @@ internal sealed class BatchImportProgress(string[] files)
         return new(paths);
     }
 
-    public void Run(Action<string> import, Action<int, int, string>? progress = null)
+    public void Run(Func<string, long> import, Action<int, int, string>? progress = null)
     {
         while (next < files.Length)
         {
             string path = files[next];
             progress?.Invoke(next + 1, files.Length, Path.GetFileName(path));
-            try { import(path); }
+            try { Rows += import(path); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 static string Names(IEnumerable<string> paths, string empty) => string.Join(", ", paths.Select(Path.GetFileName).DefaultIfEmpty(empty));

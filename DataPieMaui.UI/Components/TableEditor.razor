@@ -217,8 +217,9 @@ else if (DialogOpen)
         {
             try
             {
-                int count = await RunCancelableAsync(import.Run, ("Cancel import", "取消导入"));
-                importOpen = false; message = L($"Imported {count} file(s). Current search remains applied.", $"已导入 {count} 个文件，当前搜索条件仍有效。");
+                var (files, rows) = await RunCancelableAsync(import.Run, ("Cancel import", "取消导入"));
+                importOpen = false; message = files == 1 ? L($"Imported {rows:N0} rows. Current search remains applied.", $"已导入 {rows:N0} 行，当前搜索条件仍有效。")
+                    : L($"Imported {rows:N0} rows from {files:N0} files. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，当前搜索条件仍有效。");
             }
             catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
             catch (Exception ex) { dialogError = L(ex); }

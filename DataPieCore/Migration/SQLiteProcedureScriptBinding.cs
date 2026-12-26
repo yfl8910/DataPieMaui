@@ -26,7 +26,7 @@ internal static partial class SQLiteProcedureScripts
         foreach (var parameter in script.Metadata.Parameters)
         {
             if (!values.TryGetValue(parameter.Name, out var value))
-                value = parameter.HasDefault ? DefaultValue(parameter) : throw new ArgumentException($"Required parameter: {parameter.Name}");
+                value = parameter.HasDefault ? DefaultValue(parameter) : throw new InvalidInputException($"Required parameter: {parameter.Name}", $"请填写参数 {parameter.Name}。");
             Add(parameter, value);
         }
         foreach (object step in Steps(script.Metadata))

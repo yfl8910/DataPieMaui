@@ -9,7 +9,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         .SingleOrDefault(p => p.Kind == "Procedure" && p.Schema == target.Schema && p.Name == target.Name)
         ?? throw new UserException("The procedure is no longer available. Refresh the schema.", "此存储过程已不存在，请刷新对象列表。");
 
-    public Task RunSingleAsync(DefinitionObject target) => target.HasParameters && Type == DatabaseTypes.SqlServer
+    public Task RunSingleAsync(DefinitionObject target) => target.HasParameters
         ? RunWithParametersAsync(target) : RunProceduresAsync(new[] { target });
 
     public Task RunWithParametersAsync(DefinitionObject target) => RunAsync("Load procedure parameters", async watch =>
@@ -17,42 +17,55 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         Database.EnsureWritable();
         var connection = Database.Connection;
         target = Resolve(target);
-        if (connection?.DatabaseType != DatabaseTypes.SqlServer || !target.HasParameters) return;
-        var parameters = await Task.Run(() =>
+        if (connection == null || !target.HasParameters) return;
+        bool sqlite = connection.DatabaseType == DatabaseTypes.SQLite;
+        var (parameters, skipped) = await Task.Run(() =>
         {
-            using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, DatabaseTypes.SqlServer);
-            return access.ReadProcedureParameters(target);
+            using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+            return access is SQLiteDbAccess file
+                ? (file.ReadProcedureParameters(target), file.GetProcs().FirstOrDefault(p => p.Name == target.Name)?.ScriptWarning ?? "")
+                : (((SqlServerDbAccess)access).ReadProcedureParameters(target), "");
         });
-        var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection.ConnectionString);
-        var session = new ProcedureExecutionSession(builder.DataSource + " / " + builder.InitialCatalog, target, parameters, async (values, cancellation) =>
+        var session = new ProcedureExecutionSession(DatabaseLabel(connection), target, parameters, async (values, cancellation) =>
         {
             if (!ReferenceEquals(connection, Database.Connection)) throw new UserException("Connection changed. Reopen this window.", "数据库连接已变化，请重新打开此窗口。");
             State.SetStatus($"Running procedure {target.DisplayName}…", $"正在运行存储过程 {target.DisplayName}…");
             return await Task.Run(() =>
             {
-                using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection.ConnectionString, DatabaseTypes.SqlServer);
-                return access.ExecuteProcedure(target, parameters, values, cancellation);
+                using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+                return access is SQLiteDbAccess file ? file.ExecuteProcedure(target, parameters, values, cancellation)
+                    : ((SqlServerDbAccess)access).ExecuteProcedure(target, parameters, values, cancellation);
             });
-        });
+        }) { RollsBack = sqlite, Skipped = skipped };
+        // The status bar no longer says that the procedure is running.
+        session.BecameIdle += Context.Notify;
         await Dialogs.ShowAsync(session);
         if (session.Result != null)
             State.SetStatus($"Procedure {target.DisplayName} completed in {session.ElapsedSeconds:F1} s.",
                 $"存储过程 {target.DisplayName} 已完成，耗时 {session.ElapsedSeconds:F1} 秒。");
         else if (session.Canceled)
-            State.SetStatus($"Procedure {target.DisplayName} was canceled. Check the database before retrying.",
-                $"已取消运行存储过程 {target.DisplayName}，重试前请检查数据库。");
+            State.SetStatus($"Procedure {target.DisplayName} was canceled. " + (sqlite ? "Nothing was changed." : "Check the database before retrying."),
+                $"已取消运行存储过程 {target.DisplayName}，" + (sqlite ? "未修改任何数据。" : "重试前请检查数据库。"));
         else if (session.Error.Length > 0)
-            State.SetStatus($"Procedure {target.DisplayName} was not completed. Check the database before retrying.",
-                $"存储过程 {target.DisplayName} 未完成。重试前请检查数据库。");
+            State.SetStatus($"Procedure {target.DisplayName} was not completed. " + (sqlite ? "Nothing was changed." : "Check the database before retrying."),
+                $"存储过程 {target.DisplayName} 未完成。" + (sqlite ? "未修改任何数据。" : "重试前请检查数据库。"));
         else
             State.SetStatus("Procedure execution canceled.", "已取消运行存储过程。");
     });
+
+    private static string DatabaseLabel(DatabaseConnectionInfo connection)
+    {
+        if (connection.DatabaseType == DatabaseTypes.SQLite)
+            return Path.GetFileName(new System.Data.SQLite.SQLiteConnectionStringBuilder(connection.ConnectionString).DataSource);
+        var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection.ConnectionString);
+        return builder.DataSource + " / " + builder.InitialCatalog;
+    }
 
     public Task RunProceduresAsync(IReadOnlyList<DefinitionObject> targets) => RunAsync("Run stored procedures", async watch =>
     {
         Database.EnsureWritable();
         var selected = targets.Select(Resolve).ToArray();
-        if (Type == DatabaseTypes.SqlServer && selected.Any(p => p.HasParameters)) throw new UserException("Use the parameter dialog for procedures with parameters.", "带参数的存储过程请使用“带参数运行”。");
+        if (selected.Any(p => p.HasParameters)) throw new UserException("Use the parameter dialog for procedures with parameters.", "带参数的存储过程请使用“带参数运行”。");
         var names = selected.Select(p => Type == DatabaseTypes.SqlServer ? SqlServerDbAccess.QualifiedProcedureName(p) : p.Name).ToArray();
         if (names.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");
         string displayNames = string.Join(", ", selected.Select(p => p.DisplayName));
@@ -106,7 +119,8 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
                     ? sqlite ? (chinese ? "已取消，未修改数据" : "Canceled; nothing was changed") : (chinese ? "已取消，未提交的事务已撤销，请核对已产生的更改" : "Canceled; an uncommitted transaction was rolled back, check for changes")
                     : item.Failure != null
                     ? (chinese ? "失败，请核对已产生的更改：" + item.Failure.Chinese() : "Failed; check for changes: " + item.Failure.Message)
-                    : string.IsNullOrEmpty(item.Warning) ? (chinese ? "成功" : "Succeeded") : item.Warning))
+                    : string.IsNullOrEmpty(item.Warning) ? (chinese ? "成功" : "Succeeded")
+                    : chinese ? "已跳过部分语句：" + MigrationMessages.ChineseList(item.Warning) : "Some statements were left out: " + item.Warning))
                 .Concat(selected.Skip(outcomes.Count).Select(item => item.DisplayName + (chinese ? " · 未执行" : " · Not run"))));
             if (canceled) State.SetStatus("Running the procedures was canceled.", "已取消运行存储过程。");
             else State.SetStatus(failed ? "Procedure batch stopped on failure." : "Procedures completed with skipped SQL statements.",

@@ -32,14 +32,15 @@ public sealed class TableActionService(WorkspaceContext context)
 
     internal async Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch)
     {
+        long rows = 0;
         await context.Operations.ImportAsync(cancellation =>
         {
             table = Resolve(table);
             using var access = context.Database.OpenAccess();
-            DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, readOptions, cancellation);
+            rows = DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, readOptions, cancellation);
         });
         watch.Stop();
-        context.State.SetStatus($"Import completed · {watch.Elapsed.TotalSeconds:F1} s.", $"数据导入完成 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
+        context.State.SetStatus($"Import completed · {rows:N0} rows · {watch.Elapsed.TotalSeconds:F1} s.", $"数据导入完成 · 共 {rows:N0} 行 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
     }
 
     internal bool HasPendingBatch(string folder, string table)
@@ -92,8 +93,8 @@ public sealed class TableActionService(WorkspaceContext context)
         }, () => batch.Stopped);
         batches.Remove(key);
         watch.Stop();
-        context.State.SetStatus($"Batch import completed · {batch.Count:N0} files · {watch.Elapsed.TotalSeconds:F1} s.",
-            $"批量导入完成 · {batch.Count:N0} 个文件 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
+        context.State.SetStatus($"Batch import completed · {batch.Count:N0} files · {batch.Rows:N0} rows · {watch.Elapsed.TotalSeconds:F1} s.",
+            $"批量导入完成 · {batch.Count:N0} 个文件 · 共 {batch.Rows:N0} 行 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
     }
 
     public Task ExportExcelAsync(TableStruct table) => context.Operations.RunAsync("Export data", async watch =>

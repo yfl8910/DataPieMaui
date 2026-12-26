@@ -13,28 +13,29 @@ internal sealed class TableEditorImport(TableEditorSession session, IDesktopServ
     public bool Attempted { get; private set; }
     public (string English, string Chinese) Stopped => batch?.Stopped ?? WorkspaceOperationRunner.ImportStopped;
 
-    /// <summary>Returns the number of files.</summary>
-    public int Run(CancellationToken cancellation)
+    /// <summary>Returns the number of files and rows.</summary>
+    public (int Files, long Rows) Run(CancellationToken cancellation)
     {
         Attempted = false;
         batch = null;
         if (!Options.Batch)
         {
             if (!File.Exists(Options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
-            ImportFile(Options.Path);
-            return 1;
+            return (1, ImportFile(Options.Path));
         }
         string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Options.Folder));
         if (!batches.TryGetValue(folder, out batch))
             batches.Add(folder, batch = BatchImportProgress.Open(folder));
         batch.Run(ImportFile);
         batches.Remove(folder);
-        return batch.Count;
+        return (batch.Count, batch.Rows);
 
-        void ImportFile(string path)
+        long ImportFile(string path)
         {
             Attempted = true;
-            session.Import((access, target, table) => DatabaseOperations.Import(path, target, access, Options.ValidateLengths, table, Options.ReadOptions, cancellation));
+            long rows = 0;
+            session.Import((access, target, table) => rows = DatabaseOperations.Import(path, target, access, Options.ValidateLengths, table, Options.ReadOptions, cancellation));
+            return rows;
         }
     }
 }

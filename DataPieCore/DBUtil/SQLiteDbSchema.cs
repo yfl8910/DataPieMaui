@@ -86,6 +86,8 @@ namespace DBUtil
             transaction.Commit();
             return saved;
         }
+        private static DefinitionObject ProcedureObject(Proc procedure) => new("Procedure", "", procedure.Name) { HasParameters = procedure.HasParameters };
+
         public DbSchema ShowDbSchema()
         {
             DbSchema dbs = new DbSchema
@@ -95,7 +97,7 @@ namespace DBUtil
                 ViewNames = ShowViews(),
                 Procedures = GetProcs()
             };
-            dbs.DefinitionObjects = dbs.ViewNames.Select(name => new DefinitionObject("View", "main", name)).Concat(dbs.Procedures.Select(p => new DefinitionObject("Procedure", "", p.Name))).ToArray();
+            dbs.DefinitionObjects = dbs.ViewNames.Select(name => new DefinitionObject("View", "main", name)).Concat(dbs.Procedures.Select(ProcedureObject)).ToArray();
             return dbs;
         }
 
@@ -105,7 +107,7 @@ namespace DBUtil
             var schema = new DbSchema { Name = conn.Database, Tables = new(), ViewNames = new() };
             using (var command = conn.CreateCommand())
             {
-                command.CommandText = "SELECT name, type FROM main.sqlite_master WHERE type IN ('table','view')";
+                command.CommandText = "SELECT name, type FROM main.sqlite_master WHERE type IN ('table','view') AND name NOT GLOB 'sqlite_*'";
                 using var reader = command.ExecuteReader();
                 while (reader.Read())
                 {
@@ -116,7 +118,7 @@ namespace DBUtil
             }
             schema.Procedures = GetProcs();
             schema.DefinitionObjects = schema.ViewNames.Select(name => new DefinitionObject("View", "main", name))
-                .Concat(schema.Procedures.Select(p => new DefinitionObject("Procedure", "", p.Name))).ToArray();
+                .Concat(schema.Procedures.Select(ProcedureObject)).ToArray();
             return schema;
         }
 
@@ -165,7 +167,7 @@ namespace DBUtil
         {
             using var columns = GetSchema("Columns");
             var byTable = columns.AsEnumerable().ToLookup(r => r["TABLE_NAME"].ToString(), StringComparer.OrdinalIgnoreCase);
-            using var reader = GetDataReader("SELECT tbl_name FROM sqlite_master WHERE type = 'table'");
+            using var reader = GetDataReader("SELECT tbl_name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*'");
             var tables = new List<TableStruct>();
             while (reader.Read())
             {
