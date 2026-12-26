@@ -190,7 +190,11 @@ internal static class CancelTransferChecks
                 using (var access = DbAccessFactory.Create(connection, "SQLITE"))
                     try { DatabaseOperations.Import(file, "Items", access, false, "Items", new(false, mini), new CancellationToken(true)); throw new Exception("Not canceled"); }
                     catch (OperationCanceledException ex) { Check(ex.StackTrace!.Contains("CancelableFileStream"), "The workbook was read before stopping: " + ex.StackTrace); }
-            Check(Count() == before, "A canceled import added rows"); File.Delete(file);
+            string csv = Path.Combine(root, "open.csv"); File.WriteAllText(csv, "Id,Word\n100,small\n");
+            using (var access = DbAccessFactory.Create(connection, "SQLITE"))
+                try { DatabaseOperations.Import(csv, "Items", access, false, "Items", new(false, false), new CancellationToken(true)); throw new Exception("Not canceled"); }
+                catch (OperationCanceledException ex) { Check(ex.StackTrace!.Contains("CancelableFileStream"), "The CSV file was read before stopping: " + ex.StackTrace); }
+            Check(Count() == before, "A canceled import added rows"); File.Delete(file); File.Delete(csv);
             return Task.CompletedTask;
         });
         await test("Canceling between rows rolls back the import in plain and encrypted databases", () =>

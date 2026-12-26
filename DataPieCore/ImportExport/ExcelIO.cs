@@ -41,7 +41,7 @@ namespace DataPieCore
             if (dbAccess is null) throw new ArgumentNullException(nameof(dbAccess));
 
             long rows = 0;
-            ReadCsv(filePath, sampleCsv, reader => rows = BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation));
+            ReadCsv(filePath, sampleCsv, reader => rows = BulkInsertFile(dbAccess, tableName, reader, filePath, validateFieldLengths, cancellation), cancellation);
             return rows;
         }
 

@@ -107,7 +107,7 @@ In SQLite, changing a type, default, or empty-value rule rebuilds the table, whi
    - After a stop or an error, the unfinished batch is rolled back, but **earlier batches are not restored**. To continue a delete, run the same SQL again. To continue an update, add the condition shown in the window, so that no row is updated twice.
    - Only one table is supported, without `JOIN`, `TOP`, `OUTPUT`, `WITH`, variables, or a query inside `SET`.
    - The log is cleared between batches only with the simple recovery model. Other models need log backups.
-4. For simple search, select a field and enter a value; added conditions use AND. **Advanced filters** supports equals, not-equals, contains, ranges, multiple values, NULL, and other operations, combined with AND. **Clear search** removes filters.
+4. For simple search, select a field and enter a value; added conditions use AND. **Advanced filters** supports equals, not-equals, contains, ranges, multiple values, NULL, and other operations, combined with AND. **Clear search** removes filters. A date without a time, such as `2026-01-31`, means the whole day and finds records at any time of that day; with a time, that time is compared.
 5. After the full result is loaded, use **Excel** or **CSV** in the result bar to export it.
 
 The editor suggests tables, views, columns, and keywords while you type: use the arrow keys to choose, Tab or Enter to accept, Esc to close, and Ctrl+Space to open the list. After `o.` it lists the columns of the table with the alias `o`.
@@ -116,7 +116,9 @@ The editor suggests tables, views, columns, and keywords while you type: use the
 
 Click **New query** or press Ctrl+T to keep up to 10 queries open. Each has its own SQL, results, and messages; the history is shared. One query runs at a time, and you can look at the others meanwhile. After closing a query, click **Undo** in the status bar to bring it back. Opening a `.sql` file or a query from **Database objects** uses a new query when the current one has content.
 
-The SQL of all queries is saved automatically for each database and restored, without results and without running it, when you connect again after switching databases or restarting the app. Use **More** to open or save a `.sql` file, or press Ctrl+O and Ctrl+S in the editor. UTF-8, UTF-16, and GBK files up to 5 MB can be opened; files are saved as UTF-8 and always contain the whole text. `GO` separators are not supported, so select one part of a SQL Server script to run it.
+The SQL of all queries is saved automatically for each database and restored, without results and without running it, when you connect again after switching databases or restarting the app. Use **More** to open or save a `.sql` file, or press Ctrl+O and Ctrl+S in the editor. UTF-8, UTF-16, and GBK files up to 5 MB can be opened; files are saved as UTF-8 and always contain the whole text.
+
+**Designer**, at the right of the toolbar, builds a query from the tables and columns you choose. Write a date in a condition as `2026-01-31` or `2026-01-31 08:30`; a date without a time means the whole day here, too.
 
 
 **Query&Edit** opens an independent editor for the selected database table; it uses the table itself, rather than the SQL editor's result.
@@ -126,7 +128,7 @@ The SQL of all queries is saved automatically for each database and restored, wi
 Select a table on SQL query, Import data, or Database objects, and click **Query&Edit**. The editor displays 100 records per page and can browse the whole table. Search, paging, refresh, and **Export Excel** use the currently applied conditions.
 
 1. **Add record**: enter editable values and save. The database supplies defaults or NULL for omitted optional fields; generated fields cannot be entered.
-2. **Edit**: double-click a record, or select it and click **Edit**; change it in the dialog, and save. Primary keys, generated fields, and unsupported fields are read-only. An unchanged NULL remains NULL; clearing text saves an empty string.
+2. **Edit**: double-click a record, or select it and click **Edit**; change it in the dialog, and save. Primary keys, generated fields, and unsupported fields are read-only. An unchanged NULL remains NULL. Clearing a text field saves an empty string; click **Set to NULL** next to the field for NULL. Clearing a number or date field saves NULL.
 3. **Delete selected**: select one or more rows, optionally use **Select all** for the current page, then review and confirm deletion.
 4. Closing a modified draft requires confirmation. Record dialogs support dragging, resizing, and maximizing.
 
@@ -136,11 +138,13 @@ Tables without primary keys can be edited when records can be located safely. Wr
 
 1. On **Import data**, choose the target table. No table is preselected after you connect. Optionally click **Export template** for an empty Excel workbook with column headers.
 2. **Import a file** supports `.xlsx`, `.xls`, `.csv`, and `.db`. Choose a file and click **Import file**. Multi-sheet workbooks or SQLite sources need a matching worksheet/source-table name.
-3. **Batch import** processes the folder's CSV and XLSX files sequentially. Source data is appended; generated IDs are supplied by the database.
-4. To check SQL Server `nvarchar` / `nchar` lengths, open **Advanced options** and select **Validate field lengths before importing**. An overlength error identifies the file, data-row number, column, actual length, and allowed length. Leave it unchecked for normal import.
+3. **Batch import** processes the folder's CSV and XLSX files sequentially and skips the temporary `~$` files that Excel creates while a workbook is open. Source data is appended; generated IDs are supplied by the database.
+4. With SQL Server connected, to check `nvarchar` / `nchar` lengths, open **Advanced options** and select **Validate field lengths before importing**. An overlength error identifies the file, data-row number, column, actual length, and allowed length. Leave it unchecked for normal import.
 5. **Low-memory XLSX import** (under **Advanced options**) is enabled by default. Field review and import use ExcelDataReader. Clear the checkbox to use MiniExcel. Check headers and dates before importing unfamiliar files. In batch mode this setting affects only XLSX files.
 
-For a SQLite destination, shared columns are matched case-insensitively and extra source columns are ignored. Missing destination columns use database defaults or NULL; a required field with no usable value causes failure. If a number column contains text, thousands separators, or a percent sign, or an integer column contains decimals, nothing from the file is written, and the message names the row and column. Date columns accept dates that start with the year, such as `2026-01-31`, `2026/1/31`, or `2026年1月31日`; forms like `2026/1/31` are stored as `2026-01-31`. Other forms, such as `1/31/2026`, are refused in the same way. SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
+If a file has columns that the table does not have, they are listed first, and the other columns are imported only after you agree to skip them. A folder import asks once. Columns missing from the file use database defaults or NULL; a required field with no usable value causes failure.
+
+For a SQLite destination, column names are not case-sensitive. If a number column contains text, thousands separators, or a percent sign, or an integer column contains decimals, nothing from the file is written, and the message names the row and column. Date columns accept dates that start with the year, such as `2026-01-31`, `2026/1/31`, or `2026年1月31日`; forms like `2026/1/31` are stored as `2026-01-31`. Other forms, such as `1/31/2026`, are refused in the same way. SQL Server bulk writes use a 600-second timeout. In a folder import, previously successful files remain imported after a later failure; check the destination before retrying.
 
 Click **Cancel import** at the bottom to stop an import; nothing from the current file is added. In a folder import, finished files are kept, and importing the folder again in the same window continues with the canceled file. **Review files and fields** opens every file; click **Cancel reading** to stop it when the files are large.
 
