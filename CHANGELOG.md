@@ -2,6 +2,62 @@
 
 English | [简体中文](CHANGELOG.zh-CN.md)
 
+## Unreleased
+
+Changes since 3.1.0, to be included in the next version.
+
+### Interface
+
+- Imports no longer start with the first table selected, to avoid importing into the wrong one. All pages sort tables by schema and name.
+- The connection list marks the current connection. Status messages are cleared when you change pages.
+- **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched.
+- Simpler pages for the SQL designer, new connections, and database migration.
+- Common errors appear in the language of the interface and say what to do, including common SQL Server errors.
+
+### SQL queries
+
+- SQL Server scripts with `GO` can be run directly, including repeats such as `GO 5`.
+- When one of several statements fails, its number and line are shown, and **Select in editor** takes you there (SQL Server: only the approximate line).
+- Large SQLite scripts run faster: 40,000 statements take about 0.2 seconds instead of about 48. A script stops at the first error.
+- **Saved SQL** can be exported to a file and imported on another computer. The values used last are left out by default.
+- In the SQL designer, a date without a time means the whole day, and text that is not a date is reported.
+
+### Import and export
+
+- **Formatted** Excel export shows decimals with thousands separators and two decimal places, and keeps the header row in place with filters. Only the display changes; full values are kept. The choice is remembered.
+- After an export, **Open file** or **Open folder** opens the result.
+- Imports and exports can be canceled. A canceled export leaves no incomplete file and keeps the existing one. A canceled import undoes the current file; files already finished in a folder import are kept.
+- If a file has columns that the table does not have, they are listed first and skipped only after you agree.
+- SQLite imports check numbers and dates. If a value is not valid, its row and column are shown and nothing from the file is written.
+- Folder imports skip the temporary `~$` files that Excel creates while a workbook is open.
+
+### Table editing and stored procedures
+
+- Double-click a row to edit it. Text fields can be **Set to NULL**.
+- Slow searches, paging, and refreshes of large tables can be canceled; the previous records are still shown.
+- Searching for a date without a time finds records at any time of that day.
+- Stored procedures show progress and can be canceled. SQLite procedures can run with parameters.
+
+### Database migration
+
+- Converting SQL Server to SQLite includes indexes and unique constraints. It can be canceled at any time, and a canceled or failed conversion leaves no incomplete file.
+- More views and stored procedures are converted, with common date, text, and conversion functions, and `IF … ELSE`, `RETURN`, and variable assignments in procedures.
+- SQL Server scripts generated from SQLite include indexes, unique constraints, and simple views.
+- When it is done, objects that were not converted or differ are listed by type with the reason, including triggers. The list can be opened again.
+
+### Fixes
+
+- Dates before 1900 no longer appear as `####` in exported Excel files, and 1900-01-01 no longer becomes 1900-01-02.
+- SQLite records with dates that have no time, no seconds, or a `T` can now be saved and deleted.
+- Required fields can no longer be left empty in a new record.
+- The SQL designer no longer flickers after all fields are selected.
+- In SQL Server scripts generated from SQLite, averages of integer columns in procedures keep their decimals.
+- `N'text'` defaults are no longer lost when converting SQL Server to SQLite.
+
+### Other
+
+- .NET MAUI was updated to 11.0.20, and the ASP.NET and logging components to 11.0.1.
+
 ## 3.1.0 (2026-12-25)
 
 Version 3.1 reorganizes the interface, adds Chinese, and improves SQL editing, data safety, and database maintenance.
