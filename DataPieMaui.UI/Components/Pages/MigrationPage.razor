@@ -34,10 +34,10 @@
         <div class="migration-task">
             <div>
                 <h2>@L("Generate SQL Server script", "生成 SQL Server 脚本")</h2>
-                <p>@L("Creates a script for tables, primary keys, supported foreign keys and procedures. No data is included.", "只生成表、主键、受支持的外键和存储过程的创建脚本，不含数据。")</p>
+                <p>@L("Creates a script for tables, keys, indexes, simple views and procedures. No data is included.", "只生成表、主外键、索引、简单视图和存储过程的创建脚本，不含数据。")</p>
                 <details><summary>@L("Notes", "注意事项")</summary>
                     <p>@L("No SQL Server connection is required. The script is only saved, not run.", "无需连接 SQL Server。此操作只保存脚本，不会执行。")</p>
-                    <p>@L("Tables are mapped to dbo. Review types, defaults, constraints and warnings before executing. Views, triggers and additional indexes require manual conversion. Existing destination tables are not dropped.", "表将映射到 dbo。执行前请检查类型、默认值、约束和警告。视图、触发器和额外索引需要手动转换。目标库已有的表会保留。")</p>
+                    <p>@L("Tables are mapped to dbo. Review types, defaults, constraints and warnings before executing. Views that cannot be converted reliably are skipped and listed with the reason. Triggers require manual conversion. Existing destination tables are not dropped.", "表将映射到 dbo。执行前请检查类型、默认值、约束和警告。不能可靠转换的视图会跳过，并列出原因。触发器需要手动转换。目标库已有的表会保留。")</p>
                     <p>@L("Only procedure records with Status = Success are eligible. Current SQLite .txt bodies are translated, including edits. Without an index, standalone scripts are supported. Unsupported syntax is skipped with warnings.", "仅处理状态为 Success 的过程记录。转换以当前 SQLite .txt 文件内容为准，包括编辑后的内容。没有索引时也支持独立脚本。不支持的语法会被跳过并报告。")</p>
                 </details>
             </div>
@@ -116,7 +116,7 @@
             return export;
         });
         watch.Stop();
-        await ReportScriptAsync($"Wrote the script for {result.Tables:N0} tables and {result.Procedures:N0} stored procedures in {watch.Elapsed.TotalSeconds:F1} s.",
-            $"已生成 {result.Tables:N0} 张表、{result.Procedures:N0} 个存储过程的脚本，用时 {watch.Elapsed.TotalSeconds:F1} 秒。", path, result.Issues);
+        await ReportScriptAsync($"Wrote the script for {result.Tables:N0} tables, {result.Indexes:N0} indexes, {result.Views:N0} views and {result.Procedures:N0} stored procedures in {watch.Elapsed.TotalSeconds:F1} s.",
+            $"已生成 {result.Tables:N0} 张表、{result.Indexes:N0} 个索引、{result.Views:N0} 个视图、{result.Procedures:N0} 个存储过程的脚本，用时 {watch.Elapsed.TotalSeconds:F1} 秒。", path, result.Issues);
     });
 }

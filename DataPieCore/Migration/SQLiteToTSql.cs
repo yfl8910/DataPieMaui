@@ -86,6 +86,12 @@ internal static class SQLiteToTSql
             }
             else if((upper=="MAX" || upper=="MIN") && a.Length>1)
                 expression="(CASE WHEN "+string.Join(" OR ",a.Select(x=>x+" IS NULL"))+" THEN NULL ELSE (SELECT "+upper+"(v) FROM (VALUES "+string.Join(", ",a.Select(x=>"("+x+")"))+") AS _values(v)) END)";
+            else if(upper=="AVG" && a.Length==1)
+            {
+                // SQL Server cuts the decimals off the average of integers.
+                bool distinct=args[0].Count>0 && args[0][0].Equals("DISTINCT",StringComparison.OrdinalIgnoreCase);
+                expression="AVG("+(distinct?"DISTINCT ":"")+"CAST("+Rewrite(args[0].Skip(distinct?1:0).ToList())+" AS FLOAT))";
+            }
             else if(CommonFunctions.Contains(upper))expression=upper+"("+string.Join(", ",a)+")";
             else throw new NotSupportedException("Unsupported SQLite function: "+token);
             result.Add(expression);i=end;

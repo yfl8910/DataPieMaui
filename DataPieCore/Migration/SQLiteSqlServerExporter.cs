@@ -7,7 +7,7 @@ using System.Linq;
 using System.Text;
 using DBUtil;
 namespace DataPieCore;
-public sealed record SqlServerScriptExport(string Sql, int Tables, int Procedures, IReadOnlyList<MigrationIssue> Issues);
+public sealed record SqlServerScriptExport(string Sql, int Tables, int Indexes, int Views, int Procedures, IReadOnlyList<MigrationIssue> Issues);
 public static class SQLiteSqlServerExporter
 {
     private const int TextSampleRows = 1000;
@@ -44,10 +44,12 @@ public static class SQLiteSqlServerExporter
     public static SqlServerScriptExport Generate(string connectionString)
     {
         var builder=new SQLiteConnectionStringBuilder(connectionString) { ReadOnly=true, FailIfMissing=true, Pooling=false };
-        var issues=new List<MigrationIssue>(); var sql=new StringBuilder("-- DataPie SQLite to SQL Server: schema only; no data is copied.\n-- Review and execute in the intended SQL Server database. Tables are mapped to dbo.\n-- Text types sample the first 1000 returned rows per table (no explicit ordering).\n-- NULL/empty/whitespace-only values are ignored; UTF-16 length <=255 uses NVARCHAR(255), otherwise NVARCHAR(MAX).\n-- Empty samples use NVARCHAR(255); later rows may require a wider type.\n\n");
+        var issues=new List<MigrationIssue>(); var sql=new StringBuilder("-- DataPie SQLite to SQL Server: schema only; no data is copied.\n-- Review and execute in the intended SQL Server database. Tables are mapped to dbo.\n-- Text types sample the first 1000 returned rows per table (no explicit ordering).\n-- NULL/empty/whitespace-only values are ignored; UTF-16 length <=255 uses NVARCHAR(255), otherwise NVARCHAR(MAX).\n-- Empty samples use NVARCHAR(255); later rows may require a wider type.\n-- Texts are compared by the collation of the target database; SQLite distinguishes upper and lower case and trailing spaces.\n\nSET ANSI_NULLS, QUOTED_IDENTIFIER ON;\nGO\n\n");
         using var db=SQLiteConnections.Create(builder.ToString()); db.Open();
         var tables=Rows(db,"SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name");
-        var exported=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // The columns of exported tables, and the columns that foreign keys can reference.
+        var exported=new Dictionary<string,List<SQLiteIndexExport.Column>>(StringComparer.OrdinalIgnoreCase);
+        var keys=new Dictionary<string,List<string[]>>(StringComparer.OrdinalIgnoreCase); int indexes=0;
         foreach(var table in tables)
         {
             string name=Convert.ToString(table[0]); string definition=Convert.ToString(table[1]);
@@ -57,7 +59,7 @@ public static class SQLiteSqlServerExporter
             var textTypes = InferTextTypes(db, name, columns);
             var pk=columns.Where(c=>Convert.ToInt32(c[5])>0).OrderBy(c=>Convert.ToInt32(c[5])).ToList();
             bool identity=pk.Count==1 && Convert.ToString(pk[0][2]).Equals("INTEGER",StringComparison.OrdinalIgnoreCase) && System.Text.RegularExpressions.Regex.IsMatch(definition,@"\bAUTOINCREMENT\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var fields=new List<string>();
+            var fields=new List<string>(); var targets=new List<SQLiteIndexExport.Column>();
             foreach(var column in columns)
             {
                 string columnName=Convert.ToString(column[1]); string type=Convert.ToString(column[2]).ToUpperInvariant();
@@ -66,29 +68,78 @@ public static class SQLiteSqlServerExporter
                     : type.Contains("DATE") || type.Contains("TIME") ? "DATETIME2" : type.Contains("BOOL") ? "BIT" : "DECIMAL(38,10)";
                 if(target=="DECIMAL(38,10)") issues.Add(new(MigrationKind.Table,name+"."+columnName,MigrationOutcome.Review,"numeric precision mapped to DECIMAL(38,10)."));
                 bool key=Convert.ToInt32(column[5])>0;
+                targets.Add(new(columnName,target,!key && Convert.ToInt32(column[3])==0));
                 if(column[4]!=DBNull.Value) issues.Add(new(MigrationKind.Default,name+"."+columnName,MigrationOutcome.Omitted,"SQLite default omitted; translate it manually."));
                 fields.Add("    "+SqlServerName(columnName)+" "+target+(identity && key ? " IDENTITY(1,1)" : "")+(key || Convert.ToInt32(column[3])!=0 ? " NOT NULL" : " NULL"));
             }
-            if(pk.Count>0) fields.Add("    PRIMARY KEY ("+string.Join(", ",pk.Select(c=>SqlServerName(Convert.ToString(c[1]))))+")");
-            sql.AppendLine("CREATE TABLE [dbo]."+SqlServerName(name)+" (").AppendLine(string.Join(",\n",fields)).AppendLine(");").AppendLine("GO").AppendLine(); exported.Add(name);
+            var primary=pk.Select(c=>Convert.ToString(c[1])).ToArray(); keys[name]=new();
+            if(targets.Any(c=>c.IsLong && primary.Contains(c.Name))) issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"primary key omitted; SQL Server cannot index long texts or binary values."));
+            else if(pk.Count>0) { keys[name].Add(primary); fields.Add("    PRIMARY KEY ("+string.Join(", ",pk.Select(c=>SqlServerName(Convert.ToString(c[1]))))+")"); }
+            sql.AppendLine("CREATE TABLE [dbo]."+SqlServerName(name)+" (").AppendLine(string.Join(",\n",fields)).AppendLine(");").AppendLine("GO").AppendLine(); exported.Add(name,targets);
             if (System.Text.RegularExpressions.Regex.IsMatch(definition,@"\bCHECK\s*\(",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"CHECK constraints omitted."));
-            if (Rows(db,"PRAGMA index_list("+SQLiteName(name)+")").Any(row=>Convert.ToString(row[3])=="u")) issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"UNIQUE constraints omitted."));
+            foreach(var index in Rows(db,"PRAGMA index_list("+SQLiteName(name)+")").Where(row=>Convert.ToString(row[3])!="pk").OrderBy(row=>Convert.ToString(row[1]),StringComparer.OrdinalIgnoreCase))
+            {
+                string indexName=Convert.ToString(index[1]);
+                var columnsOfIndex=Rows(db,"PRAGMA index_xinfo("+SQLiteName(indexName)+")").Where(row=>Convert.ToInt32(row[5])==1).Select(row=>new SQLiteIndexExport.Key(row[2]==DBNull.Value?null:Convert.ToString(row[2]),Convert.ToInt32(row[3])==1)).ToList();
+                bool constraint=Convert.ToString(index[3])=="u";
+                string indexDefinition=constraint?null:Convert.ToString(Rows(db,"SELECT sql FROM sqlite_master WHERE type='index' AND name="+TextValue(indexName))[0][0]);
+                string create=SQLiteIndexExport.Create(name,indexName,constraint,Convert.ToInt32(index[2])==1,columnsOfIndex,indexDefinition,targets,issues,out bool isKey);
+                if(create==null) continue;
+                sql.AppendLine(create).AppendLine("GO").AppendLine(); indexes++;
+                if(isKey) keys[name].Add(columnsOfIndex.Select(key=>key.Name).ToArray());
+            }
         }
-        foreach(var name in exported)
+        foreach(var name in exported.Keys)
         {
             foreach(var key in Rows(db,"PRAGMA foreign_key_list("+SQLiteName(name)+")").GroupBy(c=>Convert.ToInt32(c[0])))
             {
                 var parts=key.OrderBy(c=>Convert.ToInt32(c[1])).ToList(); string parent=Convert.ToString(parts[0][2]);
-                if(!exported.Contains(parent) || parts.Any(c=>c[4]==DBNull.Value)) { issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"foreign key to "+parent+" requires manual conversion.")); continue; }
+                if(!exported.ContainsKey(parent) || parts.Any(c=>c[4]==DBNull.Value) || !CanReference(exported[name],exported[parent],keys[parent],parts)) { issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"foreign key to "+parent+" requires manual conversion.")); continue; }
                 sql.AppendLine("ALTER TABLE [dbo]."+SqlServerName(name)+" ADD FOREIGN KEY ("+string.Join(", ",parts.Select(c=>SqlServerName(Convert.ToString(c[3]))))+") REFERENCES [dbo]."+SqlServerName(parent)+" ("+string.Join(", ",parts.Select(c=>SqlServerName(Convert.ToString(c[4]))))+");").AppendLine("GO").AppendLine();
                 if(Convert.ToString(parts[0][5])!="NO ACTION" || Convert.ToString(parts[0][6])!="NO ACTION") issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Different,"foreign key cascading actions omitted."));
             }
         }
-        foreach(var item in Rows(db,"SELECT type,name FROM sqlite_master WHERE type IN ('view','trigger','index') AND name NOT GLOB 'sqlite_*'")) issues.Add(new(Convert.ToString(item[0]) switch {"view"=>MigrationKind.View,"trigger"=>MigrationKind.Trigger,_=>MigrationKind.Index},Convert.ToString(item[1]),MigrationOutcome.Skipped,Convert.ToString(item[0])=="index"?"index requires manual conversion.":"manual SQL Server conversion required."));
+        int views=AddViews(db,exported,sql,issues);
+        foreach(var item in Rows(db,"SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name")) issues.Add(new(MigrationKind.Trigger,Convert.ToString(item[0]),MigrationOutcome.Skipped,"manual SQL Server conversion required."));
         var procedures=SQLiteProcedureScripts.SqlServerDefinitions(connectionString,issues);
         foreach(var procedure in procedures) sql.AppendLine(procedure).AppendLine("GO").AppendLine();
         sql.AppendLine("-- Export warnings:");
         foreach(var issue in issues) sql.AppendLine("-- "+issue.ToString().Replace("\r"," ").Replace("\n"," "));
-        return new(sql.ToString(),exported.Count,procedures.Count,issues);
+        return new(sql.ToString(),exported.Count,indexes,views,procedures.Count,issues);
+    }
+    // SQL Server needs a unique key on the referenced columns and the same types on both sides.
+    private static bool CanReference(List<SQLiteIndexExport.Column> child,List<SQLiteIndexExport.Column> parent,List<string[]> keys,List<object[]> parts)
+    {
+        string Type(List<SQLiteIndexExport.Column> columns,object name)=>columns.FirstOrDefault(c=>c.Name.Equals(Convert.ToString(name),StringComparison.OrdinalIgnoreCase))?.Type;
+        return parts.All(p=>Type(child,p[3]) is { } type && type==Type(parent,p[4])) && keys.Any(key=>key.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(parts.Select(p=>Convert.ToString(p[4]))));
+    }
+
+    private static int AddViews(DbConnection db,Dictionary<string,List<SQLiteIndexExport.Column>> tables,StringBuilder sql,List<MigrationIssue> issues)
+    {
+        var definitions=Rows(db,"SELECT name,sql FROM sqlite_master WHERE type='view' ORDER BY name").ToDictionary(row=>Convert.ToString(row[0]),row=>Convert.ToString(row[1]),StringComparer.OrdinalIgnoreCase);
+        var columns=tables.ToDictionary(table=>table.Key,table=>(IReadOnlyList<SqlColumn>)table.Value.Select(c=>new SqlColumn(c.Name,c.Kind)).ToList(),StringComparer.OrdinalIgnoreCase);
+        var done=new HashSet<string>(StringComparer.OrdinalIgnoreCase); int count=0;
+        // A view that another one uses must be created before it.
+        IReadOnlyList<SqlColumn> ColumnsOf(string name)
+        {
+            if(definitions.TryGetValue(name,out string definition) && done.Add(name)) Add(definitions.Keys.First(key=>key.Equals(name,StringComparison.OrdinalIgnoreCase)),definition);
+            return columns.GetValueOrDefault(name);
+        }
+        void Add(string name,string definition)
+        {
+            try
+            {
+                var names=Rows(db,"PRAGMA table_info("+SQLiteName(name)+")").Select(row=>Convert.ToString(row[1])).ToList();
+                var view=SQLiteViewExport.Convert(definition,ColumnsOf);
+                if(names.Count!=view.Columns.Count || names.Any(column=>column.Length is 0 or >128)) throw new NotSupportedException("SQL Server cannot use the column names; name the columns with AS.");
+                sql.AppendLine("CREATE VIEW [dbo]."+SqlServerName(name)+" ("+string.Join(", ",names.Select(SqlServerName))+") AS").Append(view.Sql).AppendLine(";").AppendLine("GO").AppendLine();
+                columns[name]=names.Select((column,i)=>view.Columns[i] with { Name=column }).ToList(); count++;
+                if(view.OrderLost) issues.Add(new(MigrationKind.View,name,MigrationOutcome.Different,"ORDER BY omitted; SQL Server views have no order, so sort when you query the view."));
+                if(view.DatesCompared) issues.Add(new(MigrationKind.View,name,MigrationOutcome.Review,"dates are compared as dates, in SQLite as text; check conditions on whole days and texts used as dates."));
+            }
+            catch(Exception ex) when(ex is NotSupportedException or DbException) { issues.Add(new(MigrationKind.View,name,MigrationOutcome.Skipped,ex.Message)); }
+        }
+        foreach(string name in definitions.Keys) ColumnsOf(name);
+        return count;
     }
 }

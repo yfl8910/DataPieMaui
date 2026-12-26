@@ -477,7 +477,43 @@ internal static class ConversionChecks
             Check(export.Sql.Contains("CREATE TABLE [dbo].[Parent]") && export.Sql.Contains("[Id] BIGINT IDENTITY(1,1) NOT NULL") && export.Sql.Contains("[Name] NVARCHAR(255) NOT NULL"),"SQL Server table structure missing");
             Check(export.Sql.Contains("REFERENCES [dbo].[Parent] ([Id])") && !export.Sql.Contains("CREATE TABLE [dbo].[sqlite_sequence]"),"FK or internal table filtering wrong");
             Check(!export.Sql.Contains("INSERT INTO") && !export.Sql.Contains("'keep'") && Count(path,"Parent")==1,"Reverse export copied or changed data");
-            Check(export.Issues.Any(w=>w.ToString().Contains("default omitted")) && export.Issues.Any(w=>w.Kind==MigrationKind.View && w.Name=="ParentNames"),"Omitted objects not reported");
+            Check(export.Issues.Any(w=>w.ToString().Contains("default omitted")) && export.Issues.Any(w=>w.Kind==MigrationKind.Default) && export.Views==1 && export.Sql.Contains("CREATE VIEW [dbo].[ParentNames] ([Name]) AS"),"Omitted defaults not reported, or the view is missing");
+            return Task.CompletedTask;
+        });
+        await test("The SQL Server script includes indexes and views, and lists what it leaves out", () =>
+        {
+            var path = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "reverse-indexes")).FullName, "indexes.db"); SQLiteConnection.CreateFile(path);
+            Sql(path, """
+                CREATE TABLE T(Id INTEGER PRIMARY KEY, Code TEXT NOT NULL UNIQUE, Name TEXT, Kind INTEGER, Price NUMERIC, Day DATETIME, Note TEXT, UNIQUE(Name, Kind));
+                CREATE TABLE Child(Code TEXT REFERENCES T(Code), Name TEXT, Kind INTEGER, FOREIGN KEY(Name, Kind) REFERENCES T(Name, Kind));
+                CREATE TABLE LongKey(Code TEXT PRIMARY KEY);
+                INSERT INTO LongKey VALUES(printf('%.300c', 'x')); INSERT INTO T(Id, Code, Note) VALUES(1, 'a', printf('%.300c', 'x'));
+                CREATE INDEX I1 ON T(Kind DESC, Name) WHERE Kind > 1 AND Name = 'it''s';
+                CREATE UNIQUE INDEX I2 ON T(Kind) WHERE Kind = 1 OR Id = 2;
+                CREATE INDEX I3 ON T(lower(Name)); CREATE INDEX I4 ON T(Note);
+                CREATE VIEW B AS SELECT Kind, count(*) AS n, avg(Id) FROM T GROUP BY Kind ORDER BY n; CREATE VIEW A AS SELECT * FROM B WHERE n > 1;
+                CREATE VIEW Bad1 AS SELECT group_concat(Name) x FROM T; CREATE VIEW Bad2 AS SELECT * FROM Bad1; CREATE VIEW Bad3 AS SELECT Kind, Name FROM T GROUP BY Kind; CREATE VIEW Bad4 AS SELECT Price / 2 FROM T;
+                CREATE TRIGGER Tr AFTER DELETE ON T BEGIN SELECT 1; END
+                """);
+            var export = SQLiteSqlServerExporter.Generate(Connection(path));
+            string sql = export.Sql.ReplaceLineEndings("\n");
+            foreach (string part in new[]
+            {
+                "INDEX [I1] ON [dbo].[T] ([Kind] DESC, [Name]) WHERE [Kind] > 1 AND [Name] = N'it''s';", "CREATE INDEX [I2] ON [dbo].[T] ([Kind]);",
+                "CREATE UNIQUE INDEX [UQ_T_Code] ON [dbo].[T] ([Code]);", "CREATE UNIQUE INDEX [UQ_T_Name_Kind] ON [dbo].[T] ([Name], [Kind]) WHERE [Name] IS NOT NULL AND [Kind] IS NOT NULL;",
+                "ADD FOREIGN KEY ([Code]) REFERENCES [dbo].[T] ([Code]);", "CREATE VIEW [dbo].[A] ([Kind], [n], [avg(Id)]) AS\nSELECT [B].[Kind], [B].[n], [B].[avg(Id)]\nFROM [dbo].[B]\nWHERE [B].[n] > 1;",
+                "SELECT [T].[Kind], COUNT_BIG(*), AVG(CAST([T].[Id] AS FLOAT))\nFROM [dbo].[T]\nGROUP BY [T].[Kind];"
+            }) Check(sql.Contains(part), "Missing: " + part + "\n" + sql);
+            Check(sql.IndexOf("VIEW [dbo].[B]") < sql.IndexOf("VIEW [dbo].[A]") && !sql.Contains("([Name], [Kind]) REFERENCES"), "Views are in the wrong order, or a foreign key without a usable key was written");
+            Check(export is { Tables: 3, Indexes: 4, Views: 2 }, "Wrong counts");
+            var issues = export.Issues.Where(issue => issue.Outcome != MigrationOutcome.Review).Select(issue => issue.Name + ": " + string.Join("; ", issue.Reasons.Select(MigrationMessages.Chinese))).ToArray();
+            string[] expected =
+            [
+                "LongKey: 没有带上主键，SQL Server 不能给长文本或二进制列建索引", "I2: 不支持条件 Kind = 1 OR Id = 2，已去掉条件，建成普通索引", "I3: 索引用到了表达式，在 SQL Server 中需要先建计算列",
+                "I4: SQL Server 不能给长文本或二进制列建索引", "Child: 引用 T 的外键需要手动转换", "B: 已去掉 ORDER BY，SQL Server 视图不保证顺序，请在查询视图时排序", "Bad1: 视图不支持这种写法：group_concat()",
+                "Bad2: 用到的 Bad1 不在脚本里", "Bad3: [T].[Name] 既没有分组，也没有汇总", "Bad4: 小数相除的结果取决于 SQLite 保存的格式，请先将一边乘以 1.0", "Tr: 请手动改写为 SQL Server 写法"
+            ];
+            Check(issues.SequenceEqual(expected), "Wrong issues: " + string.Join("\n", issues));
             return Task.CompletedTask;
         });
         await test("SQLite text inference respects UTF-16 boundaries, blanks and the 1000-row sample", () =>
@@ -514,11 +550,11 @@ internal static class ConversionChecks
             var path=Path.Combine(directory,"standalone.db");SQLiteConnection.CreateFile(path);
             Sql(path,"CREATE TABLE Info(Id INTEGER,Code TEXT); INSERT INTO Info VALUES(1,'keep')");
             var folder=Path.Combine(directory,"StoredProcedures");Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder,"字符串.txt"),"UPDATE \"Info\" SET Code=substr(rtrim(Code,' '),4); SELECT CAST(strftime('%Y','2026-10-13') AS INTEGER); INSERT INTO Info(Id,Code) VALUES(2,'new');");
+            File.WriteAllText(Path.Combine(folder,"字符串.txt"),"UPDATE \"Info\" SET Code=substr(rtrim(Code,' '),4); SELECT CAST(strftime('%Y','2026-10-13') AS INTEGER); INSERT INTO Info(Id,Code) VALUES(2,'new'); SELECT AVG(Id), avg(DISTINCT Id + 1) FROM Info;");
             File.WriteAllText(Path.Combine(folder,"不支持.txt"),"SELECT Code FROM Info LIMIT 1;");
             var before=File.ReadAllBytes(path);
             var export=SQLiteSqlServerExporter.Generate(Connection(path));
-            Check(export.Procedures==1 && export.Sql.Contains("SUBSTRING(RTRIM(Code), 4, 2147483647)") && export.Sql.Contains("DATEPART(YEAR") && export.Sql.Contains("INSERT INTO Info"),"Common functions/insert not translated");
+            Check(export.Procedures==1 && export.Sql.Contains("SUBSTRING(RTRIM(Code), 4, 2147483647)") && export.Sql.Contains("DATEPART(YEAR") && export.Sql.Contains("AVG(CAST(Id AS FLOAT)) , AVG(DISTINCT CAST(Id + 1 AS FLOAT))") && export.Sql.Contains("INSERT INTO Info"),"Common functions/insert not translated");
             Check(export.Issues.Any(w=>w.ToString().Contains("不支持: not converted")),"Unsupported body was not reported");
             Check(before.SequenceEqual(File.ReadAllBytes(path)) && Count(path,"Info")==1,"Source database changed or script executed");
             return Task.CompletedTask;

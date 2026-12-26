@@ -123,8 +123,42 @@ internal static class SqlServerValueChecks
             // SQLite keeps about 15 digits in numeric columns.
             Check(Cell("G") == point && Cell("Bin") == "0102" && Cell("Img") == "03" && Cell("Rv").Length == 16 && Cell("Tm") == "13:14:15.6780000" && Cell("Dof") == "2026-01-02 03:04:05 +08:00" && Cell("Sd") == "2026-01-02 03:04:00"
                 && decimal.Parse(Cell("M"), CultureInfo.CurrentCulture) == 12.5m && Cell("X") == "<a />" && Cell("V").StartsWith("1.23456789") && Cell("Nt") == "长文本", "Converted values are wrong: " + string.Join("|", Enumerable.Range(0, copy.ColumnCount).Select(i => copy.FormatCell(0, i))));
+            CheckExportedScript(root, script => On(name, script), sql => (string)On(name, sql)!);
         }
         finally { On("master", $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+    }
+
+    // Runs the script made from a SQLite database, and compares the views in both databases.
+    private static void CheckExportedScript(string root, Action<string> run, Func<string, string> read)
+    {
+        string path = Path.Combine(root, "script.db"); SQLiteConnection.CreateFile(path);
+        string connection = new SQLiteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        using var sqlite = new SQLiteConnection(connection); sqlite.Open();
+        const string rows = "INSERT INTO SItem VALUES(1,'a',3,1.5,'2026-01-31 00:00:00',1),(2,'b',0,NULL,'2026-02-01 08:30:00',0),(3,NULL,NULL,2.25,NULL,NULL),(4,'b',4,-1.5,'2026-01-05 00:00:00',1)";
+        using var create = new SQLiteCommand($"""
+            CREATE TABLE SItem(Id INTEGER PRIMARY KEY, Name TEXT, Kind INTEGER, Amount REAL, Day DATETIME, Active BOOLEAN, UNIQUE(Kind)); CREATE INDEX SIndex ON SItem(Name) WHERE Active = 1; {rows};
+            CREATE VIEW SDivide AS SELECT Id, 10 / Kind AS a, Kind / 2 AS b, Kind * 1.0 / 2 AS c, Active + 1 AS d FROM SItem;
+            CREATE VIEW SMonth AS SELECT strftime('%Y-%m', Day) AS m, count(*) AS n, sum(Active) AS s, avg(Kind) AS v FROM SItem WHERE Day IS NOT NULL GROUP BY m;
+            CREATE VIEW SText AS SELECT Id, Name || '-' || Kind AS t, substr(Name, 1, instr(Name, 'b') - 1) AS u, (Kind > 1) AS v FROM SItem WHERE Active OR Amount > 2;
+            CREATE VIEW STop AS SELECT Id, (SELECT max(x.Kind) FROM SItem x WHERE x.Name = i.Name) AS k FROM SItem i ORDER BY Amount DESC LIMIT 2;
+            """, sqlite);
+        create.ExecuteNonQuery();
+        string folder = Directory.CreateDirectory(Path.Combine(root, "StoredProcedures")).FullName;
+        File.WriteAllText(Path.Combine(folder, "SAverage.txt"), "INSERT INTO SItem(Id, Amount) SELECT 5, avg(Kind) FROM SItem WHERE Kind > 0;");
+        var export = SQLiteSqlServerExporter.Generate(connection);
+        Check(export is { Tables: 1, Indexes: 2, Views: 4, Procedures: 1 }, "Objects are missing in the script: " + string.Join("|", export.Issues));
+        foreach (string batch in export.Sql.ReplaceLineEndings("\n").Split("\nGO\n").Where(batch => batch.Trim().Length > 0)) run(batch);
+        run(rows);
+        foreach (var (view, columns) in new[] { ("SDivide", "Id,a,b,c,d"), ("SMonth", "m,n,s,v"), ("SText", "Id,t,u,v"), ("STop", "Id,k") })
+        {
+            string[] names = columns.Split(',');
+            string value = read($"SELECT STRING_AGG({string.Join(" + '|' + ", names.Select(name => $"ISNULL(CONVERT(nvarchar(50), {name}), '')"))}, ';') WITHIN GROUP (ORDER BY {names[0]}) FROM {view}");
+            using var command = new SQLiteCommand($"SELECT group_concat(r, ';') FROM (SELECT {string.Join(" || '|' || ", names.Select(name => $"ifnull(rtrim(rtrim(CAST({name} AS TEXT), CASE WHEN typeof({name}) = 'real' THEN '0' ELSE '' END), '.'), '')"))} AS r FROM {view} ORDER BY {names[0]})", sqlite);
+            string expected = (string)command.ExecuteScalar();
+            Check(value == expected, $"{view} returned {value} instead of {expected}");
+        }
+        run("EXEC SAverage");
+        Check(read("SELECT CONVERT(nvarchar(50), Amount) FROM SItem WHERE Id = 5") == "3.5", "The average of integers lost its decimals in a procedure");
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }

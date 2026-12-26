@@ -273,9 +273,9 @@ Database migration 读取当前 StoredProcedures/*.txt 正文转换为 SQL Serve
 
 ### Database migration：SQLite → SQL Server
 
-连接 SQLite 后，选择 Database migration → SQLite → SQL Server，保存为 `.sql` 文件。读取架构元数据，并抽样每张表返回的前 1000 行推断文本列长度，生成 dbo 下的表列、主键、AUTOINCREMENT 自增列及可处理的外键。不复制数据行，不连接 SQL Server，不执行生成的 SQL，也不修改源数据库或删除目标表。
+连接 SQLite 后，选择 Database migration → SQLite → SQL Server，保存为 `.sql` 文件。读取架构元数据，并抽样每张表返回的前 1000 行推断文本列长度，生成 dbo 下的表列、主键、AUTOINCREMENT 自增列、索引、可处理的外键及简单视图。不复制数据行，不连接 SQL Server，不执行生成的 SQL，也不修改源数据库或删除目标表。
 
-类型映射需审核：INTEGER → BIGINT、TEXT/CHAR/CLOB 根据抽样最大 UTF-16 长度选择 NVARCHAR(255)（≤255）或 NVARCHAR(MAX)（>255）；忽略 NULL、空字符串和纯空格，混合内容仍保留文本类型。空表或空列默认 NVARCHAR(255)。抽样无显式排序，范围外的数据可能需要更长字段、BLOB → VARBINARY(MAX)、REAL → FLOAT、日期时间声明 → DATETIME2，其他数值声明 → DECIMAL(38,10)。默认值、CHECK/UNIQUE 约束、级联动作、视图、触发器和附加索引需要人工转换，报告中会列出；虚拟表和包含生成列的表会跳过。脚本使用 GO 分隔批次，过程使用 CREATE OR ALTER；核对类型、架构、权限和依赖后，在目标 SQL Server 数据库中手动执行。
+类型映射需审核：INTEGER → BIGINT、TEXT/CHAR/CLOB 根据抽样最大 UTF-16 长度选择 NVARCHAR(255)（≤255）或 NVARCHAR(MAX)（>255）；忽略 NULL、空字符串和纯空格，混合内容仍保留文本类型。空表或空列默认 NVARCHAR(255)。抽样无显式排序，范围外的数据可能需要更长字段、BLOB → VARBINARY(MAX)、REAL → FLOAT、日期时间声明 → DATETIME2，其他数值声明 → DECIMAL(38,10)。UNIQUE 约束会转为唯一索引。默认值、CHECK 约束、级联动作、触发器以及不支持的视图和索引需要人工转换，报告中会列出；虚拟表和包含生成列的表会跳过。脚本使用 GO 分隔批次，过程使用 CREATE OR ALTER；核对类型、架构、权限和依赖后，在目标 SQL Server 数据库中手动执行。
 
 支持 SELECT、INSERT、UPDATE、DELETE、WITH、常见字符串和日期函数，以及 DataPie 参数和局部变量元数据。动态 SUBSTR 边界、SQLite 专用选项和未知函数需人工转换。生成后请审核类型、排序规则和 NULL 语义。仅保存 .sql 结构脚本，不复制数据、不执行生成的 SQL。
 
