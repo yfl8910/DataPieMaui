@@ -183,6 +183,9 @@ namespace DBUtil
         }
 
         private enum ImportKind { Any, Integer, Number, Date, Time }
+        /// <summary>Null if the column does not hold dates or times, and otherwise whether it holds times only.</summary>
+        internal static bool? DateColumn(string declaredType) => ImportKindOf(declaredType) switch { ImportKind.Date => false, ImportKind.Time => true, _ => null };
+
         // Booleans are left out: SQLite stores them in several forms.
         private static ImportKind ImportKindOf(string declaredType)
         {
@@ -205,7 +208,7 @@ namespace DBUtil
         private static readonly string[] Times = { " HH:mm", " HH:mm:ss", " HH:mm:ss.FFFFFFF", "'T'HH:mm", "'T'HH:mm:ss", "'T'HH:mm:ss.FFFFFFF" };
         private static readonly string[] IsoDates = Times.Select(time => "yyyy-MM-dd" + time).Prepend("yyyy-MM-dd").ToArray();
         // The year comes first, so that day and month cannot be confused.
-        private static readonly string[] OtherDates = new[] { "yyyy-M-d", "yyyy/M/d", "yyyy.M.d", "yyyy年M月d日" }
+        internal static readonly string[] OtherDates = new[] { "yyyy-M-d", "yyyy/M/d", "yyyy.M.d", "yyyy年M月d日" }
             .SelectMany(day => Times.Select(time => day + time.Replace("HH", "H")).Prepend(day)).ToArray();
 
         // One value that SQLite cannot read as a date makes every query of the table fail.

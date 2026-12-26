@@ -28,6 +28,7 @@ public sealed class WorkspaceContext
     public TableActionService TableActions { get; }
     public TableStructureService Structure { get; }
     public LogShrinkService LogShrink { get; }
+    public DateRepairService DateRepair { get; }
     public BatchedChangeService Batches { get; }
     public ServerToolsService ServerTools { get; }
     public ProcedureActionService ProcedureActions { get; }
@@ -59,6 +60,7 @@ public sealed class WorkspaceContext
         TableActions = new TableActionService(this);
         Structure = new TableStructureService(this);
         LogShrink = new LogShrinkService(this);
+        DateRepair = new DateRepairService(this);
         ServerTools = new ServerToolsService(this);
         Batches = new BatchedChangeService(this);
         ProcedureActions = new ProcedureActionService(this);

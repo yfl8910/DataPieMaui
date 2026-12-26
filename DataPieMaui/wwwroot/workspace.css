@@ -385,6 +385,16 @@ dt { color: var(--muted); } dd { margin: 0; }
 }
 .log-usage { height: 8px; margin: -6px 0 14px; border-radius: 4px; background: var(--head); overflow: hidden; }
 .log-usage i { display: block; height: 100%; background: var(--focus); }
+.date-repair-list { max-height: 46vh; overflow: auto; }
+.date-repair h3 { margin: 14px 0 4px; font-size: 14px; }
+.date-repair-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; border-top: 1px solid var(--border); }
+.date-repair-row .option-check { align-items: flex-start; min-width: 0; margin: 9px 0; }
+.date-repair-row .option-check small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.date-repair-row > select { flex: none; width: 160px; }
+.date-repair-row > small { flex: none; font-size: 12px; }
+.date-repair-sample { font-family: Consolas, monospace; overflow-wrap: anywhere; }
+.callout-action { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.callout-action > button { flex: none; }
 .log-shrink .option-check { align-items: flex-start; margin: 12px 0; }
 .log-shrink .option-check small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--muted); }
 .log-shrink input[type=number] { width: 100px; margin: 0 4px; padding: 3px 8px; }

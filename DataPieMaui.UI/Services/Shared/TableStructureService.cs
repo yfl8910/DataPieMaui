@@ -176,10 +176,12 @@ public sealed class TableStructureService(WorkspaceContext context)
         return changed;
     }
 
-    private void RejectOpenEditor(TableStruct table)
+    private void RejectOpenEditor(TableStruct table) => RejectOpenEditor(table, "Close this table's editing tab before changing its structure.", "请先关闭此表的编辑标签页，再修改结构。");
+
+    internal void RejectOpenEditor(TableStruct table, string message, string chineseMessage)
     {
         context.Database.EnsureWritable();
-        if (IsEditing(table)) throw new StructureChangeException("Close this table's editing tab before changing its structure.", "请先关闭此表的编辑标签页，再修改结构。");
+        if (IsEditing(table)) throw new StructureChangeException(message, chineseMessage);
     }
 
     private Task<bool> ConfirmAsync(string title, string chineseTitle, StructurePlan plan, BackupOption? option)

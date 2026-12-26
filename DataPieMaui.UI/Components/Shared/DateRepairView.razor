@@ -1,0 +1,58 @@
+@inherits DialogFormView<DateRepairForm>
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+<div class="date-repair">
+    <p class="muted">@L($"{Form.Check.Rows:N0} rows checked, {Form.Total:N0} dates cannot be read", $"已检查 {Form.Check.Rows:N0} 行，{Form.Total:N0} 个日期无法识别")</p>
+    <div class="date-repair-list">
+        @foreach (var column in Form.Items.GroupBy(item => item.Issue.Column))
+        {
+            <h3>@column.Key</h3>
+            @foreach (var item in column)
+            {
+                <div class="date-repair-row" data-date-issue="@item.Issue.Problem">
+                    <label class="option-check"><input type="checkbox" @bind="item.Selected" disabled="@(!item.CanSelect)" />
+                        <span><span class="date-repair-sample">@Sample(item)</span><small>@Description(item.Issue.Problem) · @L($"{item.Issue.Count:N0}", $"{item.Issue.Count:N0} 个")</small></span></label>
+                    @if (item.Issue.Problem == DateProblem.YearLast)
+                    {
+                        <select @bind="item.Order" aria-label="@L("Order of day and month", "日和月的顺序")">
+                            @if (item.Order.Length == 0) { <option value="">@L("Choose the order…", "选择顺序…")</option> }
+                            <option value="mdy">@L("Month / day / year", "月 / 日 / 年")</option>
+                            <option value="dmy">@L("Day / month / year", "日 / 月 / 年")</option>
+                        </select>
+                    }
+                    else { <small class="muted">@Hint(item.Issue)</small> }
+                </div>
+            }
+        }
+    </div>
+    @if (Form.Total > Form.Count) { <p class="log-note" role="status">@L($"{Form.Total - Form.Count:N0} dates are not selected. Reading the table can still fail because of them.", $"还有 {Form.Total - Form.Count:N0} 个没有勾选，之后读取此表仍可能出错。")</p> }
+    @if (Form.Backup is { } backup)
+    {
+        <label class="option-check"><input type="checkbox" data-backup @bind="backup.Enabled" /> @L($"Back up the database first ({backup.Size})", $"修复前先备份数据库（{backup.Size}）")</label>
+    }
+    <div class="actions dialog-actions">
+        <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+        <button type="button" class="primary" data-accept disabled="@(Form.Count == 0)" @onclick="() => OnComplete.InvokeAsync(true)">@L($"Repair {Form.Count:N0} dates", $"修复 {Form.Count:N0} 个日期")</button>
+    </div>
+</div>
+@code {
+    private string Sample(DateRepairItem item)
+    {
+        string text = item.Issue.Samples[0];
+        if (item.Issue.Problem == DateProblem.NotDate) return string.Join(L(", ", "、"), item.Issue.Samples.Select(value => value.Length == 0 ? L("(empty text)", "（空文本）") : value));
+        return text + " → " + (item.CanSelect ? item.Convert(text) : "?");
+    }
+    private string Description(DateProblem problem) => problem switch
+    {
+        DateProblem.Notation => L("Another way of writing it", "写法不标准"),
+        DateProblem.ExcelNumber => L("Date number of Excel", "Excel 日期数字"),
+        DateProblem.YearLast => L("Year at the end", "年份在后"),
+        _ => L("Not a valid date", "不是有效日期")
+    };
+    private string Hint(DateIssue issue) => issue.Problem switch
+    {
+        DateProblem.ExcelNumber => L("Check the example", "请核对示例"),
+        DateProblem.NotDate => issue.Nullable ? L("Select to store NULL", "勾选后设为 NULL") : L("The column does not allow NULL", "此字段不允许 NULL"),
+        _ => ""
+    };
+}

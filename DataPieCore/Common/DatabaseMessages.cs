@@ -31,6 +31,7 @@ public static class DatabaseMessages
     public static string Chinese(Exception ex)
     {
         if (ex is ILocalizedError localized) return localized.ChineseMessage;
+        if (UnreadableDate(ex) is { } date) return $"有日期不是 SQLite 能识别的写法，例如“{date}”。可以在“数据库对象”中选择此表，点击“检查日期”。";
         if (ex is not DbException) return ex.Message;
         string message = ex.Message.Trim();
         if (ex is SqlException { Errors.Count: > 0 } server && SqlServer(server.Errors[0].Number, server.Errors[0].Message) is { } explained) return explained;
@@ -38,6 +39,11 @@ public static class DatabaseMessages
             if (pattern.Match(message) is { Success: true } match) return chinese.Replace("{0}", match.Groups[1].Value);
         return ex.Message;
     }
+
+    private static readonly Regex DatePattern = new(@"^String '(.*)' was not recognized as a valid DateTime\.", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+    /// <summary>The value that SQLite could not read as a date, or null for other errors.</summary>
+    internal static string UnreadableDate(Exception ex) => ex is FormatException && DatePattern.Match(ex.Message) is { Success: true } match ? match.Groups[1].Value : null;
 
     /// <summary>Explains an error of SQL Server by its number, because the text depends on the language of the server.</summary>
     internal static string SqlServer(int number, string message)

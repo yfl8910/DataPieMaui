@@ -175,6 +175,23 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
         ClearDetails();
     }
 
+    /// <summary>The date that SQLite could not read for the preview, or null.</summary>
+    public string? UnreadableDate => Type == DatabaseTypes.SQLite && Selected is { Kind: "Table" } && PreviewError is { } error ? DatabaseMessages.UnreadableDate(error) : null;
+
+    public async Task RepairDatesAsync()
+    {
+        if (State.Busy || disposed || Selected is not { Kind: "Table" }) return;
+        var table = SelectedTable();
+        WatchEditors();
+        if (await Context.DateRepair.RunAsync(table)) await ReloadPreviewAsync();
+    }
+
+    private void WatchEditors()
+    {
+        var connection = Database.Connection!;
+        Context.Structure.IsEditing = target => workspace.Tabs.Items.Any(tab => tab.Editor?.MatchesSource(connection.ConnectionString, connection.DatabaseType, target.TableSchemaName, target.Name) == true);
+    }
+
     public async Task ShowSpaceAsync()
     {
         if (await Context.ServerTools.ShowSpaceAsync() is not { } table || disposed) return;
@@ -251,7 +268,7 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
         if (State.Busy || disposed || Selected is not { Kind: "Table" } item) return;
         var table = SelectedTable();
         var connection = Database.Connection!;
-        Context.Structure.IsEditing = target => workspace.Tabs.Items.Any(tab => tab.Editor?.MatchesSource(connection.ConnectionString, connection.DatabaseType, target.TableSchemaName, target.Name) == true);
+        WatchEditors();
         if (!await change(table) || disposed || !ReferenceEquals(connection, Database.Connection)) return;
         // The refresh cleared the selection. Return to the same table and list.
         boundSchema = Database.Schema;

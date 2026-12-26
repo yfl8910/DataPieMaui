@@ -80,6 +80,7 @@
                     <div>
                         <button @onclick="Browser.EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
                         <button @onclick="Browser.ToggleStructureAsync" aria-expanded="@Aria(Browser.ShowStructure)" aria-controls="table-structure" disabled="@State.Busy">@(Browser.ShowStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
+                        @if (Type == DatabaseTypes.SQLite) { <button data-check-dates @onclick="Browser.RepairDatesAsync" disabled="@Database.IsReadOnly" title="@L("Finds dates that SQLite cannot read", "找出 SQLite 不能识别的日期")">@L("Check dates…", "检查日期…")</button> }
                         <button class="danger" @onclick="Browser.DropSelectedTableAsync" disabled="@Database.IsReadOnly">@L("DROP TABLE", "删除表")</button>
                     </div>
                 </details>
@@ -107,7 +108,14 @@
         {
             <p class="object-browser-note" role="status">@L("Loading preview…", "正在加载数据预览…")</p>
         }
-        @if (Browser.PreviewError is { } previewError) { <p class="callout danger" role="alert">@L(previewError)</p> }
+        @if (Browser.UnreadableDate is { } date)
+        {
+            <div class="callout danger callout-action" role="alert">
+                <span>@L($"This table cannot be read: SQLite does not recognize some dates, such as \"{date}\".", $"无法读取此表：有日期不是 SQLite 能识别的写法，例如“{date}”。")</span>
+                <button data-repair-dates @onclick="Browser.RepairDatesAsync" disabled="@Database.IsReadOnly">@L("Check dates…", "检查日期…")</button>
+            </div>
+        }
+        else if (Browser.PreviewError is { } previewError) { <p class="callout danger" role="alert">@L(previewError)</p> }
         @if (preview != null && selected is { Kind: "Table" or "View" })
         {
             <div class="object-browser-preview">

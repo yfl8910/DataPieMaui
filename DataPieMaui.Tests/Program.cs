@@ -43,6 +43,7 @@ int passed = 0;
     ("UnifiedAdvancedSearch", () => UnifiedAdvancedSearchChecks.Run(root, Test)),
     ("ExcelExporter", () => ExcelExporterChecks.Run(root, Test)),
     ("RecordValue", () => RecordValueChecks.Run(root, Test)),
+    ("DateRepair", () => DateRepairChecks.Run(root, Test)),
     ("SearchCondition", () => SearchConditionChecks.Run(root, Test)),
     ("Workspace", () => WorkspaceChecks.Run(root, Test, args.Contains("--render-ui")))
 ];

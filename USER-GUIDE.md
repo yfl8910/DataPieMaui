@@ -27,7 +27,7 @@ Connection loads an object list first; a table's fields are loaded when needed. 
 
 Open **Database objects**, enter an object name in the search box, and choose from the table, view, and procedure categories. Select an object to see its actions. **↻ Refresh objects** reloads the object list.
 
-- Table: click **Show structure** to view and change columns and indexes (see below). The action area also offers import, export, and **Query&Edit**; **More** contains clear data and drop table.
+- Table: the action area offers import, export, and clear data. **More** contains **Query&Edit**, **Show structure** (view and change columns and indexes, see below), **Check dates…** (SQLite only, see below), and drop table.
 - View: query data or view its definition.
 - Procedure: run it or view its definition. The schema page's definition viewer is read-only; use the definition viewer in **Batch export** or **Stored procedures** to edit supported views or procedures.
 
@@ -40,6 +40,17 @@ To restore, click **⋯ → Restore from backup** beside **Back up** and choose 
 ### Compact the database file
 
 A SQLite file does not shrink by itself after deleting a lot of data. Click **⋯ → Compact database file** to see the current size and how much can be freed, then confirm. The data does not change, compacting can be canceled, and it needs some temporary disk space.
+
+### Repair dates that cannot be read
+
+If a date column of a SQLite table holds a single date that SQLite does not recognize, the whole table may fail to preview, edit, and export. Data imported earlier can contain such dates. Click **Check dates…** beside the preview error, or select the table and click **More → Check dates…**. The dates are listed by column and kind, with their number and an example:
+
+- **Another way of writing it**, such as `2026/1/31`, becomes `2026-01-31`.
+- **Date number of Excel**, such as `46053`, becomes `2026-01-31`. Check the example first.
+- **Year at the end**, such as `3/4/2026`. If other dates in the column show the order of day and month, it is chosen for you; otherwise choose it yourself.
+- **Not a valid date**, such as `N/A`, stays as it is unless you select it to store NULL.
+
+Only the selected dates are repaired, and you can back up the database first. Either all of them are repaired or none; nothing changes if you cancel or the repair fails. Close this table's editing tab first.
 
 ### Back up a SQL Server database
 

@@ -35,6 +35,7 @@ Changes since 3.1.0, to be included in the next version.
 
 - Double-click a row to edit it. Text fields can be **Set to NULL**.
 - Slow searches, paging, and refreshes of large tables can be canceled; the previous records are still shown.
+- **Check dates** finds and repairs dates that SQLite cannot read, so that the table opens again.
 - Searching for a date without a time finds records at any time of that day.
 - Stored procedures show progress and can be canceled. SQLite procedures can run with parameters.
 
