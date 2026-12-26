@@ -24,15 +24,22 @@ internal static class SQLiteTextColumns
         command.ExecuteNonQuery();
     }
 
+    internal static bool IsConverted(DbConnection connection, DbTransaction transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "PRAGMA application_id";
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) == ConvertedFromSqlServer;
+    }
+
     /// <summary>The text columns of the table that have a length, and their declared types. Empty if the database was not converted.</summary>
     /// <param name="table">The quoted name of the table.</param>
     internal static Dictionary<string, string> Read(DbConnection connection, DbTransaction transaction, string table)
     {
         var columns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!IsConverted(connection, transaction)) return columns;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "PRAGMA application_id";
-        if (Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != ConvertedFromSqlServer) return columns;
         command.CommandText = "PRAGMA table_info(" + table + ")";
         using var reader = command.ExecuteReader();
         while (reader.Read())
@@ -65,9 +72,10 @@ internal static class SQLiteTextColumns
         => text + new string(' ', Math.Max(0, length - (inBytes ? text.Sum(letter => char.IsAscii(letter) ? 1 : 2) : text.Length)));
 
     // Letters such as é take one or two bytes, which depends on the collation of the source. They count as one, so that no valid text is refused.
-    private static int Size(string text, bool inBytes) => inBytes ? text.Sum(letter => letter < '\u2E80' || char.IsSurrogate(letter) ? 1 : 2) : text.Length;
+    internal static int Size(string text, bool inBytes) => inBytes ? text.Sum(letter => letter < '\u2E80' || char.IsSurrogate(letter) ? 1 : 2) : text.Length;
 
-    private static (string Type, int Length) Declared(string type)
+    /// <summary>The name and length of a char, varchar, nchar or nvarchar type. The length is 0 if there is none, and for other types.</summary>
+    internal static (string Type, int Length) Declared(string type)
     {
         int open = type.IndexOf('(');
         return open > 0 && type.EndsWith(')') && int.TryParse(type[(open + 1)..^1], NumberStyles.None, CultureInfo.InvariantCulture, out int length)

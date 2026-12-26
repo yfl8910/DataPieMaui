@@ -600,7 +600,9 @@ namespace DataPieCore
                 {
                     sb.Append(StoredAsBytes(col.Type) ? "blob" : col.Type is "time" or "datetimeoffset" ? "text" : col.Type);
                 }
-                if (col.MaxLength > 0 && !StoredAsBytes(col.Type) && col.Type is not ("time" or "datetimeoffset"))
+                if (col.Type is "decimal" or "numeric" && col.Precision > 0 && col.Scale >= 0)
+                    sb.Append($"({col.Precision},{col.Scale})");
+                else if (col.MaxLength > 0 && !StoredAsBytes(col.Type) && col.Type is not ("time" or "datetimeoffset"))
                     // SQL Server counts nchar and nvarchar in bytes here, but declares them in characters.
                     sb.Append("(" + (col.Type is "nchar" or "nvarchar" ? col.MaxLength / 2 : col.MaxLength) + ")");
             }

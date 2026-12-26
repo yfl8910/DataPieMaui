@@ -42,6 +42,60 @@ internal static class SqlServerValueChecks
             }
             return Task.CompletedTask;
         });
+        await test("SQL Server scripts keep declared text lengths if every text fits", () =>
+        {
+            string path = Path.Combine(root, "lengths.db"); SQLiteConnection.CreateFile(path);
+            string connection = new SQLiteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+            using (var access = DbAccessFactory.Create(connection, "SQLITE"))
+                access.ExecuteSql("CREATE TABLE P(Code varchar(10) PRIMARY KEY); CREATE TABLE T(Id INTEGER PRIMARY KEY, Code char(20) REFERENCES P(Code), Fits varchar(3), Late varchar(3), Emoji varchar(3), Wide varchar(5000), Plain TEXT, Num decimal(10,2), Flag bit);"
+                    + "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200) INSERT INTO T(Fits, Late, Emoji) SELECT '中文中', iif(i = 1200, 'long', 'x'), '😀😀' FROM n");
+            var export = SQLiteSqlServerExporter.Generate(connection);
+            foreach (string field in new[] { "[Code] NVARCHAR(10) NOT NULL", "[Code] NVARCHAR(20)", "[Fits] NVARCHAR(3)", "[Late] NVARCHAR(255)", "[Emoji] NVARCHAR(255)", "[Wide] NVARCHAR(255)", "[Plain] NVARCHAR(255)", "[Num] DECIMAL(38,10)", "FOREIGN KEY ([Code]) REFERENCES [dbo].[P]" })
+                Check(export.Sql.Contains(field), field + " is missing: " + export.Sql);
+            return Task.CompletedTask;
+        });
+        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } scripts) await test("A converted database turns back into the original SQL Server types", async () =>
+        {
+            string name = "DataPieTypes_" + Guid.NewGuid().ToString("N")[..8];
+            var builder = new SqlConnectionStringBuilder(scripts) { Pooling = false };
+            object? On(string database, string sql)
+            {
+                builder.InitialCatalog = database;
+                using var db = new SqlConnection(builder.ToString()); db.Open(); using var command = new SqlCommand(sql, db); return command.ExecuteScalar();
+            }
+            On("master", $"CREATE DATABASE [{name}]"); On("master", $"CREATE DATABASE [{name}b]");
+            try
+            {
+                On(name, """
+                    CREATE TABLE P(Code char(6) PRIMARY KEY, G uniqueidentifier NOT NULL UNIQUE);
+                    CREATE TABLE T(Id int IDENTITY PRIMARY KEY, Code char(6) REFERENCES P(Code), G uniqueidentifier REFERENCES P(G), V varchar(20), N nvarchar(30), Nc nchar(4), Vm varchar(max), Nm nvarchar(max), Tx text, Nt ntext, X xml,
+                        D decimal(10,2), U numeric(18,0), M money, Sm smallmoney, B bit, Da date, Dt datetime, Sd smalldatetime, D2 datetime2, F float, R real, Bin varbinary(10), Vb varbinary(max), Sv sql_variant, Tm time);
+                    INSERT P VALUES('A1', '11111111-2222-3333-4444-555555555555');
+                    INSERT T(Code, G, V, N, Nc, D, M, B, Da, Dt) VALUES('A1', '11111111-2222-3333-4444-555555555555', 'v', N'中', N'甲', 1.25, 2.5, 1, '2026-01-02', '2026-01-02 03:04:05');
+                    CREATE INDEX IX_D ON T(D) WHERE B = 1;
+                    """);
+                On(name, "CREATE VIEW W AS SELECT Id, V, B, Dt FROM T WHERE Code = 'A1' AND Da >= '2026-01-01'");
+                var workspace = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, "types-store.db")); var context = workspace.Context;
+                await context.Database.ConnectAsync(new("SQLSERVER", builder.ToString(), name)); context.State.DatabaseType = "SQLSERVER"; await context.RefreshSchemaAsync();
+                string converted = Path.Combine(root, "types.db");
+                var summary = context.Database.ConvertToSqlite(converted, CancellationToken.None, _ => { });
+                var export = SQLiteSqlServerExporter.Generate(new SQLiteConnectionStringBuilder { DataSource = converted, Pooling = false }.ToString());
+                foreach (string batch in export.Sql.ReplaceLineEndings("\n").Split("\nGO\n").Where(batch => batch.Trim().Length > 0)) On(name + "b", batch);
+                const string types = """
+                    SELECT STRING_AGG(CONVERT(nvarchar(max), TABLE_NAME + '.' + COLUMN_NAME + ' ' + DATA_TYPE + ISNULL('(' + CONVERT(varchar(10), CHARACTER_MAXIMUM_LENGTH) + ')', '')
+                        + IIF(DATA_TYPE IN ('decimal','numeric'), '(' + CONVERT(varchar(3), NUMERIC_PRECISION) + ',' + CONVERT(varchar(3), NUMERIC_SCALE) + ')', '')), '|') WITHIN GROUP (ORDER BY TABLE_NAME, ORDINAL_POSITION) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME <> 'W'
+                    """;
+                string expected = (string)On(name, types)!, found = (string)On(name + "b", types)!;
+                // SQLite does not tell these apart.
+                foreach (var (from, to) in new[] { ("T.Id int", "T.Id bigint"), ("Tx text(2147483647)", "Tx varchar(-1)"), ("Nt ntext(1073741823)", "Nt nvarchar(-1)"), ("X xml(-1)", "X nvarchar(-1)"), ("U numeric(", "U decimal("), ("Tm time", "Tm nvarchar(255)") })
+                    expected = expected.Replace(from, to);
+                Check(found == expected, $"Types differ:\n{found}\n{expected}");
+                Check((int)On(name + "b", "SELECT COUNT(*) FROM sys.foreign_keys")! == 2 && export is { Views: 1 }, "Keys or views are missing: " + string.Join("|", export.Issues) + string.Join("|", summary.Issues));
+                On(name + "b", $"INSERT P SELECT * FROM [{name}].dbo.P; INSERT T(Code, G, V, N, Nc, D, M, B, Da, Dt) SELECT Code, G, V, N, Nc, D, M, B, Da, Dt FROM [{name}].dbo.T");
+                Check((int)On(name + "b", "SELECT COUNT(*) FROM W WHERE V = 'v' AND B = 1")! == 1, "The view does not find the row");
+            }
+            finally { foreach (string database in new[] { name, name + "b" }) On("master", $"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{database}]"); }
+        });
         if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Every SQL Server type can be shown, edited around, exported and converted to SQLite", () => SqlServer(server, root));
     }
 

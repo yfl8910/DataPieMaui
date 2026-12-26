@@ -13,10 +13,48 @@ public static class SQLiteSqlServerExporter
     private const int TextSampleRows = 1000;
     private static bool IsText(string type) => !type.Contains("INT") &&
         (type.Contains("CHAR") || type.Contains("TEXT") || type.Contains("CLOB"));
-    private static Dictionary<string, string> InferTextTypes(DbConnection db, string table, List<object[]> columns)
+    /// <summary>The type that the column had in SQL Server, or null if a converted database does not tell it. Integers were not kept apart.</summary>
+    private static string OriginalType(string declared)
     {
-        var names = columns.Where(c => IsText(Convert.ToString(c[2]).ToUpperInvariant()))
-            .Select(c => Convert.ToString(c[1])).ToArray();
+        string type = declared.Split('(')[0].Trim().ToUpperInvariant();
+        bool sized = declared.Contains('(');
+        return type switch
+        {
+            "BIT" or "UNIQUEIDENTIFIER" or "MONEY" or "SMALLMONEY" or "DATE" or "DATETIME" or "SMALLDATETIME" or "DATETIME2" or "REAL" or "SQL_VARIANT" => type,
+            "DECIMAL" or "NUMERIC" when declared.Contains(',') => "DECIMAL" + declared[declared.IndexOf('(')..].Replace(" ", ""),
+            "VARBINARY" when sized => type + declared[declared.IndexOf('(')..],
+            // The conversion writes texts without a limit like this. Times are plain TEXT columns.
+            "NVARCHAR" when !sized => "NVARCHAR(MAX)",
+            "VARCHAR" when !sized => "VARCHAR(MAX)",
+            "NTEXT" or "XML" => "NVARCHAR(MAX)",
+            "TEXT" when sized => "VARCHAR(MAX)",
+            _ => null
+        };
+    }
+
+    /// <summary>The declared type, if SQL Server has it. Other databases can hold any characters, and do not fill char columns.</summary>
+    private static string DeclaredTextType(string declared, bool converted)
+    {
+        var (type, length) = SQLiteTextColumns.Declared(declared);
+        if (!converted) type = "nvarchar";
+        return length == 0 || length > (type[0] == 'n' ? 4000 : 8000) ? null : $"{type.ToUpperInvariant()}({length})";
+    }
+
+    private static Dictionary<string, string> InferTextTypes(DbConnection db, string table, List<object[]> columns, bool converted)
+    {
+        var found = columns.Where(c => IsText(Convert.ToString(c[2]).ToUpperInvariant()) && !(converted && OriginalType(Convert.ToString(c[2])) != null)).ToArray();
+        var names = found.Select(c => Convert.ToString(c[1])).ToArray();
+        var declared = found.Select(c => DeclaredTextType(Convert.ToString(c[2]), converted)).ToArray();
+        var limits = found.Select(c => SQLiteTextColumns.Declared(Convert.ToString(c[2])).Length).ToArray();
+        // SQLite does not check declared lengths, so they are only used if every text fits.
+        var sized = Enumerable.Range(0, names.Length).Where(i => declared[i] != null).ToArray();
+        if (sized.Length > 0)
+        {
+            using var longest = SQLiteConnections.Command("SELECT " + string.Join(", ", sized.Select(i => "max(length(CAST(" + SQLiteName(names[i]) + " AS TEXT)))")) + " FROM " + SQLiteName(table), db);
+            using var lengths = longest.ExecuteReader();
+            lengths.Read();
+            for (int i = 0; i < sized.Length; i++) if (!lengths.IsDBNull(i) && lengths.GetInt64(i) > limits[sized[i]]) declared[sized[i]] = null;
+        }
         var types = names.ToDictionary(name => name, _ => "NVARCHAR(255)");
         if (names.Length == 0) return types;
         // One bounded scan per table. CAST preserves numeric/mixed values as text;
@@ -30,9 +68,12 @@ public static class SQLiteSqlServerExporter
             {
                 if (reader.IsDBNull(i)) continue;
                 string value = reader.GetString(i);
+                // Some characters count as two in SQL Server.
+                if (declared[i] != null && SQLiteTextColumns.Size(value, declared[i][0] != 'N') > limits[i]) declared[i] = null;
                 if (!string.IsNullOrWhiteSpace(value) && value.Length > 255) types[names[i]] = "NVARCHAR(MAX)";
             }
         }
+        for (int i = 0; i < names.Length; i++) if (declared[i] != null) types[names[i]] = declared[i];
         return types;
     }
     private static List<object[]> Rows(DbConnection db,string sql)
@@ -44,8 +85,9 @@ public static class SQLiteSqlServerExporter
     public static SqlServerScriptExport Generate(string connectionString)
     {
         var builder=new SQLiteConnectionStringBuilder(connectionString) { ReadOnly=true, FailIfMissing=true, Pooling=false };
-        var issues=new List<MigrationIssue>(); var sql=new StringBuilder("-- DataPie SQLite to SQL Server: schema only; no data is copied.\n-- Review and execute in the intended SQL Server database. Tables are mapped to dbo.\n-- Text types sample the first 1000 returned rows per table (no explicit ordering).\n-- NULL/empty/whitespace-only values are ignored; UTF-16 length <=255 uses NVARCHAR(255), otherwise NVARCHAR(MAX).\n-- Empty samples use NVARCHAR(255); later rows may require a wider type.\n-- Texts are compared by the collation of the target database; SQLite distinguishes upper and lower case and trailing spaces.\n\nSET ANSI_NULLS, QUOTED_IDENTIFIER ON;\nGO\n\n");
+        var issues=new List<MigrationIssue>(); var sql=new StringBuilder("-- DataPie SQLite to SQL Server: schema only; no data is copied.\n-- Review and execute in the intended SQL Server database. Tables are mapped to dbo.\n-- Text columns keep their declared length if all their texts fit. The others sample the first 1000 returned rows per table (no explicit ordering).\n-- NULL/empty/whitespace-only values are ignored; UTF-16 length <=255 uses NVARCHAR(255), otherwise NVARCHAR(MAX).\n-- Empty samples use NVARCHAR(255); later rows may require a wider type.\n-- Texts are compared by the collation of the target database; SQLite distinguishes upper and lower case and trailing spaces.\n\nSET ANSI_NULLS, QUOTED_IDENTIFIER ON;\nGO\n\n");
         using var db=SQLiteConnections.Create(builder.ToString()); db.Open();
+        bool converted=SQLiteTextColumns.IsConverted(db);
         var tables=Rows(db,"SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name");
         // The columns of exported tables, and the columns that foreign keys can reference.
         var exported=new Dictionary<string,List<SQLiteIndexExport.Column>>(StringComparer.OrdinalIgnoreCase);
@@ -56,15 +98,15 @@ public static class SQLiteSqlServerExporter
             var columns=Rows(db,"PRAGMA table_xinfo("+SQLiteName(name)+")");
             if(columns.Count==0 || columns.Any(c=>Convert.ToInt32(c[6])!=0) || definition.TrimStart().StartsWith("CREATE VIRTUAL",StringComparison.OrdinalIgnoreCase))
             { issues.Add(new(MigrationKind.Table,name,MigrationOutcome.Skipped,"generated/hidden columns or virtual table require manual conversion.")); continue; }
-            var textTypes = InferTextTypes(db, name, columns);
+            var textTypes = InferTextTypes(db, name, columns, converted);
             var pk=columns.Where(c=>Convert.ToInt32(c[5])>0).OrderBy(c=>Convert.ToInt32(c[5])).ToList();
             bool identity=pk.Count==1 && Convert.ToString(pk[0][2]).Equals("INTEGER",StringComparison.OrdinalIgnoreCase) && System.Text.RegularExpressions.Regex.IsMatch(definition,@"\bAUTOINCREMENT\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             var fields=new List<string>(); var targets=new List<SQLiteIndexExport.Column>();
             foreach(var column in columns)
             {
                 string columnName=Convert.ToString(column[1]); string type=Convert.ToString(column[2]).ToUpperInvariant();
-                string target=type.Contains("INT") ? "BIGINT" : IsText(type) ? textTypes[columnName]
-                    : type.Contains("BLOB") || type.Length==0 ? "VARBINARY(MAX)" : type.Contains("REAL") || type.Contains("FLOA") || type.Contains("DOUB") ? "FLOAT"
+                string target=type.Contains("INT") ? "BIGINT" : converted && OriginalType(type) is { } original ? original : IsText(type) ? textTypes[columnName]
+                    : type.Contains("BLOB") || type.Contains("BINARY") || type.Length==0 ? "VARBINARY(MAX)" : type.Contains("REAL") || type.Contains("FLOA") || type.Contains("DOUB") ? "FLOAT"
                     : type.Contains("DATE") || type.Contains("TIME") ? "DATETIME2" : type.Contains("BOOL") ? "BIT" : "DECIMAL(38,10)";
                 if(target=="DECIMAL(38,10)") issues.Add(new(MigrationKind.Table,name+"."+columnName,MigrationOutcome.Review,"numeric precision mapped to DECIMAL(38,10)."));
                 bool key=Convert.ToInt32(column[5])>0;
@@ -107,10 +149,10 @@ public static class SQLiteSqlServerExporter
         foreach(var issue in issues) sql.AppendLine("-- "+issue.ToString().Replace("\r"," ").Replace("\n"," "));
         return new(sql.ToString(),exported.Count,indexes,views,procedures.Count,issues);
     }
-    // SQL Server needs a unique key on the referenced columns and the same types on both sides.
+    // SQL Server needs a unique key on the referenced columns and the same types on both sides. The length of texts can differ.
     private static bool CanReference(List<SQLiteIndexExport.Column> child,List<SQLiteIndexExport.Column> parent,List<string[]> keys,List<object[]> parts)
     {
-        string Type(List<SQLiteIndexExport.Column> columns,object name)=>columns.FirstOrDefault(c=>c.Name.Equals(Convert.ToString(name),StringComparison.OrdinalIgnoreCase))?.Type;
+        string Type(List<SQLiteIndexExport.Column> columns,object name)=>columns.FirstOrDefault(c=>c.Name.Equals(Convert.ToString(name),StringComparison.OrdinalIgnoreCase)) is not { } column ? null : column.Kind==SqlKind.Text && !column.IsLong ? column.Type.Split('(')[0] : column.Type;
         return parts.All(p=>Type(child,p[3]) is { } type && type==Type(parent,p[4])) && keys.Any(key=>key.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(parts.Select(p=>Convert.ToString(p[4]))));
     }
 

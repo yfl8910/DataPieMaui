@@ -56,6 +56,7 @@ Changes since 3.1.0, to be included in the next version.
 - Parameters and variables of procedures keep to their declared length, decimals, and date type. `LIKE '[a-c]%'`, which SQLite does not support, is skipped with a note.
 - More views and stored procedures are converted, with common date, text, and conversion functions, and `IF … ELSE`, `RETURN`, and variable assignments in procedures.
 - SQL Server scripts generated from SQLite include indexes, unique constraints, and simple views.
+- SQL Server scripts generated from SQLite keep the declared length of text columns. For databases converted from SQL Server, they also restore types such as `char`, `varchar`, `decimal(10,2)`, `money`, `bit`, and `date`; integers become `BIGINT`. Decimal places are only restored for newly converted databases.
 - When it is done, objects that were not converted or differ are listed by type with the reason, including triggers. The list can be opened again.
 
 ### Fixes

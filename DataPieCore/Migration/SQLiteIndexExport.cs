@@ -14,8 +14,9 @@ internal static class SQLiteIndexExport
         public bool IsLong => Type.EndsWith("(MAX)", StringComparison.Ordinal);
         public SqlKind Kind => Type switch
         {
-            "BIGINT" => SqlKind.Integer, "FLOAT" => SqlKind.Real, "BIT" => SqlKind.Bit, "DATETIME2" => SqlKind.Date,
-            _ => Type.StartsWith("NVARCHAR", StringComparison.Ordinal) ? SqlKind.Text : Type.StartsWith("VARBINARY", StringComparison.Ordinal) ? SqlKind.Binary : SqlKind.Number
+            "BIGINT" => SqlKind.Integer, "FLOAT" => SqlKind.Real, "REAL" => SqlKind.Real, "BIT" => SqlKind.Bit,
+            "DATETIME2" or "DATETIME" or "SMALLDATETIME" or "DATE" => SqlKind.Date, "UNIQUEIDENTIFIER" or "SQL_VARIANT" => SqlKind.Binary,
+            _ => Type.Split('(')[0] is "NVARCHAR" or "NCHAR" or "VARCHAR" or "CHAR" ? SqlKind.Text : Type.StartsWith("VARBINARY", StringComparison.Ordinal) ? SqlKind.Binary : SqlKind.Number
         };
     }
     internal sealed record Key(string? Name, bool Descending);
