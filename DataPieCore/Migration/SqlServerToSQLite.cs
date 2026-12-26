@@ -241,12 +241,19 @@ namespace DataPieCore
         /// <summary>Whether a decimal lost digits. The reader returns decimals with more than 28 digits as text.</summary>
         private static bool IsRounded(object value, object stored) => value switch
         {
-            // Most values pass the first comparison, which is much faster. The conversion to decimal keeps only 15 digits.
-            decimal exact => stored is double number && Math.Abs(number) < 7.9e28 && (decimal)number != exact
+            // Most values have up to 15 digits, which a double always keeps. The other comparison is much slower.
+            decimal exact => stored is double number && Math.Abs(number) < 7.9e28 && !HasFewDigits(exact)
                 && !(decimal.TryParse(number.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal kept) && kept == exact),
             string text => text.TrimStart('-', '0', '.').Replace(".", "").TrimEnd('0').Length > 15,
             _ => false
         };
+
+        private static bool HasFewDigits(decimal number)
+        {
+            Span<int> parts = stackalloc int[4];
+            decimal.GetBits(number, parts);
+            return parts[2] == 0 && ((ulong)(uint)parts[1] << 32 | (uint)parts[0]) < 1_000_000_000_000_000;
+        }
 
         // SQL Server names rowversion columns "timestamp", which SQLite tools read as a date.
         private static bool StoredAsBytes(string type) => type is "timestamp" or "binary" or "image" or "geography" or "geometry" or "hierarchyid";

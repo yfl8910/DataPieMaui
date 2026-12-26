@@ -96,12 +96,15 @@ namespace DataPieCore
             CellError.NAME => "#NAME?", CellError.NUM => "#NUM!", CellError.NA => "#N/A", _ => "#GETTING_DATA"
         };
 
-        /// <summary>MiniExcel returns the errors of a workbook as text.</summary>
+        /// <summary>MiniExcel returns the errors of a workbook as text, and the days before March 1900 one day early, because Excel counts a February 29, 1900.</summary>
         private sealed class ErrorCellReader(IDataReader reader) : ForwardingDataReader
         {
             private static readonly HashSet<string> Errors = Enum.GetValues<CellError>().Select(ErrorText).ToHashSet();
+            // A time without a date is on the day before.
+            private static readonly DateTime FirstDay = new(1899, 12, 31), LastDay = new(1900, 2, 28);
             protected override IDataReader Reader => reader;
-            public override object GetValue(int i) => reader.GetValue(i) is var value && value is string text && text.StartsWith('#') && Errors.Contains(text) ? throw ErrorCell(text) : value;
+            public override object GetValue(int i) => reader.GetValue(i) is var value && value is string text && text.StartsWith('#') && Errors.Contains(text) ? throw ErrorCell(text)
+                : value is DateTime date && date >= FirstDay && date < LastDay ? date.AddDays(1) : value;
             public override object this[int i] => GetValue(i);
             public override object this[string name] => GetValue(GetOrdinal(name));
             public override void Dispose() { }
@@ -126,8 +129,10 @@ namespace DataPieCore
         {
             if (validateFieldLengths && access is SqlServerDbAccess sqlServer)
                 return sqlServer.BulkInsert(tableName, reader, filePath, cancellation);
-            else
-                return access.BulkInsert(tableName, reader, cancellation);
+            if (access is not SQLiteDbAccess file) return access.BulkInsert(tableName, reader, cancellation);
+            file.ReadExportedTexts = true;
+            try { return file.BulkInsert(tableName, reader, cancellation); }
+            finally { file.ReadExportedTexts = false; }
         }
 
         public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default)
@@ -148,7 +153,7 @@ namespace DataPieCore
                 {
                     var reader = new DeferredDataReader(dbAccess.CreateNewAccess, query, cancellation);
                     readers.Add(reader);
-                    sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), new EarlyDateReader(reader));
+                    sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), new ExactValueReader(reader));
                 }
 
                 OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, sheets, printHeader: true, configuration: CreateExportConfiguration()));
@@ -179,7 +184,7 @@ namespace DataPieCore
 
             var watch = Stopwatch.StartNew();
 
-            OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, new EarlyDateReader(reader), printHeader: true, sheetName: sheetName, configuration: CreateExportConfiguration()));
+            OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, new ExactValueReader(reader), printHeader: true, sheetName: sheetName, configuration: CreateExportConfiguration()));
 
             watch.Stop();
             return (int)watch.Elapsed.TotalSeconds;
@@ -226,21 +231,39 @@ namespace DataPieCore
                 FallbackEncoding = Encoding.GetEncoding("GB2312"),
                 AutodetectSeparators = new[] { ',', ';', '\t', '|', '#' },
                 AnalyzeInitialCsvRows = sampleCsv ? 1000 : 0,
+                TrimWhiteSpace = false,
             });
         }
 
-        /// <summary>Excel cannot show dates before 1900, so they are written as text.</summary>
-        private sealed class EarlyDateReader(IDataReader reader) : ForwardingDataReader
+        /// <summary>Gives MiniExcel text for values that Excel cannot hold: early dates, long numbers, bytes and time zones.</summary>
+        private sealed class ExactValueReader(IDataReader reader) : ForwardingDataReader
         {
             protected override IDataReader Reader => reader;
-            private static object Convert(object value) => value is DateTime { Year: < 1900 } date ? ExcelExporter.DateText(date) : value;
-            public override object GetValue(int i) => Convert(reader.GetValue(i));
-            public override object this[int i] => Convert(reader[i]);
-            public override object this[string name] => Convert(reader[name]);
+            private object Convert(object value, int column)
+            {
+                switch (value)
+                {
+                    case DateTime date:
+                        ShortenedTimes.Check(date, reader.GetName(column));
+                        return date.Year < 1900 ? ExcelExporter.DateText(date) : value;
+                    case long or ulong or decimal:
+                        string number = ExcelExporter.CellText(value);
+                        // The zeros of 1.5000000000 come from the type of the column.
+                        if (number.Contains('.')) number = number.TrimEnd('0').TrimEnd('.');
+                        return ExcelExporter.NeedsText(value, number) ? number : value;
+                    case byte[] or DateTimeOffset: value = ExcelExporter.CellText(value); break;
+                    case TimeSpan time when time.Ticks % TimeSpan.TicksPerMillisecond != 0: value = ExcelExporter.CellText(value); break;
+                }
+                if (value is string { Length: > ExcelExporter.MostCharacters }) throw ExcelExporter.TooLong(reader.GetName(column));
+                return value;
+            }
+            public override object GetValue(int i) => Convert(reader.GetValue(i), i);
+            public override object this[int i] => GetValue(i);
+            public override object this[string name] => GetValue(GetOrdinal(name));
             public override int GetValues(object[] values)
             {
                 int count = reader.GetValues(values);
-                for (int i = 0; i < count; i++) values[i] = Convert(values[i]);
+                for (int i = 0; i < count; i++) values[i] = Convert(values[i], i);
                 return count;
             }
             public override void Dispose() => reader.Dispose();

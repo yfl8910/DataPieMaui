@@ -22,8 +22,20 @@ internal static class ImportText
         "date" or "datetime" or "datetime2" or "smalldatetime" => text => Date(text.Trim()) ?? throw Invalid(text, type, "2026-01-31"),
         "datetimeoffset" => text => DateWithOffset(text.Trim()) ?? throw Invalid(text, type, "2026-01-31 13:45:00 +08:00"),
         "time" => text => Time(text.Trim()) ?? throw Invalid(text, type, "13:45:00"),
+        "uniqueidentifier" => text => Guid.TryParse(text, out var id) ? id : throw Invalid(text, type),
+        "binary" or "varbinary" or "image" => text => Bytes(text) ?? throw Invalid(text, type, "0102FF"),
+        // Types such as geography, which are exported as their bytes.
+        _ when SqlServerValueReader.IsClrType(type) => text => Bytes(text) ?? throw Invalid(text, type.Split('.')[^1], "0102FF"),
         _ => null
     };
+
+    /// <summary>The bytes that were exported as hexadecimal digits, or null for other texts.</summary>
+    internal static byte[] Bytes(string text)
+    {
+        text = text.Trim();
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) text = text[2..];
+        return text.Length % 2 == 0 && text.All(char.IsAsciiHexDigit) ? Convert.FromHexString(text) : null;
+    }
 
     private static FieldValueException Invalid(string text, string type, string example = null)
         => new($"\"{text}\" is not a valid {type} value." + (example == null ? "" : $" Write it like {example}."),

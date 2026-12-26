@@ -28,6 +28,13 @@ Changes since 3.1.0, to be included in the next version.
 - **Formatted** Excel export shows decimals with thousands separators and two decimal places, and keeps the header row in place with filters. Only the display changes; full values are kept. The choice is remembered.
 - After an export, **Open file** or **Open folder** opens the result.
 - CSV files from **Batch export** and query results are now saved in UTF-8, so rare characters and emoji no longer turn into question marks. For GBK, use **Custom export**.
+- Decimal columns of SQLite no longer show extra digits in pages and exported files: `19.99` stays `19.99` instead of `19.98999…`, and whole numbers with more than 15 digits are complete.
+- TIME columns of SQLite are shown and exported as times, without the date of today. Dates that earlier edits or imports stored there are not removed automatically.
+- Imported and edited SQLite dates are written like the dates the column already holds (`2026-01-02` or `2026-01-02 00:00:00`), so that a search for equal dates finds them. Dates stored earlier are not rewritten.
+- Exported GUIDs and binary values can be imported again. SQLite stores them in the form the column already uses, and yes/no columns as 1 and 0.
+- MiniExcel exports keep numbers with more than 15 digits, binary values and time zones complete, and stop with a message at more than 32,767 characters in a cell. Imports with MiniExcel no longer read dates in January and February 1900 one day early.
+- CSV imports keep spaces around texts. Spaces around column names do not prevent a match.
+- Excel keeps only milliseconds. An export says which columns hold more exact times.
 - Imports and exports can be canceled. A canceled export leaves no incomplete file and keeps the existing one. A canceled import undoes the current file; files already finished in a folder import are kept.
 - If a file has columns that the table does not have, they are listed first and skipped only after you agree.
 - SQLite imports check numbers and dates. If a value is not valid, its row and column are shown and nothing from the file is written.

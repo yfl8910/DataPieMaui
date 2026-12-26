@@ -111,7 +111,7 @@ public sealed class ExcelExporter : IDisposable
         {
             StartCell(column, row, style); Attr("t", "inlineStr"); Start("is"); Start("t");
             xml.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
-            if (value.Length > 32767) throw new RefusedOperationException($"A value in column {names[column]} exceeds Excel's 32,767 character limit for a cell. Export to CSV instead.", $"{names[column]} 列中有内容超过 Excel 单元格的 32,767 个字符上限，请导出为 CSV。");
+            if (value.Length > MostCharacters) throw TooLong(names[column]);
             xml.WriteString(ExcelText(value)); xml.WriteEndElement(); xml.WriteEndElement(); xml.WriteEndElement();
         }
         var kinds = new ColumnKind[count];
@@ -162,6 +162,7 @@ public sealed class ExcelExporter : IDisposable
                     _ => CellText(value)
                 };
                 if (options.Formatted && value is decimal && text.Contains('.')) text = text.TrimEnd('0').TrimEnd('.');
+                if (value is DateTime time) ShortenedTimes.Check(time, names[c]);
                 bool oldDate = value is DateTime early && early < FirstExcelDate;
                 if (oldDate) text = DateText((DateTime)value);
                 if (value is DateTime && !oldDate || value is bool || Numeric(value) && !NeedsText(value, text))
@@ -260,15 +261,18 @@ public sealed class ExcelExporter : IDisposable
     };
     // Chinese, Japanese, Korean and full-width characters take twice the space.
     private static int DisplayWidth(string text) => text.Sum(c => c >= '\u1100' ? 2 : 1);
+    internal const int MostCharacters = 32767;
+    internal static RefusedOperationException TooLong(string column) => new($"A value in column {column} exceeds Excel's 32,767 character limit for a cell. Export to CSV instead.",
+        $"{column} 列中有内容超过 Excel 单元格的 32,767 个字符上限，请导出为 CSV。");
     // Keep numbers exceeding Excel's 15-digit precision as text, ignoring sign and decimal point.
-    private static bool NeedsText(object value, string text)
+    internal static bool NeedsText(object value, string text)
     {
         if (text.Length <= 15 || value is not (long or ulong or decimal)) return false;
         int digits = text.Length - (text[0] == '-' ? 1 : 0);
         if (value is decimal && text.Contains('.')) digits--;
         return digits > 15;
     }
-    private static string CellText(object value) => value switch
+    internal static string CellText(object value) => value switch
     {
         byte[] bytes => Convert.ToHexString(bytes),
         DateTimeOffset date => date.ToString("O", Invariant),

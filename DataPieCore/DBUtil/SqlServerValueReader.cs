@@ -36,9 +36,10 @@ namespace DBUtil
 
         /// <param name="wideDecimalsAsText">Null mixes numbers and exact text in one column. Otherwise each column keeps one type:
         /// true reads wide decimal columns as text, false reports an overflow.</param>
-        /// <summary>Other providers, and results without such columns, keep their own reader.</summary>
+        /// <summary>Results without such columns keep their own reader. SQLite results are read by <see cref="SQLiteValueReader"/>.</summary>
         public static IDataReader Wrap(IDataReader reader, bool sequential = false, bool? wideDecimalsAsText = null)
         {
+            if (reader is System.Data.SQLite.SQLiteDataReader file) return new SQLiteValueReader(file);
             if (reader is not SqlDataReader sql) return reader;
             var binary = Enumerable.Range(0, sql.FieldCount).Select(i => IsClrType(sql.GetDataTypeName(i))).ToArray();
             return binary.Contains(true) || Enumerable.Range(0, binary.Length).Any(i => sql.GetFieldType(i) is var type && (type == typeof(decimal) || type == typeof(object)))

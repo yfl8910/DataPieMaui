@@ -83,8 +83,11 @@ public sealed class WorkspaceOperationRunner(WorkspaceState State, WorkspaceDial
     /// <summary>Writes files that are published only after everything has been written.</summary>
     internal async Task ExportAsync(Action<CancellationToken> write)
     {
+        State.ExportNote = null;
+        var times = ShortenedTimes.Collect();
         try { await RunCancelableAsync(cancellation => { write(cancellation); return true; }, "Exporting…", "正在导出…", ("Cancel export", "取消导出")); }
         catch (OperationCanceledException ex) { throw new StoppedException("Export canceled. No file was written.", "已取消导出，没有写入文件。", ex); }
+        State.ExportNote = times;
     }
 
     /// <summary>Imports in one or more transactions. <paramref name="kept"/> says what stays in the table when the user stops it.</summary>

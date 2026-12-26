@@ -91,7 +91,7 @@ internal static partial class SQLiteProcedureScripts
                 return value switch
                 {
                     decimal number => Math.Round(number, scale, MidpointRounding.AwayFromZero),
-                    double number when Math.Abs(number) < 1e15 => (double)Math.Round((decimal)number, scale, MidpointRounding.AwayFromZero),
+                    double number when Math.Abs(number) < 1e15 => (double)Math.Round(DBUtil.SQLiteValueReader.ToDecimal(number), scale, MidpointRounding.AwayFromZero),
                     _ => value
                 };
         }
@@ -118,7 +118,7 @@ internal static partial class SQLiteProcedureScripts
         return local.Type switch
         {
             DbType.Int64 => (object)checked(Convert.ToInt64(value, CultureInfo.InvariantCulture) + local.Offset),
-            DbType.Decimal => checked(Convert.ToDecimal(value, CultureInfo.InvariantCulture) + local.Offset),
+            DbType.Decimal => checked((value is double number ? DBUtil.SQLiteValueReader.ToDecimal(number) : Convert.ToDecimal(value, CultureInfo.InvariantCulture)) + local.Offset),
             DbType.Double => Convert.ToDouble(value, CultureInfo.InvariantCulture) + local.Offset,
             _ => throw new NotSupportedException("Initializer arithmetic requires a numeric type.")
         };

@@ -117,6 +117,8 @@ namespace DBUtil
                     destinationColumns.Add(name, (name, type));
                 }
             }
+            reader = DestinationNamesReader.Wrap(reader, destinationColumns.Keys);
+            names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
             bool hasPrimaryIndex = false;
             if (primaryKeys.Count == 1 && primaryKeys[0].Type.Equals("INTEGER", StringComparison.OrdinalIgnoreCase))
             {
@@ -166,6 +168,10 @@ namespace DBUtil
             command.Prepare();
             var textColumns = SQLiteTextColumns.Read(connection, transaction, SQLiteName(tableName));
             var declaredTypes = names.Select(textColumns.GetValueOrDefault).ToArray();
+            var converters = !ReadExportedTexts ? new Func<string, object>[names.Length]
+                : names.Select((name, i) => matched.Contains(i) ? ConverterFor(destinationColumns[name], connection, transaction, tableName) : null).ToArray();
+            var daysWithTime = names.Select((name, i) => kinds[i] != ImportKind.Date ? null
+                : SQLiteDays.HaveTime(connection, transaction, SQLiteName(tableName), SQLiteName(destinationColumns[name].Name), destinationColumns[name].Type)).ToArray();
             var references = new SQLiteForeignKeys.ImportCheck(connection, transaction, tableName, destinationColumns.Keys);
             long rowNumber = 0;
             while (reader.Read())
@@ -180,7 +186,9 @@ namespace DBUtil
                         column = ordinals[i];
                         var value = reader.GetValue(column) ?? DBNull.Value;
                         if (blankAsNull[column] && value is string text && string.IsNullOrWhiteSpace(text)) value = DBNull.Value;
+                        if (converters[column] != null && value is string exported) value = converters[column](exported);
                         if (value != DBNull.Value) value = CheckValue(value, kinds[column]);
+                        if (kinds[column] == ImportKind.Date) value = SQLiteDays.Fit(value, daysWithTime[column]);
                         if (declaredTypes[column] != null) value = SQLiteTextColumns.Fit(value, declaredTypes[column]);
                         // SQLiteParameter retains inferred types; each row may contain a different CLR type.
                         parameters[i].ResetDbType();
@@ -201,6 +209,26 @@ namespace DBUtil
             cancellation.ThrowIfCancellationRequested();
             transaction.Commit();
             return rowNumber;
+        }
+
+        /// <summary>Whether texts are read from a file, in which binary values, GUIDs and booleans are written as text. They are stored like the other values of the column.</summary>
+        internal bool ReadExportedTexts { get; set; }
+
+        private static Func<string, object> ConverterFor((string Name, string Type) column, DbConnection connection, DbTransaction transaction, string tableName)
+        {
+            string type = column.Type.ToUpperInvariant();
+            if (type.Contains("INT") || type.Contains("CHAR") || type.Contains("CLOB") || type.Contains("TEXT")) return null;
+            if (type.Contains("BLOB") || type.Contains("BINARY") || type == "IMAGE")
+                return text => string.IsNullOrWhiteSpace(text) ? DBNull.Value : ImportText.Bytes(text) ?? (object)text;
+            if (type == "BIT" || type.Contains("BOOL"))
+                return text => text.Trim().ToUpperInvariant() switch { "TRUE" => 1L, "FALSE" => 0L, _ => text };
+            if (type is not ("UNIQUEIDENTIFIER" or "GUID")) return null;
+            // GUIDs are stored as bytes or as text, and one form does not equal the other.
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"SELECT typeof({SQLiteName(column.Name)}) FROM {SQLiteName(tableName)} WHERE {SQLiteName(column.Name)} IS NOT NULL LIMIT 1";
+            bool bytes = Convert.ToString(command.ExecuteScalar()) is { Length: > 0 } stored ? stored == "blob" : connection is SQLiteConnection;
+            return text => bytes && Guid.TryParse(text, out var id) ? id.ToByteArray() : text;
         }
 
         private enum ImportKind { Any, Integer, Number, Date, Time, Text }
@@ -246,6 +274,9 @@ namespace DBUtil
         internal static object ReadableDate(object value, string declaredType) => ReadableDate(value, ImportKindOf(declaredType));
         private static object ReadableDate(object value, ImportKind kind)
         {
+            // Excel keeps a time without a date as a time of its first day.
+            if (kind == ImportKind.Time && value is TimeSpan { Ticks: >= 0 and < TimeSpan.TicksPerDay } or DateTime { Year: < 1900 })
+                return new DateTime((value is TimeSpan span ? span : ((DateTime)value).TimeOfDay).Ticks).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture);
             if (value is DateTime or DateTimeOffset or TimeSpan) return value;
             string text = Convert.ToString(value, CultureInfo.InvariantCulture).Trim();
             if (DateTime.TryParseExact(text, IsoDates, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return text;

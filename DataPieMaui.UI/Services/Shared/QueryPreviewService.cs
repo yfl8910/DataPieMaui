@@ -58,7 +58,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         watch.Start();
         bool formatted = Context.Form.FormattedExcel;
         await Context.Operations.ExportAsync(cancellation => snapshot.Export(path, csv, formatted, cancellation));
-        State.SetStatus($"Exported to {path}", $"已导出到 {path}", [Path.GetFullPath(path)]);
+        State.SetStatus($"Exported to {path}" + State.ExportNote?.English, $"已导出到 {path}" + State.ExportNote?.Chinese, [Path.GetFullPath(path)]);
     });
 
     // Called inside the shared operation gate; do not acquire the gate a second time.

@@ -42,12 +42,15 @@ public class WorkspaceState
         Changed?.Invoke();
     }
 
+    /// <summary>What the last export could not keep. The message about its files says so.</summary>
+    internal ShortenedTimes? ExportNote { get; set; }
+
     /// <summary>Reports a finished export. Several files are in one folder.</summary>
     internal void SetExported(string title, string chineseTitle, TimeSpan elapsed, params string[] files)
     {
         files = files.Select(Path.GetFullPath).ToArray();
         string folder = Path.GetDirectoryName(files[0]) ?? "";
-        SetStatus($"{title} completed in {elapsed.TotalSeconds:F1} s · " + (files.Length == 1 ? "File: " + files[0] : $"{files.Length:N0} files in {folder}"),
-            $"{chineseTitle}完成，耗时 {elapsed.TotalSeconds:F1} 秒。" + (files.Length == 1 ? "文件：" + files[0] : $"共 {files.Length:N0} 个文件，保存在 {folder}"), files);
+        SetStatus($"{title} completed in {elapsed.TotalSeconds:F1} s · " + (files.Length == 1 ? "File: " + files[0] : $"{files.Length:N0} files in {folder}") + ExportNote?.English,
+            $"{chineseTitle}完成，耗时 {elapsed.TotalSeconds:F1} 秒。" + (files.Length == 1 ? "文件：" + files[0] : $"共 {files.Length:N0} 个文件，保存在 {folder}") + ExportNote?.Chinese, files);
     }
 }

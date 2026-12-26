@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace DBUtil;
 
-/// <summary>Names the columns of a file as the table does, so that they match without regard to case.</summary>
+/// <summary>Names the columns of a file as the table does, so that they match without regard to case and to spaces around them.</summary>
 internal sealed class DestinationNamesReader : ForwardingDataReader
 {
     protected override IDataReader Reader { get; }
@@ -23,6 +23,7 @@ internal sealed class DestinationNamesReader : ForwardingDataReader
         {
             if (columns.Contains(names[i])) continue;
             var same = free.Where(column => column.Equals(names[i], StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (same.Length == 0) same = free.Where(column => column.Equals(names[i].Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
             if (same.Length != 1) continue;
             names[i] = same[0]; free.Remove(same[0]); renamed = true;
         }

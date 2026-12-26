@@ -30,8 +30,8 @@ internal static class DataTransferChecks
                 Check(reader.Read() && reader.IsDBNull(0) && reader.IsDBNull(1) && (string)reader.GetValue(2) == "", "Whitespace handling failed");
                 Check(reader.Read() && Convert.ToInt32(reader[0]) == 2 && reader[1] is DateTime && !reader.IsDBNull(0), "Null leaked into next row");
             }
-            foreach (var type in new[] { "int", "decimal", "float", "date", "datetime2", "bit", "time" }) Check(SqlServerDbAccess.BlankImportValuesBecomeNull(type), "Missing target type " + type);
-            foreach (var type in new[] { "nvarchar", "varchar", "text", "xml", "varbinary", "sql_variant" }) Check(!SqlServerDbAccess.BlankImportValuesBecomeNull(type), "Unexpected blank conversion for " + type);
+            foreach (var type in new[] { "int", "decimal", "float", "date", "datetime2", "bit", "time", "uniqueidentifier", "varbinary" }) Check(SqlServerDbAccess.BlankImportValuesBecomeNull(type), "Missing target type " + type);
+            foreach (var type in new[] { "nvarchar", "varchar", "text", "xml", "sql_variant" }) Check(!SqlServerDbAccess.BlankImportValuesBecomeNull(type), "Unexpected blank conversion for " + type);
             return Task.CompletedTask;
         });
         await test("Import length validation reports file, data row, column and lengths", () =>

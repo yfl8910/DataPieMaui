@@ -67,6 +67,8 @@
                         names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
                     }
                     else names = ExcelIO.ReadImportHeaders(file, table.Name, readOptions, cancellation);
+                    // The import ignores spaces around names, too.
+                    names = names.Select(name => target.Contains(name) ? name : name.Trim()).ToArray();
                     var matched = names.Where(target.Contains);
                     var unmatched = names.Where(name => !target.Contains(name)).ToArray();
                     return Path.GetFileName(file) + "\n" + L("Matching names: ", "匹配字段名：") + string.Join(", ", matched)

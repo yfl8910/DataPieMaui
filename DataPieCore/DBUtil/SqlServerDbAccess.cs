@@ -129,7 +129,8 @@ namespace DBUtil
                     UnknownFieldsException.Check(reader, known.Contains);
                 for (int i = 0; i < schemaReader.FieldCount; i++)
                 {
-                    if (schema.Rows[i]["IsAutoIncrement"] is true) continue;
+                    // The database generates these values.
+                    if (schema.Rows[i]["IsAutoIncrement"] is true || schema.Rows[i]["IsRowVersion"] is true) continue;
                     destinationColumns.Add(schemaReader.GetName(i));
                     string type = schemaReader.GetDataTypeName(i);
                     if (BlankImportValuesBecomeNull(type)) blankAsNullColumns.Add(schemaReader.GetName(i));
@@ -230,7 +231,8 @@ namespace DBUtil
 
         internal static bool BlankImportValuesBecomeNull(string type) => type.ToLowerInvariant() is
             "tinyint" or "smallint" or "int" or "bigint" or "decimal" or "numeric" or "money" or "smallmoney"
-            or "float" or "real" or "bit" or "date" or "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset" or "time";
+            or "float" or "real" or "bit" or "date" or "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset" or "time"
+            or "uniqueidentifier" or "binary" or "varbinary" or "image" || SqlServerValueReader.IsClrType(type);
 
         internal static void AddColumnMappings(SqlBulkCopy bulkCopy, IDataReader reader, HashSet<string> destinationColumns)
         {

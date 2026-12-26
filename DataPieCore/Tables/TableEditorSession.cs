@@ -651,7 +651,7 @@ public sealed class TableEditorSession : IDisposable
         using var command = access.conn.CreateCommand(); command.Transaction = transaction; command.CommandTimeout = 30;
         foreach (var value in values)
         {
-            var parameter = command.CreateParameter(); parameter.ParameterName = "@p" + command.Parameters.Count; parameter.Value = StoredForm(value.Key, value.Value ?? DBNull.Value, null, textColumns);
+            var parameter = command.CreateParameter(); parameter.ParameterName = "@p" + command.Parameters.Count; parameter.Value = StoredForm(command, value.Key, value.Value ?? DBNull.Value, null, textColumns);
             if (parameter is SqlParameter sql && Enum.TryParse<SqlDbType>(metadata[value.Key].SqlType, true, out var type)) sql.SqlDbType = type;
             command.Parameters.Add(parameter);
         }
@@ -675,16 +675,17 @@ public sealed class TableEditorSession : IDisposable
     private Dictionary<string, string> TextColumns(IDbConnection connection, IDbTransaction transaction)
         => databaseType == DatabaseTypes.SQLite ? SQLiteTextColumns.Read((DbConnection)connection, (DbTransaction)transaction, destination) : [];
 
-    // A SQLite date without a time stays without one, so that it equals the other dates of the column.
-    private object StoredForm(string column, object value, object before, Dictionary<string, string> textColumns)
+    // A SQLite date gets the form of the value before it, or of the other dates of the column, so that it equals them.
+    private object StoredForm(IDbCommand command, string column, object value, object before, Dictionary<string, string> textColumns)
     {
         if (textColumns.TryGetValue(column, out var type))
         {
             try { return SQLiteTextColumns.Fit(value, type); }
             catch (RefusedOperationException ex) { throw new RefusedOperationException($"{column}: {ex.Message}", $"{column}：{ex.ChineseMessage}", ex); }
         }
-        return databaseType == DatabaseTypes.SQLite && value is DateTime date && date.TimeOfDay == TimeSpan.Zero && (metadata[column].SqlType == "date" || before is string { Length: 10 })
-            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value;
+        if (databaseType != DatabaseTypes.SQLite || SQLiteDbAccess.DateColumn(metadata[column].SqlType) != false || SQLiteDays.AsDay(value) == null) return value;
+        return SQLiteDays.Fit(value, before is string text && SQLiteDays.AsDay(text) != null ? text.Length > 10
+            : SQLiteDays.HaveTime((DbConnection)command.Connection, (DbTransaction)command.Transaction, destination, Quote(column), metadata[column].SqlType));
     }
 
     private void Write(IReadOnlyList<DataRow> originals, IReadOnlyDictionary<string, object> changes)
@@ -711,7 +712,7 @@ public sealed class TableEditorSession : IDisposable
                 command.Parameters.Add(parameter); return name;
             }
             var stored = storedValues.GetValueOrDefault(original);
-            string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, StoredForm(c.Key, c.Value, stored?.GetValueOrDefault(c.Key), textColumns))));
+            string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, StoredForm(command, c.Key, c.Value, stored?.GetValueOrDefault(c.Key), textColumns))));
             // Compare the entire original row, including rowversion. Any conflict rolls back the batch.
             string predicate = string.Join(" AND ", Data.Columns.Cast<DataColumn>().Where(CanCompare).Select(c =>
             {
