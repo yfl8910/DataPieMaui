@@ -92,31 +92,8 @@ internal static partial class SQLiteProcedureScripts
             throw new NotSupportedException("SELECT INTO is not supported.");
         for (int i = 0; i < statement.Count; i++)
             if (IsVariable(statement[i])) statement[i] = variables.Use(statement[i]);
-        var numericVariables = new HashSet<string>(variables.All
-            .Where(parameter => IsNumeric(parameter.Type))
-            .Select(parameter => parameter.Name), StringComparer.OrdinalIgnoreCase);
-        AddNumericUpdateColumns(statement, schema, numericVariables);
-        return SQLiteViewMigration.ConvertQuery(statement, objects, allowWrites: true, numericVariables);
-    }
-
-    private static void AddNumericUpdateColumns(List<string> statement, DbSchema schema, HashSet<string> numeric)
-    {
-        if (statement.Count < 4 || !statement[0].Equals("UPDATE", StringComparison.OrdinalIgnoreCase) ||
-            statement.Any(token => new[] { "FROM", "JOIN", "SELECT" }.Contains(token, StringComparer.OrdinalIgnoreCase))) return;
-        bool qualified = statement.Count > 4 && statement[2] == ".";
-        int end = qualified ? 4 : 2;
-        if (!statement[end].Equals("SET", StringComparison.OrdinalIgnoreCase)) return;
-        string tableName = SqlText.Name(statement[qualified ? 3 : 1]);
-        var tables = schema.Tables.Where(table => table.Name.Equals(tableName, StringComparison.OrdinalIgnoreCase) &&
-            (!qualified || table.TableSchemaName.Equals(SqlText.Name(statement[1]), StringComparison.OrdinalIgnoreCase))).ToList();
-        if (tables.Count != 1) return;
-        var columns = new HashSet<string>(tables[0].Columns.Where(column => new[]
-            { "tinyint", "smallint", "int", "bigint", "decimal", "numeric", "money", "smallmoney", "float", "real" }
-            .Contains(column.Type?.Split('(')[0].Trim(), StringComparer.OrdinalIgnoreCase)).Select(column => column.Name), StringComparer.OrdinalIgnoreCase);
-        for (int i = end + 1; i < statement.Count; i++)
-            if (!IsVariable(statement[i]) && !statement[i].StartsWith("'") &&
-                (i == 0 || statement[i - 1] != ".") && (i + 1 == statement.Count || statement[i + 1] != ".") && columns.Contains(SqlText.Name(statement[i])))
-                numeric.Add(statement[i]);
+        return SQLiteViewMigration.ConvertQuery(statement, objects, allowWrites: true, schema,
+            variables.All.Select(parameter => (parameter.Name, SQLiteExpressionTypes.KindOf(parameter.SqlType))));
     }
 
     private static List<string> SeparateStatements(List<string> tokens)

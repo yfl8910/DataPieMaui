@@ -355,6 +355,53 @@ internal static class ConversionChecks
             Check(SQLiteSqlServerExporter.Generate(Connection(path)).Procedures == 4, "Converted procedures cannot be turned back");
             return Task.CompletedTask;
         });
+        await test("Dates, text functions and + return the same values as SQL Server", () =>
+        {
+            // The expected values were read from SQL Server.
+            var directory = Path.Combine(root, "expressions"); Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "expressions.db");
+            Column Field(string name, string type, int length = 0, int? scale = null) => new() { Name = name, Type = type, MaxLength = length, Scale = scale, IsNullable = true };
+            (string Sql, string Expected)[] queries =
+            [
+                ("C + '-' + V", "中 文-x-1"), ("C + NULL", ""), ("N'（' + CAST(A AS nvarchar(10)) + N'）'", "（5）"), ("A + B * 2 - (P + 1)", "11.5"), ("RIGHT('000' + CONVERT(varchar(10), A), 3)", "005"),
+                ("SUBSTRING(V, CHARINDEX('-', V) + 1, LEN(V))", "1"), ("CHARINDEX('X', V)", "1"), ("CHARINDEX('x', V, 2)", "0"), ("CONCAT(C, NULL, '/', P)", "中 文/12.50"), ("REPLICATE('ab', 2) + SPACE(1) + 'c'", "abab c"),
+                ("CONVERT(varchar(7), Dt, 120)", "2026-01"), ("CONVERT(char(8), Dt, 112)", "20260131"), ("CONVERT(varchar(19), Dt, 120)", "2026-01-31 10:20:30"), ("CONVERT(varchar(10), Da, 111)", "2024/02/29"), ("FORMAT(Dt, 'yyyy年MM月')", "2026年01月"),
+                ("DATEADD(month, 1, Dt)", "2026-02-28 10:20:30.12"), ("DATEADD(year, -1, Da)", "2023-02-28 00:00:00"), ("DATEADD(hour, 14, Dt)", "2026-02-01 00:20:30.12"), ("Dt - 1", "2026-01-30 10:20:30.12"), ("EOMONTH(Dt, 1)", "2026-02-28 00:00:00"),
+                ("DATEADD(month, DATEDIFF(month, 0, Dt), 0)", "2026-01-01 00:00:00"), ("CAST(Dt AS date)", "2026-01-31 00:00:00"), ("DATEDIFF(year, '2025-12-31', Dt)", "1"), ("DATEDIFF(day, Da, Dt)", "702"), ("DATEDIFF(hour, '20260131', Dt)", "10"),
+                ("DATEDIFF(week, '2026-01-24', Dt)", "1"), ("DATEPART(weekday, Dt)", "7"), ("DATEPART(week, Dt)", "5"), ("DATEPART(quarter, Dt)", "1"), ("CASE WHEN Da = '20240229' THEN 'same' ELSE 'other' END", "same"), ("CASE WHEN Dt BETWEEN '2026/1/1' AND '2026-01-31' THEN 1 ELSE 0 END", "0"),
+                ("CAST(M AS int)", "4"), ("CAST(P AS int)", "12"), ("P / 5", "2.5"), ("A / 2", "2"), ("CAST(25.025 AS decimal(10,2))", "25.03"), ("ISNULL(A, '')", "5"), ("ISNULL(NULLIF(A, 5), '')", "0"), ("AVG(A)", "5"), ("(SELECT COUNT(*) FROM dbo.T) + 1", "2"), ("(SELECT TOP 1 A FROM dbo.T ORDER BY A)", "5"),
+                ("CASE WHEN DATEDIFF(minute, GETDATE(), CURRENT_TIMESTAMP) IN (0, 1) AND Dt < DATEADD(day, 1, GETDATE()) THEN 1 END", "1")
+            ];
+            string[] refused = ["A + C", "C + B", "x.Missing + 1", "CONVERT(varchar(20), Dt)", "CONVERT(varchar(20), Dt, 100)", "C COLLATE Chinese_PRC_CI_AS", "DATEADD(millisecond, 1, Dt)", "Dt - Da", "CASE WHEN A = 1 THEN A ELSE 'x' END", "Da + 1"];
+            ViewSchema View(string name, string select) => new() { SchemaName = "dbo", ViewName = name, ViewSQL = $"CREATE VIEW dbo.{name} AS SELECT {select} FROM dbo.T AS x WITH (NOLOCK)" };
+            var schema = new DbSchema
+            {
+                Name = "Expressions",
+                Tables = [new() { Name = "T", TableSchemaName = "dbo", Columns = [Field("A", "int"), Field("B", "bigint"), Field("C", "nvarchar", 40), Field("V", "varchar", 20), Field("Dt", "datetime"), Field("Da", "date"), Field("P", "decimal", 0, 2), Field("M", "money")] },
+                    new() { Name = "W", TableSchemaName = "dbo", Columns = [Field("A", "int"), Field("C", "nvarchar", 40), Field("Dt", "datetime"), Field("Da", "date")] }],
+                ViewDefinitions = [.. queries.Select((query, index) => View("V" + index, "Value = " + query.Sql)), .. refused.Select((sql, index) => View("R" + index, sql + " AS Value"))],
+                Procedures = [new() { Name = "Write", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Write @c nvarchar(20), @d datetime AS INSERT INTO W(A, C, Dt, Da) SELECT A + 1.9, @c + '/' + V, @d, @d FROM T; UPDATE W SET W.C = C + N'号', Da = DATEADD(day, 1, @d) WHERE Dt = @d; SELECT A, C, Dt, Da FROM W" },
+                    new() { Name = "Now", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Now AS SELECT GETDATE() AS D" }]
+            };
+            var result = SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
+            Check(result.Issues.Where(issue => issue.Kind != MigrationKind.View).Count() == 0, "Procedures were not converted: " + string.Join(" / ", result.Issues));
+            Check(result.Issues.Select(issue => issue.Name).SequenceEqual(refused.Select((_, index) => "dbo.R" + index)), "Wrong views were skipped: " + string.Join(" / ", result.Issues));
+            Check(result.Issues.SelectMany(issue => issue.Reasons).All(reason => MigrationMessages.Chinese(reason) != MigrationMessages.English(reason)), "A reason has no Chinese text: " + string.Join(" / ", result.Issues.SelectMany(issue => issue.Reasons).Select(MigrationMessages.Chinese)));
+            using var db = new SQLiteConnection(Connection(path)); db.Open();
+            string Read(string sql, params IDataParameter[] parameters)
+            {
+                using var command = new SQLiteCommand(sql, db); command.Parameters.AddRange(parameters.Cast<SQLiteParameter>().ToArray());
+                using var reader = command.ExecuteReader(); while (!reader.Read()) if (!reader.NextResult()) return "no rows";
+                return string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => reader.GetFieldType(i) == typeof(DateTime) ? reader.GetString(i) : Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            Read("INSERT INTO T VALUES(5, 10, '中 文', 'x-1', '2026-01-31 10:20:30.12', '2024-02-29 00:00:00', 12.5, 3.5)");
+            for (int i = 0; i < queries.Length; i++) { string value = Read($"SELECT Value FROM V{i}"); Check(value == queries[i].Expected, $"{queries[i].Sql} returned {value} instead of {queries[i].Expected}"); }
+            var script = SQLiteProcedureScripts.Load(Connection(path), "Write");
+            string written = Read(script.Sql, SQLiteProcedureScripts.Bind(script, [new SQLiteParameter("@c", "甲"), new SQLiteParameter("@d", new DateTime(2026, 5, 6, 7, 8, 9))]).ToArray());
+            Check(written == "6|甲/x-1号|2026-05-06 07:08:09|2026-05-07 00:00:00", "The procedure wrote other values: " + written);
+            Check(SQLiteSqlServerExporter.Generate(Connection(path)).Sql.Contains("GETDATE()"), "GETDATE cannot be turned back");
+            return Task.CompletedTask;
+        });
         await test("Migration results are grouped, and explained in Chinese", async () =>
         {
             MigrationIssue Issue(MigrationKind kind, string name, MigrationOutcome outcome, params string[] reasons) => new(kind, name, outcome, reasons);

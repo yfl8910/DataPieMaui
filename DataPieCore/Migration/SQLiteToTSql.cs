@@ -63,6 +63,7 @@ internal static class SQLiteToTSql
             }
             else if(upper=="IFNULL" && a.Length==2) expression="ISNULL("+string.Join(", ",a)+")";
             else if((upper=="RTRIM" || upper=="LTRIM" || upper=="TRIM") && (a.Length==1 || a.Length==2&&Unwrap(args[1].SingleOrDefault()??"")=="' '")) expression=upper+"("+a[0]+")";
+            else if(upper=="DATETIME" && a.Length==2 && string.Join(",",args.Select(x=>string.Join("",x)))=="'now','localtime'") expression="GETDATE()";
             else if(upper=="LENGTH" && a.Length==1) expression="(CASE WHEN "+a[0]+" IS NULL THEN NULL ELSE LEN(CONCAT(CAST("+a[0]+" AS NVARCHAR(MAX)), N'#')) - 1 END)";
             else if((upper=="SUBSTR" || upper=="SUBSTRING") && (a.Length==2 || a.Length==3))
             {

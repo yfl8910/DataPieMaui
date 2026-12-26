@@ -1,0 +1,391 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using DBUtil;
+
+namespace DataPieCore;
+
+/// <summary>
+/// Converts the expressions of an SQL Server statement to SQLite. The kind of each value decides what an operator means:
+/// + adds numbers, joins text or adds days to a date. What cannot be decided is refused instead of returning other values.
+/// </summary>
+internal sealed partial class SQLiteExpressionConversion
+{
+    /// <summary>A converted expression. The scale is known for decimal columns and constants, the most characters for text that can be cut.</summary>
+    /// <remarks>Padded text of the type char always has its full length.</remarks>
+    private sealed record Value(List<string> Tokens, ValueKind Kind, int? Scale = null, int? MaxLength = null, bool Padded = false, bool MayBeDate = false, bool WholeSeconds = false)
+    {
+        public Value(string sql, ValueKind kind) : this([sql], kind) { }
+        public string Sql => string.Join(" ", Tokens);
+        public bool IsDate => Kind is ValueKind.DateTime or ValueKind.Date;
+        public bool IsNumber => Kind is ValueKind.Bit or ValueKind.Integer or ValueKind.Decimal or ValueKind.Money;
+        /// <summary>The text of a constant, or null.</summary>
+        public string Constant => Kind == ValueKind.Text && Tokens.Count == 1 && SqlTokens.IsText(Tokens[0]) ? Tokens[0][1..^1].Replace("''", "'") : null;
+        /// <summary>The number of an integer constant, which can have a sign, or null.</summary>
+        public int? Number => Kind == ValueKind.Integer && int.TryParse(string.Concat(Tokens), System.Globalization.NumberStyles.AllowLeadingSign,
+            System.Globalization.CultureInfo.InvariantCulture, out int number) ? number : null;
+    }
+
+    private readonly SQLiteExpressionTypes types;
+    private List<string> tokens;
+    private int position;
+
+    private SQLiteExpressionConversion(SQLiteExpressionTypes types) => this.types = types;
+
+    internal static string Convert(List<string> statement, SQLiteExpressionTypes types)
+        => new SQLiteExpressionConversion(types).ReadStatement(statement);
+
+    private bool At(string word) => position < tokens.Count && tokens[position].Equals(word, StringComparison.OrdinalIgnoreCase);
+    private bool AtComparison => position < tokens.Count && tokens[position] is "=" or "<>" or "!=" or "<" or ">" or "<=" or ">=";
+
+    private string ReadStatement(List<string> statement)
+    {
+        if (types.Target is not { } target || !statement[0].Equals("INSERT", StringComparison.OrdinalIgnoreCase)) return ReadAll(statement).Sql;
+        int start = statement.FindIndex(token => token.Equals("INTO", StringComparison.OrdinalIgnoreCase)) + 2;
+        if (start >= statement.Count || statement[start] != "(")
+            return ReadAll(statement, target.Columns.Where(column => !column.IsIdentity && column.IsComputed != true).ToList()).Sql;
+        int end = statement.IndexOf(")", start);
+        return ReadAll(statement, statement.Skip(start + 1).Take(end - start - 1).Where(token => token != ",").Select(types.TargetColumn).ToList()).Sql;
+    }
+
+    /// <summary>Converts a list of tokens. The result has a kind if they are a single expression.</summary>
+    /// <param name="source">The tokens.</param>
+    /// <param name="inserted">For an INSERT, the columns that its values are written to.</param>
+    private Value ReadAll(List<string> source, List<Column> inserted = null)
+    {
+        var (outer, outerPosition) = (tokens, position);
+        (tokens, position) = (source, 0);
+        var result = new List<string>();
+        Value single = null;
+        bool update = At("UPDATE");
+        // The number of the column in the list of SELECT or SET, or -1 outside these lists.
+        int item = -1;
+        bool itemStarts = false;
+        // A subquery with one column has the kind of this column.
+        var selected = ValueKind.Unknown;
+        bool subquery = At("SELECT"), severalItems = false;
+        while (position < tokens.Count)
+        {
+            bool first = position == 0;
+            if (At("SELECT") || update && At("SET"))
+            {
+                (item, itemStarts) = (0, true);
+                if (!first) severalItems = true;
+            }
+            else if (item >= 0 && At(",")) { item++; itemStarts = severalItems = true; }
+            else if (item >= 0 && ListEnds.Contains(tokens[position])) item = -1;
+            else if (itemStarts && !At("DISTINCT") && !At("ALL"))
+            {
+                itemStarts = false;
+                string name = null;
+                // SQLite does not accept the name of the table here.
+                if (update && position + 3 < tokens.Count && tokens[position + 1] == "." && tokens[position + 3] == "=") position += 2;
+                if (position + 1 < tokens.Count && tokens[position + 1] == "=" && (SqlTokens.IsName(tokens[position]) || SqlTokens.IsText(tokens[position])))
+                {
+                    name = tokens[position];
+                    position += 2;
+                }
+                if (ReadSum() is { } value)
+                {
+                    var column = update ? name == null ? null : types.TargetColumn(name) : item < inserted?.Count ? inserted[item] : null;
+                    if (column != null) value = Assign(column, value);
+                    selected = value.Kind;
+                    if (update && name != null) result.AddRange([name, "="]);
+                    result.AddRange(value.Tokens);
+                    // SELECT name = value names a column; SQLite would compare them.
+                    if (!update && name != null) result.AddRange(["AS", name]);
+                    continue;
+                }
+                if (name != null) throw new NotSupportedException("Unsupported calculation.");
+            }
+            else if (inserted != null && At("VALUES"))
+            {
+                do
+                {
+                    result.Add(tokens[position++]);
+                    if (!At("(")) break;
+                    var values = ReadArguments().Select((argument, index) => index < inserted.Count && inserted[index] != null ? Assign(inserted[index], ReadAll(argument)) : ReadAll(argument));
+                    result.Add("(" + string.Join(", ", values.Select(value => value.Sql)) + ")");
+                } while (At(","));
+                continue;
+            }
+            if (ReadCondition() is { } condition)
+            {
+                result.AddRange(condition.Tokens);
+                if (first && position == tokens.Count) single = condition;
+            }
+            else
+            {
+                if (At("COLLATE")) throw new NotSupportedException("COLLATE is not supported.");
+                result.Add(tokens[position++]);
+            }
+        }
+        (tokens, position) = (outer, outerPosition);
+        return single ?? new(result, subquery && !severalItems ? selected : ValueKind.Unknown);
+    }
+
+    private static readonly HashSet<string> ListEnds = new(["FROM", "WHERE", "GROUP", "HAVING", "ORDER", "UNION", "INTERSECT", "EXCEPT", "LIMIT"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The value that a column of this type stores, for example without the time or without decimals.</summary>
+    private static Value Assign(Column column, Value value)
+    {
+        var kind = SQLiteExpressionTypes.KindOf(column.Type);
+        if (value.Kind is ValueKind.Null or ValueKind.Unknown || kind == value.Kind && kind != ValueKind.Decimal) return value;
+        switch (kind)
+        {
+            case ValueKind.Date: return ChangeType(value, "date", null);
+            case ValueKind.DateTime: return ToDate(value);
+            case ValueKind.Text: return AsText(value);
+            case ValueKind.Bit when value.IsNumber: return ChangeType(value, "bit", null);
+            case ValueKind.Integer when value.Kind is ValueKind.Decimal or ValueKind.Money: return ChangeType(value, "bigint", null);
+            case ValueKind.Decimal when value.Kind is ValueKind.Decimal or ValueKind.Money && column.Type.ToLowerInvariant().Split('(')[0] is "decimal" or "numeric" && column.Scale is { } scale && !(value.Scale <= scale):
+                return new(Round(value.Sql, scale), ValueKind.Decimal);
+        }
+        if (value.IsDate) throw new NotSupportedException($"A date cannot be stored in the column {column.Name}: {value.Sql}");
+        return value;
+    }
+
+    // An expression, and what it is compared with. A constant that is compared with a date becomes a date.
+    private Value ReadCondition()
+    {
+        var left = ReadSum();
+        if (left == null) return null;
+        if (AtComparison)
+        {
+            string comparison = tokens[position++];
+            var right = ReadSum();
+            if (right == null) return new([.. left.Tokens, comparison], ValueKind.Unknown);
+            var values = MatchDates([left, right]);
+            return new([.. values[0].Tokens, comparison, .. values[1].Tokens], ValueKind.Unknown);
+        }
+        int start = position;
+        string not = At("NOT") ? tokens[position++] + " " : "";
+        if (At("BETWEEN"))
+        {
+            position++;
+            if (ReadSum() is not { } low || !At("AND")) throw new NotSupportedException("Unsupported BETWEEN condition.");
+            position++;
+            if (ReadSum() is not { } high) throw new NotSupportedException("Unsupported BETWEEN condition.");
+            var values = MatchDates([left, low, high]);
+            return new($"{values[0].Sql} {not}BETWEEN {values[1].Sql} AND {values[2].Sql}", ValueKind.Unknown);
+        }
+        if (At("IN") && position + 2 < tokens.Count && tokens[position + 1] == "(" && !tokens[position + 2].Equals("SELECT", StringComparison.OrdinalIgnoreCase))
+        {
+            position++;
+            var values = MatchDates([left, .. ReadArguments().Select(item => ReadAll(item))]);
+            return new($"{values[0].Sql} {not}IN ({string.Join(", ", values.Skip(1).Select(value => value.Sql))})", ValueKind.Unknown);
+        }
+        position = start;
+        return left;
+    }
+
+    // Constants that are compared with a date become dates.
+    private static List<Value> MatchDates(List<Value> values)
+        => values.Any(value => value.IsDate) ? values.Select(value => value.Kind is ValueKind.Text or ValueKind.Integer ? ToDate(value) : value).ToList() : values;
+
+    private Value ReadSum()
+    {
+        var left = ReadProduct();
+        while (left != null && (At("+") || At("-")))
+        {
+            string sign = tokens[position++];
+            var right = ReadProduct() ?? throw new NotSupportedException("Unsupported calculation.");
+            left = Add(left, right, sign);
+        }
+        return left;
+    }
+
+    private static Value Add(Value left, Value right, string sign)
+    {
+        if (left.Kind == ValueKind.Null || right.Kind == ValueKind.Null)
+            return new("NULL", left.Kind == ValueKind.Null ? right.Kind : left.Kind);
+        if (left.IsNumber && right.IsNumber) return new([.. left.Tokens, sign, .. right.Tokens], NumberKind(left, right));
+        if (sign == "+" && left.Kind == ValueKind.Text && right.Kind == ValueKind.Text)
+            // A longer chain stays one pair of parentheses.
+            return new((left.Tokens is [['(', ..] joined] && left.Scale == -1 ? joined[..^1] : "(" + left.Sql) + " || " + right.Sql + ")", ValueKind.Text) { Scale = -1 };
+        // Whole days can be added to datetime values, but not to dates.
+        if (left.Kind == ValueKind.DateTime && right.Kind is ValueKind.Integer or ValueKind.Bit) return AddTime(left, right, "days", sign == "-" ? -1 : 1);
+        if (sign == "+" && right.Kind == ValueKind.DateTime && left.Kind is ValueKind.Integer or ValueKind.Bit) return AddTime(right, left, "days", 1);
+        if (sign == "+" && (left.Kind == ValueKind.Text && right.Kind == ValueKind.Unknown && IsOnlyText(left) || right.Kind == ValueKind.Text && left.Kind == ValueKind.Unknown && IsOnlyText(right)))
+            return Add(left with { Kind = ValueKind.Text }, right with { Kind = ValueKind.Text }, sign);
+        string expression = left.Sql + " " + sign + " " + right.Sql;
+        if (sign == "+") throw new NotSupportedException("Cannot tell whether + adds numbers or joins text: " + expression);
+        if (left.Kind != ValueKind.Unknown && !left.IsNumber || right.Kind != ValueKind.Unknown && !right.IsNumber || left.MayBeDate || right.MayBeDate)
+            throw new NotSupportedException("Unsupported subtraction: " + expression);
+        return new([.. left.Tokens, sign, .. right.Tokens], ValueKind.Unknown);
+    }
+
+    // With a number or a date, SQL Server would fail to convert this constant, so the other value must be text.
+    private static bool IsOnlyText(Value value) => value.Constant is { } text && !text.Any(char.IsAsciiDigit) && text.Any(letter => char.IsLetter(letter) && letter is not ('e' or 'E' or 'd' or 'D') || letter is '/' or '%' or '(' or ')' or '_');
+
+    private static ValueKind NumberKind(Value left, Value right) => left.Kind == ValueKind.Decimal || right.Kind == ValueKind.Decimal ? ValueKind.Decimal
+        : left.Kind == ValueKind.Money || right.Kind == ValueKind.Money ? ValueKind.Money : ValueKind.Integer;
+
+    private Value ReadProduct()
+    {
+        var left = ReadSigned();
+        // A star after a name can also stand for all columns, but then nothing follows that could be multiplied.
+        while (left != null && (At("*") || At("/") || At("%")))
+        {
+            string operation = tokens[position++];
+            var right = ReadSigned() ?? throw new NotSupportedException("Unsupported calculation.");
+            if (left.Kind is ValueKind.Text or ValueKind.Other || left.IsDate || right.Kind is ValueKind.Text or ValueKind.Other || right.IsDate)
+                throw new NotSupportedException($"Unsupported calculation: {left.Sql} {operation} {right.Sql}");
+            bool numbers = left.IsNumber && right.IsNumber;
+            var kind = numbers ? NumberKind(left, right) : ValueKind.Unknown;
+            if (operation == "%" && kind is ValueKind.Decimal or ValueKind.Money)
+                throw new NotSupportedException($"Unsupported calculation: {left.Sql} % {right.Sql}");
+            // SQLite stores 10.00 as the integer 10, and divides integers without decimals.
+            var dividend = operation == "/" && kind is ValueKind.Decimal or ValueKind.Money ? [$"CAST({left.Sql} AS REAL)"] : left.Tokens;
+            left = new([.. dividend, operation, .. right.Tokens], kind);
+        }
+        return left;
+    }
+
+    private Value ReadSigned()
+    {
+        if (!At("-") && !At("+")) return ReadPrimary();
+        int start = position;
+        string sign = tokens[position++];
+        if (ReadSigned() is not { } value) { position = start; return null; }
+        if (value.Kind is ValueKind.Text or ValueKind.Other || value.IsDate) throw new NotSupportedException($"Unsupported calculation: {sign} {value.Sql}");
+        return new([sign, .. value.Tokens], value.Kind, value.Scale);
+    }
+
+    private Value ReadPrimary()
+    {
+        if (position >= tokens.Count) return null;
+        string token = tokens[position];
+        if (SqlTokens.IsNumber(token))
+        {
+            position++;
+            int point = token.IndexOf('.');
+            return new([token], point < 0 ? ValueKind.Integer : ValueKind.Decimal, point < 0 ? null : token.Length - point - 1);
+        }
+        if (SqlTokens.IsText(token)) { position++; return new(token, ValueKind.Text); }
+        if (SqlTokens.IsVariable(token)) { position++; return new(token, types.Variable(token)); }
+        if (At("NULL")) { position++; return new(token, ValueKind.Null); }
+        if (At("CASE")) return ReadCase();
+        if (token == "(")
+        {
+            var group = ReadGroup();
+            if (group.Count > 0 && group[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase)) SQLiteViewMigration.ConvertTop(group);
+            var inner = ReadAll(group);
+            return inner with { Tokens = ["(", .. inner.Tokens, ")"], MaxLength = null };
+        }
+        bool call = position + 1 < tokens.Count && tokens[position + 1] == "(";
+        if (call && !SqlTokens.IsQuotedName(token) && ReadFunction(token.ToUpperInvariant()) is { } result) return result;
+        if (At("CURRENT_TIMESTAMP")) { position++; return Now(utc: false); }
+        return SqlTokens.IsName(token) ? ReadName() : null;
+    }
+
+    private Value ReadName()
+    {
+        var name = new List<string> { tokens[position++] };
+        while (At(".") && position + 1 < tokens.Count && (SqlTokens.IsName(tokens[position + 1]) || tokens[position + 1] == "*"))
+        {
+            name.AddRange(tokens.GetRange(position, 2));
+            position += 2;
+        }
+        // The name of a function, or of a table with a list of columns.
+        if (At("(")) return new([.. name, "(", .. ReadAll(ReadGroup()).Tokens, ")"], ValueKind.Unknown);
+        var parts = name.Where(part => part != ".").Select(SqlText.Name).ToList();
+        if (types.Column(parts) is not { } column) return new(name, ValueKind.Unknown, MayBeDate: types.MayBeDate(parts[^1]));
+        string type = column.Type.Split('(')[0].Trim().ToLowerInvariant();
+        return new(name, SQLiteExpressionTypes.KindOf(type), type is "decimal" or "numeric" ? column.Scale : null,
+            column.MaxLength > 0 ? type.StartsWith('n') ? column.MaxLength / 2 : column.MaxLength : null, type is "char" or "nchar") { WholeSeconds = type is "date" or "smalldatetime" };
+    }
+
+    private Value ReadCase()
+    {
+        int depth = 0, end = position;
+        for (; end < tokens.Count; end++)
+        {
+            if (tokens[end].Equals("CASE", StringComparison.OrdinalIgnoreCase)) depth++;
+            else if (tokens[end].Equals("END", StringComparison.OrdinalIgnoreCase) && --depth == 0) break;
+        }
+        if (end == tokens.Count) throw new NotSupportedException("Unsupported CASE expression.");
+        // Each part starts with its keyword: CASE, WHEN, THEN or ELSE.
+        var parts = new List<(string Keyword, List<string> Tokens)>();
+        int nested = 0;
+        for (; position < end; position++)
+        {
+            string word = tokens[position].ToUpperInvariant();
+            if (word is ")" or "END") nested--;
+            if (nested == 0 && word is "WHEN" or "THEN" or "ELSE" || parts.Count == 0) parts.Add((word, []));
+            else parts[^1].Tokens.Add(tokens[position]);
+            if (word == "(" || word == "CASE" && parts.Count > 0 && parts[^1].Tokens.Count > 0) nested++;
+        }
+        position++;
+        var values = parts.Select(part => ReadAll(part.Tokens)).ToList();
+        var results = parts.Select((part, index) => part.Keyword is "THEN" or "ELSE" ? index : -1).Where(index => index >= 0).ToList();
+        var kind = Match(values, results);
+        var sql = new List<string>();
+        for (int i = 0; i < parts.Count; i++) { sql.Add(parts[i].Keyword); sql.AddRange(values[i].Tokens); }
+        return new([.. sql, "END"], kind);
+    }
+
+    /// <summary>Finds the kind that several alternatives have together. Constants become dates if another value is a date.</summary>
+    private static ValueKind Match(List<Value> values, IReadOnlyList<int> alternatives)
+    {
+        if (alternatives.Any(index => values[index].IsDate))
+        {
+            foreach (int index in alternatives)
+                if (values[index].Kind is ValueKind.Text or ValueKind.Integer) values[index] = ToDate(values[index]);
+        }
+        else if (alternatives.Any(index => values[index].IsNumber))
+        {
+            bool integers = alternatives.All(index => values[index].Kind is not (ValueKind.Decimal or ValueKind.Money));
+            foreach (int index in alternatives)
+                if (values[index].Kind == ValueKind.Text) values[index] = ToNumber(values[index], integers);
+        }
+        var kinds = alternatives.Select(index => values[index].Kind).Where(kind => kind != ValueKind.Null).Distinct().ToList();
+        return kinds.Count switch
+        {
+            0 => ValueKind.Null,
+            1 => kinds[0],
+            _ when kinds.All(kind => kind is ValueKind.Bit or ValueKind.Integer or ValueKind.Decimal or ValueKind.Money)
+                => kinds.Contains(ValueKind.Decimal) ? ValueKind.Decimal : kinds.Contains(ValueKind.Money) ? ValueKind.Money : ValueKind.Integer,
+            2 when kinds.All(kind => kind is ValueKind.DateTime or ValueKind.Date) => ValueKind.DateTime,
+            _ => ValueKind.Unknown
+        };
+    }
+
+    /// <summary>A text constant that is used where a number is expected. Empty text is 0.</summary>
+    private static Value ToNumber(Value value, bool integer)
+    {
+        string text = value.Constant?.Trim();
+        if (integer && text == "") return new("0", ValueKind.Integer);
+        if (text == null || !Regex.IsMatch(text, integer ? @"^-?\d{1,9}$" : @"^-?\d{1,9}(?:\.\d+)?$"))
+            throw new NotSupportedException("Numbers and text are mixed: " + value.Sql);
+        int point = text.IndexOf('.');
+        return new([text], point < 0 ? ValueKind.Integer : ValueKind.Decimal, point < 0 ? null : text.Length - point - 1);
+    }
+
+    // The tokens between a pair of parentheses.
+    private List<string> ReadGroup()
+    {
+        int depth = 0, start = position;
+        for (; position < tokens.Count; position++)
+        {
+            if (tokens[position] == "(") depth++;
+            else if (tokens[position] == ")" && --depth == 0) return tokens.GetRange(start + 1, position++ - start - 1);
+        }
+        throw new NotSupportedException("Unbalanced function parentheses.");
+    }
+
+    private List<List<string>> ReadArguments()
+    {
+        var arguments = new List<List<string>> { new() };
+        int depth = 0;
+        foreach (string token in ReadGroup())
+        {
+            if (token == "," && depth == 0) { arguments.Add(new()); continue; }
+            if (token == "(") depth++;
+            if (token == ")") depth--;
+            arguments[^1].Add(token);
+        }
+        return arguments;
+    }
+}

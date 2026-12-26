@@ -35,7 +35,7 @@ namespace DataPieCore
                 {
                     if (names[view.ViewName] != 1)
                         throw new NotSupportedException("Name conflicts with another table or view.");
-                    using var command = SQLiteConnections.Command(ConvertDefinition(view, objects), connection);
+                    using var command = SQLiteConnections.Command(ConvertDefinition(view, objects, schema), connection);
                     command.ExecuteNonQuery();
                     created.Add(view);
                 }
@@ -70,7 +70,7 @@ namespace DataPieCore
             return issues;
         }
 
-        private static string ConvertDefinition(ViewSchema view, HashSet<string> objects)
+        private static string ConvertDefinition(ViewSchema view, HashSet<string> objects, DbSchema schema)
         {
             if (string.IsNullOrWhiteSpace(view.ViewSQL))
                 throw new NotSupportedException("View definition is unavailable (permissions or encryption).");
@@ -100,7 +100,7 @@ namespace DataPieCore
             }
             if (!Take("AS")) throw new NotSupportedException("View options such as SCHEMABINDING are not supported.");
             var body = tokens.Skip(position).ToList();
-            string query = ConvertQuery(body, objects);
+            string query = ConvertQuery(body, objects, schema: schema);
             string columnList = columns.Count == 0 ? "" : " (" + string.Join(" ", columns) + ")";
             return $"CREATE VIEW {SQLiteName(view.ViewName)}{columnList} AS {query}";
         }
@@ -112,7 +112,7 @@ namespace DataPieCore
                 .ToList();
 
         internal static string ConvertQuery(List<string> body, HashSet<string> objects, bool allowWrites = false,
-            HashSet<string> numericVariables = null)
+            DbSchema schema = null, IEnumerable<(string Name, ValueKind Kind)> variables = null)
         {
             if (body.LastOrDefault() == ";") body.RemoveAt(body.Count - 1);
             if (body.Count == 0 || body.Contains(";"))
@@ -121,20 +121,11 @@ namespace DataPieCore
             if (allowWrites) NormalizeJoinedUpdate(body);
             ConvertTop(body);
             ConvertPivot(body);
-            var numericExpressions = new HashSet<string>(StringComparer.Ordinal);
-            ConvertFunctions(body, numericExpressions, numericVariables);
+            RemoveNoLock(body);
+            var types = new SQLiteExpressionTypes(body, schema, variables);
 
             for (int i = 0; i < body.Count; i++)
             {
-                if (body[i].Equals("ISNULL", StringComparison.OrdinalIgnoreCase) &&
-                    i + 1 < body.Count && body[i + 1] == "(" && (i == 0 || body[i - 1] != "."))
-                    body[i] = "IFNULL";
-                // '+' and COLLATE can silently change meaning between the two database engines.
-                bool Numeric(string token) => decimal.TryParse(token, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out _) || numericVariables?.Contains(token) == true || numericExpressions.Contains(token);
-                if ((body[i] == "+" && !(i > 0 && i + 1 < body.Count && Numeric(body[i - 1]) && Numeric(body[i + 1]))) ||
-                    body[i].Equals("COLLATE", StringComparison.OrdinalIgnoreCase))
-                    throw new NotSupportedException("Explicit conversion is required for '+' or COLLATE.");
                 if (!body[i].Equals("FROM", StringComparison.OrdinalIgnoreCase) &&
                     !body[i].Equals("JOIN", StringComparison.OrdinalIgnoreCase) &&
                     !(allowWrites && (body[i].Equals("UPDATE", StringComparison.OrdinalIgnoreCase) ||
@@ -146,95 +137,15 @@ namespace DataPieCore
                 body[i + 1] = SQLiteName(SqlText.Name(body[i + 3]));
                 body.RemoveRange(i + 2, 2);
             }
-            return string.Join(" ", body);
+            return SQLiteExpressionConversion.Convert(body, types);
         }
 
-        private static void ConvertFunctions(List<string> tokens, HashSet<string> numericExpressions, HashSet<string> numericVariables)
+        // SQLite never reads changes that are not committed, so this hint is not needed.
+        private static void RemoveNoLock(List<string> body)
         {
-            for (int i = 0; i + 1 < tokens.Count; i++)
-            {
-                string name = tokens[i].ToUpperInvariant();
-                if (!new[] { "LEFT", "LEN", "SUBSTRING", "YEAR", "MONTH", "DAY", "ISNULL" }.Contains(name) ||
-                    tokens[i + 1] != "(" || (i > 0 && tokens[i - 1] == ".")) continue;
-                var arguments = new List<List<string>> { new List<string>() };
-                int depth = 0;
-                int end = i + 2;
-                for (; end < tokens.Count; end++)
-                {
-                    string token = tokens[end];
-                    if (token == ")" && depth == 0) break;
-                    if (token == "," && depth == 0) { arguments.Add(new List<string>()); continue; }
-                    if (token == "(") depth++;
-                    if (token == ")") depth--;
-                    arguments[arguments.Count - 1].Add(token);
-                }
-                int count = name == "LEFT" || name == "ISNULL" ? 2 : name == "SUBSTRING" ? 3 : 1;
-                if (end == tokens.Count || arguments.Count != count || arguments.Any(arg => arg.Count == 0))
-                    throw new NotSupportedException($"Invalid {name} function arguments.");
-                if (arguments.SelectMany(arg => arg).Any(token => token.Equals("SELECT", StringComparison.OrdinalIgnoreCase)))
-                    throw new NotSupportedException("Subqueries inside converted scalar functions require explicit conversion.");
-                foreach (var argument in arguments)
-                {
-                    ConvertFunctions(argument, numericExpressions, numericVariables);
-                    bool Numeric(string token) => decimal.TryParse(token, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out _) || numericExpressions.Contains(token) || numericVariables?.Contains(token) == true;
-                    for (int j = 0; j < argument.Count; j++)
-                        if (argument[j].Equals("COLLATE", StringComparison.OrdinalIgnoreCase) ||
-                            (argument[j] == "+" && !(j > 0 && j + 1 < argument.Count && Numeric(argument[j - 1]) && Numeric(argument[j + 1]))))
-                            throw new NotSupportedException("Explicit conversion is required for '+' or COLLATE inside function arguments.");
-                }
-                var args = arguments.Select(arg => "(" + string.Join(" ", arg) + ")").ToArray();
-                // SQLite's negative substring lengths have different semantics; force a runtime error instead.
-                const string invalid = "abs(-9223372036854775808)";
-                string expression;
-                if (name == "ISNULL")
-                    expression = $"IFNULL({args[0]}, {args[1]})";
-                else if (name == "LEN")
-                    expression = $"length(rtrim({args[0]}, ' '))";
-                else if (name == "LEFT")
-                {
-                    if (arguments[1].Count == 1 && int.TryParse(arguments[1][0], System.Globalization.NumberStyles.None,
-                        System.Globalization.CultureInfo.InvariantCulture, out int length) && length >= 0)
-                        expression = $"substr({args[0]}, 1, {length})";
-                    else
-                        expression = $"CASE WHEN {args[0]} IS NULL OR {args[1]} IS NULL THEN NULL WHEN {args[1]} < 0 THEN {invalid} ELSE substr({args[0]}, 1, {args[1]}) END";
-                }
-                else if (name == "SUBSTRING")
-                {
-                    bool IntegerLiteral(List<string> argument, out int value)
-                    {
-                        value = 0;
-                        return argument.Count == 1 && int.TryParse(argument[0], System.Globalization.NumberStyles.None,
-                            System.Globalization.CultureInfo.InvariantCulture, out value);
-                    }
-                    if (IntegerLiteral(arguments[1], out int start) && start > 0 &&
-                        IntegerLiteral(arguments[2], out int length) && length >= 0)
-                        expression = $"substr({args[0]}, {start}, {length})";
-                    else if (start > 0 && arguments[2].Count == 3 && arguments[2][1] == "-" &&
-                        arguments[2][0] == $"(length(rtrim({args[0]}, ' ')))" &&
-                        int.TryParse(arguments[2][2], System.Globalization.NumberStyles.None,
-                            System.Globalization.CultureInfo.InvariantCulture, out int removed) && removed == start - 1)
-                        // Common suffix extraction: exclude trailing spaces like SQL Server LEN.
-                        // SQLite returns empty text for an input shorter than the removed prefix.
-                        expression = $"substr(rtrim({args[0]}, ' '), {start})";
-                    else
-                        expression = $"CASE WHEN {args[0]} IS NULL OR {args[1]} IS NULL OR {args[2]} IS NULL THEN NULL WHEN {args[2]} < 0 THEN {invalid} ELSE substr({args[0]}, max(1, {args[1]}), max(0, {args[2]} + min(0, {args[1]} - 1))) END";
-                }
-                else
-                {
-                    string format = name == "YEAR" ? "%Y" : name == "MONTH" ? "%m" : "%d";
-                    string value = $"strftime('{format}', {args[0]})";
-                    expression = $"CAST({value} AS INTEGER)";
-                }
-                expression = "(" + expression + ")";
-                bool NumericArgument(List<string> argument) => argument.Count == 1 &&
-                    (numericExpressions.Contains(argument[0]) || numericVariables?.Contains(argument[0]) == true ||
-                     decimal.TryParse(argument[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _));
-                if (name == "LEN" || name == "YEAR" || name == "MONTH" || name == "DAY" ||
-                    (name == "ISNULL" && arguments.All(NumericArgument))) numericExpressions.Add(expression);
-                tokens.RemoveRange(i, end - i + 1);
-                tokens.Insert(i, expression);
-            }
+            for (int i = body.Count - 4; i > 0; i--)
+                if (body[i].Equals("WITH", StringComparison.OrdinalIgnoreCase) && body[i + 1] == "(" &&
+                    body[i + 2].Equals("NOLOCK", StringComparison.OrdinalIgnoreCase) && body[i + 3] == ")") body.RemoveRange(i, 4);
         }
 
         private static void NormalizeJoinedUpdate(List<string> body)
@@ -306,7 +217,7 @@ namespace DataPieCore
             body.Insert(1, "FROM");
         }
 
-        private static void ConvertTop(List<string> body)
+        internal static void ConvertTop(List<string> body)
         {
             if (body[0].Equals("INSERT", StringComparison.OrdinalIgnoreCase))
             {
