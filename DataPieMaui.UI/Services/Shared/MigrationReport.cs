@@ -29,7 +29,7 @@ public sealed class MigrationReport(IDesktopServices desktop, string title, stri
     public string ChineseLine => Count == 0 ? ChineseTitle + "。" : ChineseTitle + "，" + ChineseCountText;
 
     public static string Reason(MigrationIssue issue)
-        => (issue.SkippedParts > 1 ? $"{issue.SkippedParts} statements skipped: " : "") + string.Join("; ", issue.Reasons.Select(MigrationMessages.English));
+        => (issue.SkippedParts > 1 ? $"{Plural.Of(issue.SkippedParts, "statement")} skipped: " : "") + string.Join("; ", issue.Reasons.Select(MigrationMessages.English));
     public static string ChineseReason(MigrationIssue issue)
         => (issue.SkippedParts > 1 ? $"跳过 {issue.SkippedParts} 条语句：" : "") + string.Join("；", issue.Reasons.Select(MigrationMessages.Chinese).Distinct());
 

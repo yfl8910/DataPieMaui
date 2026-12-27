@@ -208,7 +208,7 @@
             <span class="muted" role="status">@(IsOperationRunning ? L(State.Status, State.ChineseStatus ?? State.Status) : "")</span>
             @if (Context.Operations.CanCancel) { <button class="danger" data-cancel-export @onclick="Context.Operations.Cancel">@L(Context.Operations.CancelText.English, Context.Operations.CancelText.Chinese)</button> }
             else { <button data-dismiss disabled="@IsOperationRunning" @onclick="CloseAsync">@L("Close", "关闭")</button> }
-            <button data-export disabled="@(items.Count == 0 || IsOperationRunning)" class="primary" @onclick="Service.ExportAsync">@(items.Count == 0 ? L("Export", "导出") : L($"Export {items.Count:N0} objects", $"导出 {items.Count:N0} 个对象"))</button>
+            <button data-export disabled="@(items.Count == 0 || IsOperationRunning)" class="primary" @onclick="Service.ExportAsync">@(items.Count == 0 ? L("Export", "导出") : L($"Export {Plural.Of(items.Count, "object")}", $"导出 {items.Count:N0} 个对象"))</button>
         </div>
     }
 </dialog>
@@ -316,7 +316,7 @@
     {
         var settings = item.Export;
         var parts = new List<string>();
-        if (settings.Columns is { } columns) parts.Add(L($"{columns.Count} fields", $"{columns.Count} 个字段"));
+        if (settings.Columns is { } columns) parts.Add(L(Plural.Of(columns.Count, "field"), $"{columns.Count} 个字段"));
         if (settings.FilterColumn.Length > 0)
             parts.Add($"{settings.FilterColumn} {OperationName(settings.Operation)}" + (settings.Operation == "DateRange" ? $" {settings.Value} – {settings.EndValue}" : NeedsValue(settings.Operation) ? " " + settings.Value : ""));
         if (settings.Rows is { } rows) parts.Add(L($"first {rows:N0} rows", $"前 {rows:N0} 行"));

@@ -165,7 +165,9 @@ public sealed class TableEditorSession : IDisposable
         if (string.IsNullOrEmpty(name) || !IsSearchable(name)) throw new InvalidInputException("Select a searchable column: " + name, "此字段不能搜索：" + name);
         string expression = databaseType == DatabaseTypes.SqlServer && metadata.TryGetValue(name, out var field) && field.SqlType is "text" or "ntext"
             ? "CONVERT(nvarchar(max)," + Quote(name) + ")" : Quote(name);
-        return new SearchColumn(name, Data.Columns[name].DataType, expression);
+        bool time = databaseType == DatabaseTypes.SQLite && Data.Columns[name].DataType == typeof(string)
+            && metadata.TryGetValue(name, out var stored) && SQLiteDbAccess.DateColumn(stored.SqlType) == true;
+        return new SearchColumn(name, Data.Columns[name].DataType, expression, TimeText: time);
     }
     private SearchPredicate BuildPredicate(IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig config)
     {

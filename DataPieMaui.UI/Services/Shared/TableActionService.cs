@@ -42,7 +42,7 @@ public sealed class TableActionService(WorkspaceContext context)
             rows = DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, options, cancellation);
         }), () => WorkspaceOperationRunner.ImportStopped);
         watch.Stop();
-        context.State.SetStatus($"Import completed · {rows:N0} rows · {watch.Elapsed.TotalSeconds:F1} s.", $"数据导入完成 · 共 {rows:N0} 行 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
+        context.State.SetStatus($"Import completed · {Plural.Of(rows, "row")} · {watch.Elapsed.TotalSeconds:F1} s.", $"数据导入完成 · 共 {rows:N0} 行 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
     }
 
     /// <summary>Asks before columns of a file are skipped because the table does not have them. A folder asks once.</summary>
@@ -115,7 +115,7 @@ public sealed class TableActionService(WorkspaceContext context)
         }, () => batch.Stopped), () => batch.Stopped);
         batches.Remove(key);
         watch.Stop();
-        context.State.SetStatus($"Batch import completed · {batch.Count:N0} files · {batch.Rows:N0} rows · {watch.Elapsed.TotalSeconds:F1} s.",
+        context.State.SetStatus($"Batch import completed · {Plural.Of(batch.Count, "file")} · {Plural.Of(batch.Rows, "row")} · {watch.Elapsed.TotalSeconds:F1} s.",
             $"批量导入完成 · {batch.Count:N0} 个文件 · 共 {batch.Rows:N0} 行 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
     }
 
@@ -184,7 +184,7 @@ public sealed class TableActionService(WorkspaceContext context)
         catch (Exception ex)
         {
             await context.Dialogs.AlertAsync("Table deleted", "The table was deleted, but refreshing the schema failed. Reconnect to reload the table list. " + ex.Message,
-                "表已删除", "表已删除，但刷新结构失败。请重新连接以加载表列表。" + ex.Message);
+                "表已删除", "表已删除，但刷新结构失败。请重新连接以加载表列表。" + ex.Chinese());
         }
     });
 

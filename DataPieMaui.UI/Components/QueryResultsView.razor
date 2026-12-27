@@ -113,15 +113,15 @@
                     ? L($"First {shown:N0} matches", $"前 {shown:N0} 条匹配")
                     : L($"{shown:N0} matches", $"{shown:N0} 条匹配");
             if (Preview.Current is { HasArchive: true } result)
-                return L($"Showing {shown:N0} of {result.TotalRows:N0} rows", $"显示 {shown:N0} 行，共 {result.TotalRows:N0} 行");
-            if (Preview.Current is { HasFullResult: true }) return L($"{shown:N0} rows", $"共 {shown:N0} 行");
-            return L($"Preview · {shown:N0} rows", $"预览 · {shown:N0} 行");
+                return L($"Showing {shown:N0} of {Plural.Of(result.TotalRows, "row")}", $"显示 {shown:N0} 行，共 {result.TotalRows:N0} 行");
+            if (Preview.Current is { HasFullResult: true }) return L(Plural.Of(shown, "row"), $"共 {shown:N0} 行");
+            return L($"Preview · {Plural.Of(shown, "row")}", $"预览 · {shown:N0} 行");
         }
     }
     private string ResultTitle(QueryResultSnapshot item, int number)
     {
         string rows = item.TotalRows.ToString("N0") + (item.HasFullResult ? "" : "+");
-        return L($"Result {number} · {rows} rows", $"结果 {number} · {rows} 行");
+        return L($"Result {number} · {rows} {(rows == "1" ? "row" : "rows")}", $"结果 {number} · {rows} 行");
     }
     private protected QueryResultSnapshot? previewSnapshot;
     private QueryResultSnapshot? loadedResult;

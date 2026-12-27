@@ -81,11 +81,11 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     internal static (string English, string Chinese) Summary(QueryResultSession results)
     {
         if (results.OnlyChanged)
-            return results.Affected is { } changed ? ($"Completed: {changed:N0} rows affected.", $"执行完成，影响 {changed:N0} 行。") : ("Completed.", "执行完成。");
+            return results.Affected is { } changed ? ($"Completed: {Plural.Of(changed, "row")} affected.", $"执行完成，影响 {changed:N0} 行。") : ("Completed.", "执行完成。");
         if (results.Affected is > 0 and var also)
         {
             var (english, chinese) = Results(results);
-            return ($"{english.TrimEnd('.')}. {also:N0} rows affected.", $"{chinese.TrimEnd('。')}。影响 {also:N0} 行。");
+            return ($"{english.TrimEnd('.')}. {Plural.Of(also, "row")} affected.", $"{chinese.TrimEnd('。')}。影响 {also:N0} 行。");
         }
         return Results(results);
     }
@@ -94,8 +94,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         if (results.Items.Count <= 1)
             return results.Current is { Truncated: true }
                 ? ("Showing the first 100 rows. Full result has not been loaded.", "已显示前 100 行，完整结果尚未读取。")
-                : ($"{results.Current?.TotalRows ?? 0:N0} rows", $"{results.Current?.TotalRows ?? 0:N0} 行");
-        string english = $"{results.Items.Count} results", chinese = $"共 {results.Items.Count} 个结果";
+                : (Plural.Of(results.Current?.TotalRows ?? 0, "row"), $"{results.Current?.TotalRows ?? 0:N0} 行");
+        string english = Plural.Of(results.Items.Count, "result"), chinese = $"共 {results.Items.Count} 个结果";
         if (results.Items.Any(item => item.Truncated)) { english += ", each showing up to the first 100 rows"; chinese += "，每个最多显示前 100 行"; }
         if (results.Omitted > 0) { english += $". {results.Omitted} more were not kept"; chinese += $"。另有 {results.Omitted} 个结果未保留，最多显示 {QueryBatch.MaxResults} 个"; }
         return (english + ".", chinese + "。");
@@ -184,7 +184,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             return;
         }
         results.Replace(pending ?? shown, result);
-        string completedSummary = $"{source} · {result.TotalRows:N0} rows / {result.ColumnCount} columns" + (result.Truncated ? " · Showing the first 100 rows; search covers the full result." : "");
+        string completedSummary = $"{source} · {Plural.Of(result.TotalRows, "row")} / {Plural.Of(result.ColumnCount, "column")}" + (result.Truncated ? " · Showing the first 100 rows; search covers the full result." : "");
         string chineseSummary = $"{source} · {result.TotalRows:N0} 行 / {result.ColumnCount} 列";
         if (result.Truncated) chineseSummary += " · 显示前 100 行，可搜索完整结果。";
         State.SetStatus($"Query completed in {watch.Elapsed.TotalSeconds:F1} s: " + completedSummary,

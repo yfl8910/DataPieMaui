@@ -182,7 +182,7 @@ internal static partial class WorkspaceChecks
             running = queryPage.ExecuteTextAsync(null);
             workspace.Context.Dialogs.Complete(true);
             await running.WaitAsync(TimeSpan.FromSeconds(10));
-            Check(Count(connection) == 3 && workspace.Context.State.Status.Contains("rows affected"), "Confirmed SQL did not run");
+            Check(Count(connection) == 3 && workspace.Context.State.Status.Contains("1 row affected"), "Confirmed SQL did not run");
         });
         await test("Save picker cancellation, CSV overwrite confirmation and export", async () =>
         {

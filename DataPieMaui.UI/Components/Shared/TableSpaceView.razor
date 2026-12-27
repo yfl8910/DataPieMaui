@@ -1,7 +1,7 @@
 @inherits DialogFormView<TableSpaceForm>
 @using DataPieCore
 @using DataPieMaui.Services.Shared
-<p>@L("Data files", "数据文件") <strong>@LogShrinkService.Size(Space.FileMb)</strong> <span class="muted">· @L($"{LogShrinkService.Size(Space.UnusedMb)} unused · {Space.Tables.Count:N0} tables", $"未使用 {LogShrinkService.Size(Space.UnusedMb)} · 共 {Space.Tables.Count:N0} 张表")</span></p>
+<p>@L("Data files", "数据文件") <strong>@LogShrinkService.Size(Space.FileMb)</strong> <span class="muted">· @L($"{LogShrinkService.Size(Space.UnusedMb)} unused · {Plural.Of(Space.Tables.Count, "table")}", $"未使用 {LogShrinkService.Size(Space.UnusedMb)} · 共 {Space.Tables.Count:N0} 张表")</span></p>
 @if (Space.Tables.Count == 0) { <p class="muted">@L("There are no tables.", "没有表。")</p> }
 else
 {

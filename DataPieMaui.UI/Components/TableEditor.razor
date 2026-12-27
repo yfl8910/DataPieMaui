@@ -51,7 +51,7 @@
         @if (CanStop && !importOpen && !searchDialogOpen) { <button class="danger" data-cancel-running @onclick="Stop">@L(stopText.English, stopText.Chinese)</button> }
         <div class="pagination">
         <button @onclick="() => LoadAsync(Session.Page - 1, refreshCount: false)" disabled="@(Session.Page == 0 || Session.IsBusy || DialogOpen)">@L("Previous", "上一页")</button>
-        <span role="status">@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @Session.TotalRows.ToString("N0") @L("rows", "行")</text> } else if (Session.CountPending) { <text> · @L("Counting…", "正在统计…")</text> }</span>
+        <span role="status">@L("Page", "页码") @(Session.Page + 1)@if (Session.CountKnown) { <text>/@(Math.Max(1L, Session.TotalRows / TableEditorSession.PageSize + (Session.TotalRows % TableEditorSession.PageSize > 0 ? 1 : 0))) · @L(DataPieCore.Plural.Of(Session.TotalRows, "row"), $"{Session.TotalRows:N0} 行")</text> } else if (Session.CountPending) { <text> · @L("Counting…", "正在统计…")</text> }</span>
         <button @onclick="() => LoadAsync(Session.Page + 1, refreshCount: false)" disabled="@(!Session.HasNext || Session.IsBusy || DialogOpen)">@L("Next", "下一页")</button>
         @if (!Session.CountKnown && !Session.CountPending)
         {
@@ -92,10 +92,10 @@ else if (DialogOpen)
                 <p>@ConnectionLabel · @Session.TableName</p>
                 @if (confirmDelete)
                 {
-                    <p class="notice">@L($"Delete {selected.Count} selected records? Database cascades and triggers may affect related data. This cannot be undone.", $"删除选中的 {selected.Count} 条记录吗？数据库的级联操作和触发器可能影响相关数据。此操作无法撤销。")</p>
+                    <p class="notice">@L($"Delete {Plural.Of(selected.Count, "selected record")}? Database cascades and triggers may affect related data. This cannot be undone.", $"删除选中的 {selected.Count} 条记录吗？数据库的级联操作和触发器可能影响相关数据。此操作无法撤销。")</p>
                     <p>@L("Selected record keys", "所选记录的键值")</p>
                     <ul>@foreach (var row in selected.Take(20)) { <li>@RecordKey(row)</li> }</ul>
-                    @if (selected.Count > 20) { <p>@L($"And {selected.Count - 20} more records.", $"另有 {selected.Count - 20} 条记录。")</p> }
+                    @if (selected.Count > 20) { <p>@L($"And {Plural.Of(selected.Count - 20, "more record")}.", $"另有 {selected.Count - 20} 条记录。")</p> }
                 }
                 else if (draft != null)
                 {
@@ -218,8 +218,8 @@ else if (DialogOpen)
             try
             {
                 var (files, rows) = await RunCancelableAsync(import.Run, ("Cancel import", "取消导入"));
-                importOpen = false; message = files == 1 ? ($"Imported {rows:N0} rows. Current search remains applied.", $"已导入 {rows:N0} 行，当前搜索条件仍有效。")
-                    : ($"Imported {rows:N0} rows from {files:N0} files. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，当前搜索条件仍有效。");
+                importOpen = false; message = files == 1 ? ($"Imported {Plural.Of(rows, "row")}. Current search remains applied.", $"已导入 {rows:N0} 行，当前搜索条件仍有效。")
+                    : ($"Imported {Plural.Of(rows, "row")} from {Plural.Of(files, "file")}. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，当前搜索条件仍有效。");
             }
             catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
             catch (Exception ex) when (ex is UnknownFieldsException || ex.InnerException is UnknownFieldsException)
@@ -391,13 +391,13 @@ else if (DialogOpen)
                 var rows = selected.ToArray();
                 await Task.Run(() => Session.Delete(rows));
                 selected.Clear(); confirmDelete = false;
-                message = ($"Deleted {rows.Length} records.", $"已删除 {rows.Length} 条记录。");
+                message = ($"Deleted {Plural.Of(rows.Length, "record")}.", $"已删除 {rows.Length} 条记录。");
                 try
                 {
                     await Task.Run(() => Session.LoadPage(Session.Page));
                     if (Session.Data.Rows.Count == 0 && Session.Page > 0) await Task.Run(() => Session.LoadPage(Session.Page - 1));
                 }
-                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = Text($"Deleted {rows.Length} records. Refresh failed. Refresh before editing again. ", $"已删除 {rows.Length} 条记录。刷新失败，请先刷新再继续编辑。", ex); }
+                catch (Exception ex) { ErrorLog.Write("Refresh edited table failed", ex); message = Text($"Deleted {Plural.Of(rows.Length, "record")}. Refresh failed. Refresh before editing again. ", $"已删除 {rows.Length} 条记录。刷新失败，请先刷新再继续编辑。", ex); }
             }
             catch (Exception ex) { ErrorLog.Write("Delete records failed", ex); dialogError = L(ex); }
         });

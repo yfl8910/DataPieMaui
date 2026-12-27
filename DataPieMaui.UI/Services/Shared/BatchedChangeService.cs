@@ -85,7 +85,7 @@ public sealed class BatchedChangeService(WorkspaceContext context)
         if (session.Outcome is not { } outcome) { context.State.SetStatus("Canceled. Nothing was changed.", "已取消，未修改任何数据。"); return false; }
 
         var progress = outcome.Progress;
-        string english = (outcome.Error != null ? "Batches failed" : outcome.Stopped ? "Batches stopped" : "Batches completed") + $": {progress.Affected:N0} rows {(delete ? "deleted" : "updated")}.";
+        string english = (outcome.Error != null ? "Batches failed" : outcome.Stopped ? "Batches stopped" : "Batches completed") + $": {Plural.Of(progress.Affected, "row")} {(delete ? "deleted" : "updated")}.";
         string chinese = (outcome.Error != null ? "分批执行出错" : outcome.Stopped ? "分批执行已停止" : "分批执行完成") + $"：已{(delete ? "删除" : "更新")} {progress.Affected:N0} 行。";
         if (session.RemainingCondition is { } remaining)
         {

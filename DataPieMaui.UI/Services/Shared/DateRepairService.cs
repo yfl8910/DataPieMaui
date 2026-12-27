@@ -57,7 +57,7 @@ public sealed class DateRepairService(WorkspaceContext context)
             if (check.Issues.Count == 0)
             {
                 var (english, chinese) = check.DateColumns == 0 ? ("This table has no date columns.", "此表没有日期字段。")
-                    : ($"All dates can be read. {check.Rows:N0} rows were checked.", $"已检查 {check.Rows:N0} 行，所有日期都能识别。");
+                    : ($"All dates can be read. {Plural.Of(check.Rows, "row was", "rows were")} checked.", $"已检查 {check.Rows:N0} 行，所有日期都能识别。");
                 context.State.SetStatus(english, chinese);
                 await context.Dialogs.AlertAsync("Check dates", english, "检查日期", chinese);
                 return;
@@ -80,7 +80,7 @@ public sealed class DateRepairService(WorkspaceContext context)
             catch (OperationCanceledException ex) { throw new StoppedException("Repair canceled. No dates were changed.", "已取消修复，日期没有改变。", ex); }
             changed = true;
             long left = form.Total - form.Count;
-            string done = $"{count:N0} dates were repaired." + (left == 0 ? "" : $" {left:N0} were left as they are."), chineseDone = $"已修复 {count:N0} 个日期。" + (left == 0 ? "" : $"还有 {left:N0} 个保持不变。");
+            string done = $"{Plural.Of(count, "date was", "dates were")} repaired." + (left == 0 ? "" : $" {Plural.Of(left, "date was", "dates were")} left unchanged."), chineseDone = $"已修复 {count:N0} 个日期。" + (left == 0 ? "" : $"还有 {left:N0} 个保持不变。");
             context.State.SetStatus(done, chineseDone);
             await context.Dialogs.AlertAsync("Dates repaired", done + kept, "日期已修复", chineseDone + chineseKept);
         });

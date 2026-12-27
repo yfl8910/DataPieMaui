@@ -70,7 +70,7 @@ internal static class SqlDraftChecks
             context.Form.Sql = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<2000000) SELECT count(*) N FROM c"; var kept = one.Results.Current; var run = page.PreviewTextAsync(null);
             Check(ReferenceEquals(context.Preview.Running, two.Results), "Running query was not marked"); queries.Activate(one);
             page.NewQuery(); page.CloseQuery(two); Check(queries.Items.Count == 2, "Queries were opened or closed while one was running"); await Within(run);
-            Check(ReferenceEquals(one.Results.Current, kept) && two.Results.Current?.RowCount == 1 && two.Error == null && two.Message == "1 rows" && one.Message == "1 rows" && context.Preview.Running == null, "Result went to the shown query");
+            Check(ReferenceEquals(one.Results.Current, kept) && two.Results.Current?.RowCount == 1 && two.Error == null && two.Message == "1 row" && one.Message == "1 row" && context.Preview.Running == null, "Result went to the shown query");
 
             // Closing can be undone until another query is opened.
             page.CloseQuery(one); Check(queries.Items.Count == 1 && queries.Active == two && queries.Closed == one && context.State.ChineseStatus!.Contains("查询 1") && queries.ClosedStatusVersion == context.State.StatusVersion, "Query was not closed");

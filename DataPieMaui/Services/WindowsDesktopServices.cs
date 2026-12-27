@@ -3,11 +3,11 @@ namespace DataPieMaui.Services;
 internal sealed class WindowsDesktopServices(Func<Window?> owner, Shared.WorkspaceTabs tabs) : IDesktopServices
 {
     private Window Owner => owner() ?? throw new InvalidOperationException("The application window is not ready.");
-    private nint Handle => WindowsFiles.WindowHandle(Owner);
-    public Task<string?> OpenAsync(params string[] extensions) => MainThread.InvokeOnMainThreadAsync(() => WindowsFiles.OpenAsync(Owner, extensions));
-    public Task<string?> SaveAsync(string name, string extension) => MainThread.InvokeOnMainThreadAsync(() => NewFileDialog.SelectExact(Handle, name, extension));
-    public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => MainThread.InvokeOnMainThreadAsync(() => NewFileDialog.Select(Handle, name, extension, title));
-    public Task<string?> FolderAsync() => MainThread.InvokeOnMainThreadAsync(() => WindowsFiles.FolderAsync(Owner));
+    private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(Owner.Handler?.PlatformView ?? throw new InvalidOperationException("The application window is not ready."));
+    public Task<string?> OpenAsync(params string[] extensions) => MainThread.InvokeOnMainThreadAsync(() => FileDialog.Open(Handle, extensions));
+    public Task<string?> SaveAsync(string name, string extension) => MainThread.InvokeOnMainThreadAsync(() => FileDialog.SelectExact(Handle, name, extension));
+    public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => MainThread.InvokeOnMainThreadAsync(() => FileDialog.Select(Handle, name, extension, title));
+    public Task<string?> FolderAsync() => MainThread.InvokeOnMainThreadAsync(() => FolderDialog.Select(Handle));
     public Task OpenFileAsync(string path, bool inFolder) => Task.Run(() =>
     {
         using var process = System.Diagnostics.Process.Start(inFolder

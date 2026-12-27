@@ -94,7 +94,7 @@
         <div class="sql-result-tabs">
             @if (HideResults)
             {
-                <span class="muted">@(Results.Current is { RowCount: > 0 } current ? L($"Results · {RowText(current)} rows", $"结果 · {RowText(current)} 行")
+                <span class="muted">@(Results.Current is { RowCount: > 0 } current ? L($"Results · {RowText(current)} {(RowText(current) == "1" ? "row" : "rows")}", $"结果 · {RowText(current)} 行")
                     : L("Preview data to see the results here.", "点击“预览数据”后，结果显示在这里。"))</span>
             }
             else
@@ -184,7 +184,7 @@
                     {
                         SqlHistoryEntry.Failed => L("Failed", "失败"),
                         SqlHistoryEntry.Changed => L($"{item.Rows:N0} affected", $"影响 {item.Rows:N0} 行"),
-                        _ => L($"{item.Rows:N0} rows", $"{item.Rows:N0} 行")
+                        _ => L(Plural.Of(item.Rows, "row"), $"{item.Rows:N0} 行")
                     }) · @item.Milliseconds.ToString("N0") ms · @item.At.ToLocalTime().ToString("g")</small></button>
                 }
                 @if (shown.Length == 0) { <p class="empty">@(history.Count == 0 ? L("SQL you run appears here.", "运行过的 SQL 会显示在这里。") : L("No matching history.", "没有匹配的历史。"))</p> }

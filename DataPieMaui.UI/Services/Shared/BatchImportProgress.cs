@@ -1,3 +1,5 @@
+using DataPieCore;
+
 namespace DataPieMaui.Services.Shared;
 
 internal sealed class BatchImportException(string message, string chineseMessage, string file, Exception cause)
@@ -18,7 +20,7 @@ internal sealed class BatchImportProgress(string[] files)
 
     /// <summary>What to say when the user stops the import.</summary>
     public (string English, string Chinese) Stopped => next == 0 ? WorkspaceOperationRunner.ImportStopped
-        : ($"Import canceled. {next:N0} of {files.Length:N0} files were imported and are kept. Import this folder again to continue.",
+        : ($"Import canceled. {next:N0} of {Plural.Of(files.Length, "file")} were imported and are kept. Import this folder again to continue.",
             $"已取消导入。已完成 {next:N0} / {files.Length:N0} 个文件并保留，再次导入此文件夹可继续。");
 
     public static BatchImportProgress Open(string folder)

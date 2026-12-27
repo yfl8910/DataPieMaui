@@ -120,7 +120,7 @@ internal static class TableStructureChecks
             {
                 Query($"UPDATE Orders SET Code='{date}' WHERE Id=1"); Query("UPDATE Orders SET Code='2026-01-31 08:30:0' || Id WHERE Id<>1");
                 foreach (string type in new[] { "DATE", "DATETIME", "TIME" })
-                    Rejects(() => orders.Execute(orders.EditColumn(code, Spec(code, type: type))), "An unreadable date was accepted", date.Length == 0 ? "1 values are not dates that SQLite can read, such as empty text" : $"1 values are not dates that SQLite can read, for example \"{date}\"");
+                    Rejects(() => orders.Execute(orders.EditColumn(code, Spec(code, type: type))), "An unreadable date was accepted", date.Length == 0 ? "1 value is not a date that SQLite can read, such as empty text" : $"1 value is not a date that SQLite can read, for example \"{date}\"");
             }
             Query("UPDATE Orders SET Code='x' || Id WHERE Id<>1");
             Query("UPDATE Orders SET Code=NULL WHERE Id=1");
@@ -202,7 +202,7 @@ internal static class TableStructureChecks
                 confirm.Backup!.Enabled = true;
                 context.Dialogs.Complete(true);
                 var again = await Dialog();
-                Check(ReferenceEquals(again.Form, form) && form.Error!.Contains("not numbers") && form.ChineseError!.Contains("不是数字") && Backups() == before + 1, "Rejected input was lost or the backup was skipped");
+                Check(ReferenceEquals(again.Form, form) && form.Error!.Contains("not a number") && form.ChineseError!.Contains("不是数字") && Backups() == before + 1, "Rejected input was lost or the backup was skipped");
                 form.Type = "VARCHAR(9)"; context.Dialogs.Complete(true);
                 Check((await Dialog()).Backup == null, "A retry offered a second backup");
                 context.Dialogs.Complete(true);

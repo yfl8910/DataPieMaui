@@ -23,6 +23,12 @@ public static class DatabaseMessages
         (@"\bUNIQUE constraint failed: (.+)$", "{0} 的值重复。"),
         (@"\bCHECK constraint failed: (.+)$", "不满足检查约束 {0}。"),
         (@"\bFOREIGN KEY constraint failed$", "不满足外键约束：引用的记录不存在，或仍被其他记录引用。"),
+        (@"\bfile is not a database$", "这不是可以打开的 SQLite 数据库：文件格式不对，或文件已加密而密码不正确。"),
+        (@"\battempt to write a readonly database$", "数据库是只读的，无法修改。请检查文件是否设为只读，以及所在文件夹是否允许写入。"),
+        (@"\bunable to open database file$", "无法打开数据库文件。请检查文件是否存在，以及是否有权访问。"),
+        (@"\bdatabase (?:table )?is locked$", "数据库正在被其他程序或操作使用。请稍后重试，或关闭正在使用它的程序。"),
+        (@"\bdatabase or disk is full$", "磁盘空间不足，或数据库已达到大小上限。"),
+        (@"\bdatabase disk image is malformed$", "数据库文件已损坏。请从备份恢复。"),
         // SQL Server
         (@"^There is already an object named '(.+)' in the database\.$", "数据库中已有名为 {0} 的对象，请换一个名称。")
     }.Select(item => (new Regex(item.Pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), item.Chinese)).ToArray();
@@ -32,7 +38,7 @@ public static class DatabaseMessages
     {
         if (ex is ILocalizedError localized) return localized.ChineseMessage;
         if (UnreadableDate(ex) is { } date) return $"有日期不是 SQLite 能识别的写法，例如“{date}”。可以在“数据库对象”中选择此表，点击“检查日期”。";
-        if (ex is not DbException) return ex.Message;
+        if (ex is not DbException) return FileMessages.Chinese(ex) ?? ex.Message;
         string message = ex.Message.Trim();
         if (ex is SqlException { Errors.Count: > 0 } server && SqlServer(server.Errors[0].Number, server.Errors[0].Message) is { } explained) return explained;
         foreach (var (pattern, chinese) in Patterns)
@@ -69,6 +75,7 @@ public static class DatabaseMessages
             -2 when message.StartsWith("Connection", StringComparison.OrdinalIgnoreCase) => "连接服务器超时。请检查服务器名称和网络，然后重试。",
             -2 => "执行超时，操作没有在规定时间内完成。",
             _ when message.StartsWith("A transport-level error", StringComparison.Ordinal) => "与服务器的连接已中断。请检查网络，然后重新连接。",
+            _ when message.Contains("error occurred during the login process", StringComparison.Ordinal) => "已连上服务器，但在登录过程中被断开。请检查用户名和密码，以及服务器是否允许 SQL Server 身份验证。",
             // Errors of the network or of the client: the number depends on the protocol, so the text decides too.
             _ when message.Contains("error: 50 ", StringComparison.Ordinal) => "找不到或无法启动这个 LocalDB 实例。请检查实例名称。",
             _ when message.Contains("error: 26 ", StringComparison.Ordinal) => "找不到指定的 SQL Server 实例。请检查服务器名和实例名，并确认 SQL Server Browser 服务已启动。",

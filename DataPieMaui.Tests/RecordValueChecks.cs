@@ -89,6 +89,40 @@ internal static class RecordValueChecks
             });
         }
 
+        await test("Filters find SQLite times however they are written", () =>
+        {
+            string path = Path.Combine(folder, "times.db"); string cs = new SQLiteConnectionStringBuilder { DataSource = path }.ToString();
+            using var access = DbAccessFactory.Create(cs, "SQLITE");
+            access.ExecuteSql("CREATE TABLE T(Id INTEGER PRIMARY KEY, Tm TIME); INSERT INTO T VALUES(1,'08:30:00'),(2,'09:15:00'),(3,'10:00:00.1234567'),(4,'9:40'),(5,NULL),(6,'23:59:59')");
+            using (var session = TableEditorSession.Open(cs, "SQLITE", "", "T"))
+            {
+                string Ids(string operation, params string[] values) { session.SearchAdvanced(Filter("Tm", operation, values)); return string.Concat(session.Data.Rows.Cast<DataRow>().Select(r => Convert.ToInt32(r["Id"])).Order()); }
+                foreach (var (operation, values, expected) in new[]
+                {
+                    ("Greater", new[] { "9:00" }, "2346"), ("Equals", ["8:30"], "1"), ("Equals", ["08:30:00"], "1"), ("LessOrEqual", ["9:15"], "12"), ("Less", ["9:15"], "1"), ("GreaterOrEqual", ["9:40"], "346"),
+                    ("NotEquals", ["8:30"], "2346"), ("In", ["8:30", "9:40"], "14"), ("Equals", ["10:00:00.1234567"], "3"), ("Contains", ["15"], "2"), ("IsNull", [], "5")
+                })
+                    Check(Ids(operation, values) == expected, $"{operation} {string.Join(",", values)}: {Ids(operation, values)}");
+                foreach (string wrong in new[] { "25:00", "morning" })
+                    try { session.ValidateAdvanced(Filter("Tm", "Greater", wrong)); throw new Exception("Accepted " + wrong); } catch (InvalidInputException) { }
+            }
+            var query = new ExportQuery("SQLITE", null, "T"); var columns = query.ReadColumns(access);
+            Check(access.Rows(query.Build(columns, null, new("Tm", "Equals", "8:30"), null, DateTime.Now)).Rows.Count == 1, "Export filter");
+            var table = new SqlDesignTable { Name = "T", Label = "T", Columns = [new("Id", typeof(long)), new("Tm", typeof(string), true)] };
+            var design = new SqlQueryDesign(); design.Tables.Add(table); design.Outputs.Add(new() { Table = table.Id, Field = "Id" });
+            design.Conditions.Add(new() { Table = table.Id, Field = "Tm", Operator = ">=", Value = "9:15" });
+            Check(SqlDesignBuilder.Build(design, "SQLITE").Contains("'09:15:00'"), "Designer time");
+            var matches = AnalysisFilters.CreatePreviewMatcher(Filter("Tm", "Less", "10:00"), name => new(name, typeof(string), name), [], out _);
+            Check(matches(_ => "9:15") && matches(_ => "09:15:00") && !matches(_ => "10:30:00"), "Query result filter");
+            return Task.CompletedTask;
+        });
+
+        await test("English counts use the singular for one", () =>
+        {
+            Check(Plural.Of(1, "row") == "1 row" && Plural.Of(0, "row") == "0 rows" && Plural.Of(1200, "index", "indexes") == "1,200 indexes", "Plural");
+            return Task.CompletedTask;
+        });
+
         await test("The designer compares whole days and refuses text that is not a date", () =>
         {
             string path = Path.Combine(folder, "designer.db"); string cs = new SQLiteConnectionStringBuilder { DataSource = path }.ToString();
@@ -184,6 +218,8 @@ internal static class RecordValueChecks
                 (-2, "Connection Timeout Expired. The timeout period elapsed.", "连接服务器超时"), (-2, "Execution Timeout Expired. The timeout period elapsed.", "执行超时"),
                 (2, "(provider: Named Pipes Provider, error: 40 - Could not open a connection to SQL Server)", "无法连接到 SQL Server"),
                 (0, "A network-related or instance-specific error occurred while establishing a connection to SQL Server. (provider: TCP Provider, error: 0 - No such host is known.)", "无法连接到 SQL Server"),
+                (233, "A connection was successfully established with the server, but then an error occurred during the login process. (provider: Named Pipes Provider, error: 0 - No process is on the other end of the pipe.)", "登录过程中被断开"),
+                (18470, "Login failed for user 'reader'. Reason: The account is disabled.", "停用或锁定"),
                 (10054, "A transport-level error has occurred when receiving results from the server. (provider: TCP Provider, error: 0)", "连接已中断"),
                 (-1, "(provider: SQL Network Interfaces, error: 26 - Error Locating Server/Instance Specified)", "找不到指定的 SQL Server 实例")
             }) Check(DatabaseMessages.SqlServer(number, message)?.Contains(expected) == true, number + " " + message + ": " + DatabaseMessages.SqlServer(number, message));

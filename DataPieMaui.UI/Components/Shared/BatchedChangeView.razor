@@ -8,10 +8,10 @@
         <p class="batched-state" role="status">@(outcome.Error != null ? L("Failed", "执行出错") : outcome.Stopped ? L("Stopped", "已停止") : L("Completed", "执行完成"))</p>
         @if (outcome.Error is { } error) { <p class="callout danger" role="alert">@L(error)</p> }
         @Bar(outcome.Progress)
-        <div class="batched-row"><span>@L($"{Done(outcome.Progress)} rows {(Delete ? "deleted" : "updated")}", $"已{Verb} {Done(outcome.Progress)} 行")</span>
-            <span class="muted">@(outcome.Progress.Processed < outcome.Progress.Total ? L($"{outcome.Progress.Total - outcome.Progress.Processed:N0} left", $"剩余 {outcome.Progress.Total - outcome.Progress.Processed:N0} 行") : L($"{outcome.Progress.Batches:N0} batches", $"共 {outcome.Progress.Batches:N0} 批"))</span></div>
+        <div class="batched-row"><span>@L($"{Plural.Of(outcome.Progress.Affected, "row")} {(Delete ? "deleted" : "updated")}", $"已{Verb} {Done(outcome.Progress)} 行")</span>
+            <span class="muted">@(outcome.Progress.Processed < outcome.Progress.Total ? L($"{outcome.Progress.Total - outcome.Progress.Processed:N0} left", $"剩余 {outcome.Progress.Total - outcome.Progress.Processed:N0} 行") : L(Plural.Of(outcome.Progress.Batches, "batch", "batches"), $"共 {outcome.Progress.Batches:N0} 批"))</span></div>
         <div class="batched-row"><span>@L("Time", "耗时")</span><span class="muted">@Duration(outcome.Progress.Elapsed)</span></div>
-        @if (outcome.Progress.Skipped > 0) { <p class="muted">@L($"{outcome.Progress.Skipped:N0} rows were skipped, because they were changed or removed by others in the meantime.", $"有 {outcome.Progress.Skipped:N0} 行已跳过：执行期间被其他人修改或删除，不再符合条件。")</p> }
+        @if (outcome.Progress.Skipped > 0) { <p class="muted">@L($"{Plural.Of(outcome.Progress.Skipped, "row was", "rows were")} skipped: changed or removed by others in the meantime.", $"有 {outcome.Progress.Skipped:N0} 行已跳过：执行期间被其他人修改或删除，不再符合条件。")</p> }
         @if (outcome.Stopped || outcome.Error != null)
         {
             <p>@L("The batch in progress was rolled back. Earlier batches are kept.", "未完成的一批已撤销，之前的批次已保留。")</p>
@@ -31,7 +31,7 @@
         @Bar(progress)
         @if (progress != null)
         {
-            <div class="batched-row"><span>@L($"{Done(progress)} / {progress.Total:N0} rows {(Delete ? "deleted" : "updated")}", $"已{Verb} {Done(progress)} / {progress.Total:N0} 行")</span><span class="muted">@progress.Percent%</span></div>
+            <div class="batched-row"><span>@L($"{Done(progress)} / {Plural.Of(progress.Total, "row")} {(Delete ? "deleted" : "updated")}", $"已{Verb} {Done(progress)} / {progress.Total:N0} 行")</span><span class="muted">@progress.Percent%</span></div>
             <div class="batched-row"><span>@L($"Batch {Math.Min(progress.Batches + 1, progress.BatchCount):N0} of {progress.BatchCount:N0}", $"第 {Math.Min(progress.Batches + 1, progress.BatchCount):N0} 批，共 {progress.BatchCount:N0} 批")</span>
                 <span class="muted">@(progress.Remaining is { } left ? L($"About {Duration(left)} left", $"约剩 {Duration(left)}") : "")</span></div>
             @if (progress.LogSizeMb > 0) { <div class="batched-row"><span>@L("Log in use", "日志已使用")</span><span class="muted">@LogShrinkService.Size(progress.LogUsedMb) / @LogShrinkService.Size(progress.LogSizeMb)</span></div> }
@@ -41,8 +41,8 @@
     else
     {
         <pre class="log-sql">@Statement</pre>
-        <div class="batched-row"><span>@(Delete ? L("Will be deleted", "将删除") : L("Will be updated", "将更新"))</span><strong data-batched-total>@L($"{Form.Plan.Rows:N0} rows", $"{Form.Plan.Rows:N0} 行")</strong></div>
-        <label class="batched-row"><span>@L("Rows per batch", "每批行数")</span><span><input type="number" data-batched-rows min="1" max="@BatchedChange.MaximumRows" @bind="Form.Rows" @bind:event="oninput" /> <span class="muted">@(Form.Rows > 0 ? L($"{Batches:N0} batches", $"共 {Batches:N0} 批") : "")</span></span></label>
+        <div class="batched-row"><span>@(Delete ? L("Will be deleted", "将删除") : L("Will be updated", "将更新"))</span><strong data-batched-total>@L(Plural.Of(Form.Plan.Rows, "row"), $"{Form.Plan.Rows:N0} 行")</strong></div>
+        <label class="batched-row"><span>@L("Rows per batch", "每批行数")</span><span><input type="number" data-batched-rows min="1" max="@BatchedChange.MaximumRows" @bind="Form.Rows" @bind:event="oninput" /> <span class="muted">@(Form.Rows > 0 ? L(Plural.Of(Batches, "batch", "batches"), $"共 {Batches:N0} 批") : "")</span></span></label>
         <label class="batched-row"><span>@L("Pause between batches", "每批之间暂停")</span><span><input type="number" data-batched-pause min="0" max="@BatchedChange.MaximumPause" @bind="Form.Pause" @bind:event="oninput" /> <span class="muted">@L("s", "秒")</span></span></label>
         @if (!Form.Valid) { <p class="callout danger" role="alert">@L($"Enter 1 to {BatchedChange.MaximumRows:N0} rows and a pause of 0 to {BatchedChange.MaximumPause} seconds.", $"每批行数请输入 1 到 {BatchedChange.MaximumRows:N0}，暂停请输入 0 到 {BatchedChange.MaximumPause} 秒。")</p> }
         else if (Form.Rows > BatchedChange.DefaultRows) { <p class="muted">@L($"With more than about {BatchedChange.DefaultRows:N0} rows per batch, SQL Server may lock the whole table during each batch.", $"每批超过约 {BatchedChange.DefaultRows:N0} 行时，SQL Server 可能在执行每批时锁住整张表。")</p> }

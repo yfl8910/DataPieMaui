@@ -48,12 +48,11 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
         State.Converting = false;
         string seconds = watch.Elapsed.TotalSeconds.ToString("F1");
         Report = new(Context.Desktop, "Conversion completed", "转换完成",
-            $"Copied {Counted(result.Tables, "table")} with {Counted(result.Rows, "row")} and created {Counted(result.Indexes, "index", "es")} in {seconds} s.",
+            $"Copied {Plural.Of(result.Tables, "table")} with {Plural.Of(result.Rows, "row")} and created {Plural.Of(result.Indexes, "index", "indexes")} in {seconds} s.",
             $"已复制 {result.Tables:N0} 张表、{result.Rows:N0} 行，创建 {result.Indexes:N0} 个索引，用时 {seconds} 秒。", path, result.Issues);
         State.SetStatus(Report.Line, Report.ChineseLine);
         await Dialogs.ShowAsync(Report);
     }
-    private static string Counted(long count, string name, string plural = "s") => $"{count:N0} {name}{(count == 1 ? "" : plural)}";
     private async Task UpdateConversionProgressAsync(Func<SQLiteMigrationProgress?> readProgress, CancellationToken cancellation,
         CancellationToken token)
     {
@@ -70,7 +69,7 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
                     { Index: { } index } => ("Creating index " + index, "创建索引 " + index),
                     _ => (progress.Table, progress.Table)
                 };
-                State.SetStatus($"{(cancellation.IsCancellationRequested ? "Canceling" : "Converting")} · {step} · {rows:N0} rows copied",
+                State.SetStatus($"{(cancellation.IsCancellationRequested ? "Canceling" : "Converting")} · {step} · {Plural.Of(rows, "row")} copied",
                     $"{(cancellation.IsCancellationRequested ? "正在取消" : "正在转换")} · {chineseStep} · 已复制 {rows:N0} 行");
             }
         }

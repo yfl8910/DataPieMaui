@@ -4,7 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace DataPieMaui.Services.Shared;
 
-public sealed record SqlDesignColumn(string Name, Type Type);
+/// <summary>TimeText: a TIME column of SQLite, which holds text such as 08:30:00.</summary>
+public sealed record SqlDesignColumn(string Name, Type Type, bool TimeText = false);
 public sealed class SqlQueryDesign
 {
     public List<SqlDesignTable> Tables { get; } = [];
@@ -166,7 +167,7 @@ public static partial class SqlDesignBuilder
                 value = value.Trim().ToLowerInvariant() switch { "true" or "1" => "1", "false" or "0" => "0", _ => throw new InvalidOperationException("Enter true, false, 1 or 0 for a boolean filter.") };
             }
             else if (column.Type == typeof(byte[])) throw new InvalidOperationException("Binary fields cannot be used in filters.");
-            else value = (provider == DatabaseTypes.SqlServer ? "N" : "") + SqlQueryBuilder.TextValue(value);
+            else value = (provider == DatabaseTypes.SqlServer ? "N" : "") + SqlQueryBuilder.TextValue(column.TimeText && condition.Operator != "LIKE" ? TimeFilter.Stored(value) : value);
             conditions.Add(left + " " + value);
         }
         if (conditions.Count > 0) lines.Add("WHERE " + string.Join("\n  AND ", conditions));

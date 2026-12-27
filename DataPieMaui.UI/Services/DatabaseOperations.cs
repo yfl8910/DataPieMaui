@@ -37,7 +37,7 @@ internal sealed class DatabaseOperations
             // Every page lists the objects in this order.
             schema.Tables = schema.Tables.OrderBy(t => t.TableSchemaName).ThenBy(t => t.Name).ToList();
             schema.DefinitionObjects = schema.DefinitionObjects.OrderBy(o => o.Schema).ThenBy(o => o.Name).ToArray();
-            string timings = $"Connection {opened.TotalSeconds:F2}s · Object list {metadata.TotalSeconds:F2}s · {schema.Tables.Count:N0} tables · {schema.DefinitionObjects.Count:N0} views/procedures";
+            string timings = $"Connection {opened.TotalSeconds:F2}s · Object list {metadata.TotalSeconds:F2}s · {Plural.Of(schema.Tables.Count, "table")} · {Plural.Of(schema.DefinitionObjects.Count, "view/procedure", "views/procedures")}";
             string chinese = $"连接 {opened.TotalSeconds:F2} 秒 · 对象列表 {metadata.TotalSeconds:F2} 秒 · {schema.Tables.Count:N0} 张表 · {schema.DefinitionObjects.Count:N0} 个视图或过程";
             Trace.TraceInformation("Database connection stages: {0}", timings);
             return (schema, timings, chinese);

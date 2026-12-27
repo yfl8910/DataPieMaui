@@ -1,3 +1,4 @@
+@using DataPieMaui.Services.Shared
 @using DataPieCore
 @inherits WorkspacePageBase
 <section class="card table-design-card">
@@ -76,7 +77,7 @@
         catch (Exception ex)
         {
             await Dialogs.AlertAsync("Table created", "The SQL completed, but refreshing the table list failed. Reconnect to reload the schema. " + ex.Message,
-                "已创建表", "SQL 已执行，但刷新表列表失败。请重新连接以加载数据库结构。" + ex.Message);
+                "已创建表", "SQL 已执行，但刷新表列表失败。请重新连接以加载数据库结构。" + ex.Chinese());
         }
     });
 }

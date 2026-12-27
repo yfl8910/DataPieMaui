@@ -67,7 +67,7 @@ public sealed class TableStructureService(WorkspaceContext context)
         catch (Exception ex)
         {
             await context.Dialogs.AlertAsync("Database restored", "The database was restored, but refreshing the objects failed. Reconnect to reload them. " + ex.Message,
-                "数据库已恢复", "数据库已恢复，但刷新对象失败，请重新连接。" + ex.Message);
+                "数据库已恢复", "数据库已恢复，但刷新对象失败，请重新连接。" + ex.Chinese());
             return;
         }
         // The status bar alone is easy to miss after the dialog has closed.
@@ -198,7 +198,7 @@ public sealed class TableStructureService(WorkspaceContext context)
         catch (Exception ex)
         {
             await context.Dialogs.AlertAsync("Structure changed", "The structure was changed, but refreshing the objects failed. Reconnect to reload them. " + ex.Message,
-                "结构已修改", "结构已修改，但刷新对象失败，请重新连接。" + ex.Message);
+                "结构已修改", "结构已修改，但刷新对象失败，请重新连接。" + ex.Chinese());
         }
     }
 }

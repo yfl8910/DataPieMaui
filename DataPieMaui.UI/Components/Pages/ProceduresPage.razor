@@ -18,7 +18,7 @@
     <div class="export-toolbar">
         <input type="search" aria-label="@L("Search procedures", "搜索存储过程")" placeholder="@L("Search by procedure or schema name", "搜索存储过程名或架构名")"
                @bind="Form.ProcedureSearch" @bind:event="oninput" />
-        <span class="muted" role="status">@(searching ? L($"{items.Count:N0} of {count:N0}", $"匹配 {items.Count:N0} / {count:N0} 项") : L($"{count:N0} procedures", $"共 {count:N0} 项"))</span>
+        <span class="muted" role="status">@(searching ? L($"{items.Count:N0} of {count:N0}", $"匹配 {items.Count:N0} / {count:N0} 项") : L(Plural.Of(count, "procedure"), $"共 {count:N0} 项"))</span>
     </div>
     <ObjectSelection Items="items" EmptyMessage="@(searching && count > 0 ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : null)" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)

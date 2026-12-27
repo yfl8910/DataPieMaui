@@ -76,7 +76,7 @@
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { return Path.GetFileName(file) + " · " + L(ex); }
             }).ToArray();
-            return L($"Target: {TableSelection.Label(table, provider)} · {files.Length:N0} files",
+            return L($"Target: {TableSelection.Label(table, provider)} · {Plural.Of(files.Length, "file")}",
                 $"目标：{TableSelection.Label(table, provider)} · {files.Length:N0} 个文件")
                 + "\n" + L("Field-name check. Generated columns and row values are handled during import.",
                     "此处检查字段名称。自动生成的字段和数据值将在导入时处理。")

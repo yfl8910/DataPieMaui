@@ -207,7 +207,7 @@ public static class QueryPlan
         if (double.TryParse(step.Attribute("EstimateRows")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double estimate))
         {
             string count = Math.Max(1, Math.Round(estimate)).ToString("N0", CultureInfo.InvariantCulture);
-            rows = $"about {count} rows"; chineseRows = $"约 {count} 行";
+            rows = $"about {count} {(count == "1" ? "row" : "rows")}"; chineseRows = $"约 {count} 行";
         }
         var (note, chineseNote, slow) = name switch
         {

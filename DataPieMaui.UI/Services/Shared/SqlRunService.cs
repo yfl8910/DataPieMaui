@@ -153,7 +153,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         query.Error = null; query.Tab = "messages";
         query.Message = text($"Affected rows: {count:N0}", $"受影响行数：{count:N0}");
         await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, Math.Max(count, 0), SqlHistoryEntry.Changed);
-        State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {count:N0} rows affected{(saved == null ? "" : ". Backup: " + saved)}",
+        State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {Plural.Of(count, "row")} affected{(saved == null ? "" : ". Backup: " + saved)}",
             $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{(saved == null ? "" : "备份：" + saved)}");
         await RefreshObjectsAsync(sql);
     });

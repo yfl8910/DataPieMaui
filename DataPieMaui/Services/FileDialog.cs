@@ -2,8 +2,9 @@ using System.Runtime.InteropServices;
 
 namespace DataPieMaui.Services;
 
+// The common dialogs of Windows. The pickers of the Windows Runtime fail (0x80004005) after a folder was typed as the file name.
 // GetSaveFileName selects a path without creating the destination file.
-internal static class NewFileDialog
+internal static class FileDialog
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct OpenFileName
@@ -28,14 +29,25 @@ internal static class NewFileDialog
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetSaveFileNameW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSaveFileName(ref OpenFileName dialog);
+    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetOpenFileNameW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetOpenFileName(ref OpenFileName dialog);
     [DllImport("comdlg32.dll")]
     private static extern int CommDlgExtendedError();
+
+    /// <summary>Selects an existing file.</summary>
+    public static string? Open(nint owner, params string[] extensions)
+    {
+        string patterns = string.Join(";", extensions.Select(extension => "*" + extension));
+        // Without the read-only box, for an existing file.
+        return Show(owner, "", $"{patterns}\0{patterns}\0\0", null, null, 0x4 | 0x1000, save: false);
+    }
 
     /// <summary>Selects a file with exactly this extension, because the writers choose the format by it.</summary>
     public static string? SelectExact(nint owner, string name, string extension)
     {
         string initial = Shared.FileNames.SafeFileName(name) + extension;
-        while (Show(owner, initial, extension, extension.TrimStart('.').ToUpperInvariant(), null) is { } path)
+        while (Save(owner, initial, extension, extension.TrimStart('.').ToUpperInvariant(), null) is { } path)
         {
             if (!path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
             {
@@ -63,9 +75,13 @@ internal static class NewFileDialog
     }
 
     public static string? Select(nint owner, string name, string extension, string title)
-        => Show(owner, Shared.FileNames.SafeFileName(name) + extension, extension, "SQLite", title);
+        => Save(owner, Shared.FileNames.SafeFileName(name) + extension, extension, "SQLite", title);
 
-    private static string? Show(nint owner, string filename, string extension, string kind, string? title)
+    // Asks before a file is replaced.
+    private static string? Save(nint owner, string filename, string extension, string kind, string? title)
+        => Show(owner, filename, $"{kind} (*{extension})\0*{extension}\0\0", extension.TrimStart('.'), title, 0x2, save: true);
+
+    private static string? Show(nint owner, string filename, string filter, string? defaultExtension, string? title, int flags, bool save)
     {
         const int capacity = 32768;
         var buffer = Marshal.AllocHGlobal(capacity * sizeof(char));
@@ -77,15 +93,15 @@ internal static class NewFileDialog
             var dialog = new OpenFileName
             {
                 Size = Marshal.SizeOf<OpenFileName>(), Owner = owner,
-                Filter = $"{kind} (*{extension})\0*{extension}\0\0", FilterIndex = 1,
+                Filter = filter, FilterIndex = 1,
                 File = buffer, MaxFile = capacity, Title = title,
-                DefaultExtension = extension.TrimStart('.'),
-                // Explorer, no current-directory change, existing directory, overwrite prompt.
-                Flags = 0x80000 | 0x8 | 0x800 | 0x2
+                DefaultExtension = defaultExtension,
+                // Explorer, no current-directory change, existing directory.
+                Flags = 0x80000 | 0x8 | 0x800 | flags
             };
-            if (GetSaveFileName(ref dialog)) return Marshal.PtrToStringUni(buffer);
+            if (save ? GetSaveFileName(ref dialog) : GetOpenFileName(ref dialog)) return Marshal.PtrToStringUni(buffer);
             var error = CommDlgExtendedError();
-            if (error != 0) throw new Shared.UserException($"The save dialog failed (0x{error:X}).", $"无法打开保存对话框（0x{error:X}）。");
+            if (error != 0) throw new Shared.UserException($"The file dialog failed (0x{error:X}).", $"无法打开文件对话框（0x{error:X}）。");
             return null;
         }
         finally { Marshal.FreeHGlobal(buffer); }

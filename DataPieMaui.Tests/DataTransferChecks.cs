@@ -256,6 +256,46 @@ internal static class DataTransferChecks
             Check(Directory.GetFiles(folder).Length == 3, "A failed export left a temporary file");
             return Task.CompletedTask;
         });
+        await test("Errors of files and SQLite databases are explained in Chinese", () =>
+        {
+            string folder = Path.Combine(root, "file-errors"); Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, "订单.xlsx"), missing = Path.Combine(folder, "没有", "a.xlsx"); File.WriteAllText(file, "x");
+            void Expect(Action action, params string[] expected)
+            {
+                try { action(); }
+                catch (Exception ex)
+                {
+                    string text = DatabaseMessages.Chinese(ex);
+                    Check(expected.All(text.Contains) && !System.Text.RegularExpressions.Regex.IsMatch(text.Replace(root, ""), "[0-9a-f]{32}"), text + " / " + ex.GetType().Name + " " + ex.HResult.ToString("X") + " " + ex.Message);
+                    return;
+                }
+                throw new Exception("No error: " + expected[0]);
+            }
+            Expect(() => File.ReadAllText(Path.Combine(folder, "b.csv")), "找不到文件", "b.csv");
+            Expect(() => OutputFile.Write(missing, path => File.WriteAllText(path, "x")), "找不到文件夹", "a.xlsx");
+            Expect(() => OutputFile.WriteAll([missing], paths => File.WriteAllText(paths[0], "x")), "找不到文件夹", "没有");
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) Expect(() => File.ReadAllText(file), "订单.xlsx”正在被其他程序使用");
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            Expect(() => OutputFile.Write(file, path => File.WriteAllText(path, "y")), "没有权限"); File.SetAttributes(file, FileAttributes.Normal);
+            Expect(() => File.WriteAllText(folder, "x"), "没有权限", "file-errors");
+            Expect(() => File.WriteAllText(Path.Combine(folder, "a<b.txt"), "x"), "写法不正确");
+            Expect(() => throw new IOException("There is not enough space on the disk. : 'D:\\x.xlsx.0123456789abcdef0123456789abcdef.xlsx'", unchecked((int)0x80070070)), "磁盘空间不足", @"“D:\x.xlsx”");
+            Expect(() => throw new System.ComponentModel.Win32Exception(1155), "没有可以打开此类文件的程序");
+            Expect(() => throw new IOException("Script changed."), "Script changed.");
+
+            string bad = Path.Combine(folder, "bad.db"), locked = Path.Combine(folder, "locked.db"); File.WriteAllText(bad, new string('x', 5000));
+            void Sql(string path, string sql, string options = "") { using var connection = new SQLiteConnection($"Data Source={path};Pooling=False;Default Timeout=1;{options}"); connection.Open(); using var command = new SQLiteCommand(sql, connection); command.ExecuteNonQuery(); }
+            Expect(() => Sql(bad, "CREATE TABLE T(A)"), "不是可以打开的 SQLite 数据库");
+            Expect(() => Sql(Path.Combine(folder, "none.db"), "SELECT 1", "FailIfMissing=True"), "无法打开数据库文件");
+            Sql(locked, "CREATE TABLE T(A)");
+            Expect(() => Sql(locked, "INSERT INTO T VALUES(1)", "Read Only=True"), "只读");
+            using (var holder = new SQLiteConnection($"Data Source={locked};Pooling=False"))
+            {
+                holder.Open(); using var command = new SQLiteCommand("BEGIN EXCLUSIVE", holder); command.ExecuteNonQuery();
+                Expect(() => Sql(locked, "INSERT INTO T VALUES(1)"), "正在被其他程序或操作使用");
+            }
+            return Task.CompletedTask;
+        });
         await test("Multi-sheet MiniExcel export", () =>
         {
             using var access = operations.OpenAccess();

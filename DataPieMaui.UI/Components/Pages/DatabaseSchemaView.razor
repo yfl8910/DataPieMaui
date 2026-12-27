@@ -119,7 +119,7 @@
         @if (preview != null && selected is { Kind: "Table" or "View" })
         {
             <div class="object-browser-preview">
-                <div class="object-browser-note">@(preview.Truncated ? L("First 100 rows", "前 100 行") : L($"{preview.RowCount:N0} rows", $"{preview.RowCount:N0} 行"))</div>
+                <div class="object-browser-note">@(preview.Truncated ? L("First 100 rows", "前 100 行") : L(Plural.Of(preview.RowCount, "row"), $"{preview.RowCount:N0} 行"))</div>
                 <TableDataGrid TRow="int" Rows="@Enumerable.Range(0, preview.RowCount)" ColumnCount="preview.ColumnCount"
                                CellText="preview.FormatGridCell" CellIsNull="preview.IsNull">
                     <LeadingHeader>#</LeadingHeader>

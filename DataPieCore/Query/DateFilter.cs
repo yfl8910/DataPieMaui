@@ -1,8 +1,31 @@
 #nullable enable
 using System;
 using System.Globalization;
+using DBUtil;
 
 namespace DataPieCore;
+
+/// <summary>Compares a TIME column of SQLite with a time that the user typed, such as 8:30. As text, 9:00 would be later than 10:00.</summary>
+internal static class TimeFilter
+{
+    /// <summary>The time as SQLite tables hold it: 8:30 as 08:30:00. Other text stays as it is.</summary>
+    public static string Stored(string text) => ImportText.Time(text.Trim()) is { } time ? new DateTime(time.Ticks).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture) : text;
+
+    /// <summary>Builds "column operation value". <paramref name="add"/> binds a value and returns its name.</summary>
+    public static string Build(string column, string operation, TimeSpan time, Func<object, string> add)
+    {
+        string Text(string format) => add(new DateTime(time.Ticks).ToString(format, CultureInfo.InvariantCulture));
+        // Text that is not a time is compared as it is.
+        string stored = $"COALESCE(strftime('%H:%M:%f',{column}),strftime('%H:%M:%f','0'||{column}),{column}) {operation} {Text("HH:mm:ss.fff")}";
+        // The function keeps milliseconds only.
+        return operation switch
+        {
+            "=" => $"({column} = {Text("HH:mm:ss.FFFFFFF")} OR {stored})",
+            "<>" => $"({column} <> {Text("HH:mm:ss.FFFFFFF")} AND {stored})",
+            _ => stored
+        };
+    }
+}
 
 /// <summary>
 /// Compares a date column with a value the user typed. A value without a time means the whole day.

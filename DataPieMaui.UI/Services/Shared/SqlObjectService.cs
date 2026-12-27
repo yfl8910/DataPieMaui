@@ -100,7 +100,8 @@ public sealed class SqlObjectService(WorkspaceContext context) : WorkspacePageAc
     {
         watch.Start();
         var item = All.Single(o => o.Key == key);
-        var columns = await ReadColumnsAsync(item, (reader, i) => new SqlDesignColumn(reader.GetName(i), reader.GetFieldType(i)));
+        var columns = await ReadColumnsAsync(item, (reader, i) => new SqlDesignColumn(reader.GetName(i), reader.GetFieldType(i),
+            State.DatabaseType == DatabaseTypes.SQLite && DBUtil.SQLiteDbAccess.DateColumn(reader.GetDataTypeName(i)) == true));
         var table = new SqlDesignTable { Name = item.Name, Schema = item.Schema, Label = item.Label, Columns = columns };
         var tables = Workbench.Design.Tables;
         tables.Add(table);

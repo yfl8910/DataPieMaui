@@ -92,7 +92,7 @@
         watch.Start();
         var result = await Task.Run(() => SqlServerScriptExporter.Export(connection.ConnectionString, path));
         watch.Stop();
-        await ReportScriptAsync($"Wrote the script for {result.Tables:N0} tables, {result.Views:N0} views and {result.Procedures:N0} stored procedures in {watch.Elapsed.TotalSeconds:F1} s.",
+        await ReportScriptAsync($"Wrote the script for {Plural.Of(result.Tables, "table")}, {Plural.Of(result.Views, "view")} and {Plural.Of(result.Procedures, "stored procedure")} in {watch.Elapsed.TotalSeconds:F1} s.",
             $"已生成 {result.Tables:N0} 张表、{result.Views:N0} 个视图、{result.Procedures:N0} 个存储过程的脚本，用时 {watch.Elapsed.TotalSeconds:F1} 秒。", path, result.Issues);
     });
     public Task ConvertSqliteAsync() => RunAsync("Convert to SQLite", async watch =>
@@ -116,7 +116,7 @@
             return export;
         });
         watch.Stop();
-        await ReportScriptAsync($"Wrote the script for {result.Tables:N0} tables, {result.Indexes:N0} indexes, {result.Views:N0} views and {result.Procedures:N0} stored procedures in {watch.Elapsed.TotalSeconds:F1} s.",
+        await ReportScriptAsync($"Wrote the script for {Plural.Of(result.Tables, "table")}, {Plural.Of(result.Indexes, "index", "indexes")}, {Plural.Of(result.Views, "view")} and {Plural.Of(result.Procedures, "stored procedure")} in {watch.Elapsed.TotalSeconds:F1} s.",
             $"已生成 {result.Tables:N0} 张表、{result.Indexes:N0} 个索引、{result.Views:N0} 个视图、{result.Procedures:N0} 个存储过程的脚本，用时 {watch.Elapsed.TotalSeconds:F1} 秒。", path, result.Issues);
     });
 }

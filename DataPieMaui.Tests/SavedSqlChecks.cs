@@ -127,7 +127,7 @@ internal static class SavedSqlChecks
                 Pick(SavedSqlAction.Run, f => f.Values["id"] = "1"), dialog => { asked++; Check(dialog.Sql == "DELETE FROM T WHERE Id=1", "Confirmation shows other SQL: " + dialog.Sql); return false; });
             Check(asked == 1 && Rows() == 3, "A declined change ran");
             await Use(Pick(SavedSqlAction.Run), _ => true); Check(Rows() == 2, "An accepted change did not run: " + queries.Active.Error);
-            Check(queries.Active is { Tab: "messages", Message: "Completed: 1 rows affected." or "执行完成，影响 1 行。" } && context.SqlHistory.Items[0] is { Rows: 1, Outcome: SqlHistoryEntry.Changed }, "The changed rows are not shown: " + queries.Active.Message);
+            Check(queries.Active is { Tab: "messages", Message: "Completed: 1 row affected." or "执行完成，影响 1 行。" } && context.SqlHistory.Items[0] is { Rows: 1, Outcome: SqlHistoryEntry.Changed }, "The changed rows are not shown: " + queries.Active.Message);
             async Task<QueryResultSession> Ran(string sql) { steps.Enqueue(_ => true); await page.PreviewTextAsync(sql); steps.Clear(); return context.Results; }
             Check(await Ran("UPDATE T SET Name=Name; DELETE FROM T WHERE Id=99") is { OnlyChanged: true, Affected: 2 } && queries.Active.Tab == "messages", "Several changes are counted wrongly: " + context.Results.Affected);
             Check(await Ran("UPDATE T SET Name=Name; SELECT * FROM T") is { OnlyChanged: false, Affected: 2, Current.RowCount: 2 } && queries.Active.Tab == "results", "A change with a result is wrong");

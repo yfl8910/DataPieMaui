@@ -1,3 +1,4 @@
+@using DataPieCore
 @using DBUtil
 @using DataPieMaui.Services.Shared
 @inherits LocalizedComponent
@@ -22,8 +23,8 @@
                         disabled="@(Disabled || keyword.Length == 0)" @onclick='() => keyword = ""'>@L("Clear", "清空")</button>
             </div>
             <div class="muted import-target-count" role="status">@(term.Length > 0
-                ? L($"Matching {matches.Length:N0} of {Tables.Count:N0} tables", $"匹配 {matches.Length:N0} 张表，共 {Tables.Count:N0} 张")
-                : L($"{Tables.Count:N0} tables", $"共 {Tables.Count:N0} 张表"))</div>
+                ? L($"Matching {matches.Length:N0} of {Plural.Of(Tables.Count, "table")}", $"匹配 {matches.Length:N0} 张表，共 {Tables.Count:N0} 张")
+                : L(Plural.Of(Tables.Count, "table"), $"共 {Tables.Count:N0} 张表"))</div>
             @if (matches.Length == 0)
             {
                 <p class="muted import-target-count">@(Tables.Count == 0 ? L("No tables available.", "当前数据库没有表。")

@@ -12,7 +12,7 @@ Changes since 3.1.0, to be included in the next version.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched.
 - Simpler pages for the SQL designer, new connections, and database migration.
-- Common errors appear in the language of the interface and say what to do, including common SQL Server errors and failed connections.
+- Common errors appear in the language of the interface and say what to do, including common SQL Server errors, failed connections, and problems with files and folders.
 
 ### SQL queries
 
@@ -34,6 +34,7 @@ Changes since 3.1.0, to be included in the next version.
 - Exported GUIDs and binary values can be imported again. SQLite stores them in the form the column already uses, and yes/no columns as 1 and 0.
 - MiniExcel exports keep numbers with more than 15 digits, binary values and time zones complete, and stop with a message at more than 32,767 characters in a cell. Imports with MiniExcel no longer read dates in January and February 1900 one day early.
 - CSV imports keep spaces around texts. Spaces around column names do not prevent a match.
+- Filters on SQLite TIME columns compare times: `9:00` finds `09:15:00` as later, and `8:30` equals `08:30:00`.
 - Excel keeps only milliseconds. An export says which columns hold more exact times.
 - Imports and exports can be canceled. A canceled export leaves no incomplete file and keeps the existing one. A canceled import undoes the current file; files already finished in a folder import are kept.
 - If a file has columns that the table does not have, they are listed first and skipped only after you agree.

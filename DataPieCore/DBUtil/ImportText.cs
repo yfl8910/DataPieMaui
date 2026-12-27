@@ -82,6 +82,6 @@ internal static class ImportText
         return null;
     }
 
-    private static object Time(string text)
+    internal static TimeSpan? Time(string text)
         => TimeSpan.TryParseExact(text, [@"h\:m", @"h\:m\:s", @"h\:m\:s\.FFFFFFF"], CultureInfo.InvariantCulture, out var time) ? time : null;
 }

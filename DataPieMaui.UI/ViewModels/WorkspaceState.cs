@@ -50,7 +50,7 @@ public class WorkspaceState
     {
         files = files.Select(Path.GetFullPath).ToArray();
         string folder = Path.GetDirectoryName(files[0]) ?? "";
-        SetStatus($"{title} completed in {elapsed.TotalSeconds:F1} s · " + (files.Length == 1 ? "File: " + files[0] : $"{files.Length:N0} files in {folder}") + ExportNote?.English,
+        SetStatus($"{title} completed in {elapsed.TotalSeconds:F1} s · " + (files.Length == 1 ? "File: " + files[0] : $"{Plural.Of(files.Length, "file")} in {folder}") + ExportNote?.English,
             $"{chineseTitle}完成，耗时 {elapsed.TotalSeconds:F1} 秒。" + (files.Length == 1 ? "文件：" + files[0] : $"共 {files.Length:N0} 个文件，保存在 {folder}") + ExportNote?.Chinese, files);
     }
 }

@@ -8,7 +8,8 @@ namespace DataPieCore;
 
 public sealed record SearchCondition(string Column, string Text);
 public sealed record SearchField(string Key, string Name, string Hint = "Contains text");
-public sealed record SearchColumn(string Name, Type Type, string Expression, string DisplayName = null)
+/// <summary>TimeText: a TIME column of SQLite, which holds text such as 08:30:00.</summary>
+public sealed record SearchColumn(string Name, Type Type, string Expression, string DisplayName = null, bool TimeText = false)
 {
     public string Label => DisplayName ?? Name;
 }

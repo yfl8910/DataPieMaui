@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using DBUtil;
 
 namespace DataPieCore;
 
@@ -51,7 +52,10 @@ public static class AnalysisFilters
             else usedColumns.Add(column.Name);
             object Parse(string value) => column == null || column.Type == typeof(string) ? value : column.Type == typeof(Guid) ? Guid.Parse(value) : column.Type == typeof(DateTime) ? DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : column.Type == typeof(DateTimeOffset) ? DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : column.Type == typeof(TimeSpan) ? TimeSpan.Parse(value, CultureInfo.InvariantCulture) : Convert.ChangeType(value, column.Type, CultureInfo.InvariantCulture);
             object[] operands = input.Select(Parse).ToArray();
-            int Compare(object a, object b) => a is string text ? string.Compare(text, (string)b, StringComparison.OrdinalIgnoreCase) : ((IComparable)a).CompareTo(b);
+            // SQLite results hold times as text. Read as times, 9:00 is earlier than 10:00.
+            int Compare(object a, object b) => a is not string text ? ((IComparable)a).CompareTo(b)
+                : ImportText.Time(text) is { } time && ImportText.Time(((string)b).Trim()) is { } other ? time.CompareTo(other)
+                : string.Compare(text, (string)b, StringComparison.OrdinalIgnoreCase);
             bool[] days = input.Select((text, i) => column != null && DateFilter.IsDate(column.Type) && DateFilter.IsDay(text, operands[i])).ToArray();
             // Every time of a day equals the day.
             int CompareTo(object value, int i) => !days[i] || Compare(value, operands[i]) < 0 ? Compare(value, operands[i])
@@ -106,6 +110,7 @@ public static class AnalysisFilters
                 {
                     try
                     {
+                        if (column.TimeText) return ImportText.Time(value.Trim()) ?? throw new FormatException();
                         if (column.Type == typeof(string)) return value;
                         if (column.Type == typeof(DateTime)) return DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
                         if (column.Type == typeof(DateTimeOffset)) return DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
@@ -116,8 +121,9 @@ public static class AnalysisFilters
                     catch (Exception ex) when (ex is FormatException or OverflowException) { throw new InvalidInputException("Invalid value for " + column.Label + ".", "“" + column.Label + "”的值无效，请输入与字段类型一致的值。", ex); }
                 }
                 string expression = column.Expression;
-                bool date = DateFilter.IsDate(column.Type);
-                string CompareDate(string operation, string value) => DateFilter.Build(expression, operation, value, Parse(value), provider, Add);
+                bool date = DateFilter.IsDate(column.Type) || column.TimeText;
+                string CompareDate(string operation, string value) => column.TimeText ? TimeFilter.Build(expression, operation, (TimeSpan)Parse(value), Add)
+                    : DateFilter.Build(expression, operation, value, Parse(value), provider, Add);
                 if (rule.Operation == "In")
                 {
                     if (input.Count > 500) throw new InvalidInputException("A multi-value filter supports at most 500 values.", "多值条件最多支持 500 个值。");
@@ -127,7 +133,7 @@ public static class AnalysisFilters
                 if (rule.Operation == "Range")
                 {
                     if (input.Count != 2 || input.Any(string.IsNullOrWhiteSpace)) throw new InvalidInputException("Enter both range bounds for " + column.Label, "请输入“" + column.Label + "”范围的起始值和结束值。");
-                    if (column.Type == typeof(string) || column.Type == typeof(bool) || column.Type == typeof(Guid)) throw new InvalidInputException("Ranges require a numeric or date field.", "“范围”只能用于数字或日期字段。");
+                    if (column.Type == typeof(string) && !column.TimeText || column.Type == typeof(bool) || column.Type == typeof(Guid)) throw new InvalidInputException("Ranges require a numeric or date field.", "“范围”只能用于数字或日期字段。");
                     var start = Parse(input[0]); var end = Parse(input[1]);
                     if (((IComparable)start).CompareTo(end) > 0) throw new InvalidInputException("Range start exceeds its end: " + column.Label, "“" + column.Label + "”范围的起始值大于结束值。");
                     clauses.Add(date ? "(" + CompareDate(">=", input[0]) + " AND " + CompareDate("<=", input[1]) + ")"

@@ -271,7 +271,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
     private void RejectNulls(DbConnection connection, DbTransaction transaction, string column)
     {
         long count = Convert.ToInt64(Scalar(connection, transaction, "SELECT COUNT(*) FROM " + Target + " WHERE " + Quote(column) + " IS NULL"));
-        if (count > 0) throw new StructureChangeException($"{count:N0} rows have no value in {column}. Fill them before disallowing empty values.", $"字段 {column} 有 {count:N0} 行为空值，请先填写，再设为不允许空值。");
+        if (count > 0) throw new StructureChangeException($"{Plural.Of(count, "row has", "rows have")} no value in {column}. Fill them before disallowing empty values.", $"字段 {column} 有 {count:N0} 行为空值，请先填写，再设为不允许空值。");
     }
 
     private StructurePlan EditSQLiteColumn(Column original, string name, string? type, bool? nullable, string? value)
@@ -356,12 +356,12 @@ public sealed class TableStructure(string connectionString, string databaseType,
               ({name} GLOB '0[0-9]*' OR {name} GLOB '[+-]0[0-9]*' OR {name} GLOB '+*' OR length(replace({name},'.',''))>15)
               AND {name} NOT GLOB '*[0-9]-*'
             """)) + (affinity == "REAL" ? Convert.ToInt64(Scalar(connection, transaction, $"SELECT COUNT(*) FROM {Target} WHERE typeof({name})='integer' AND abs({name}/2)>4503599627370496")) : 0);
-        if (changed > 0) throw new StructureChangeException($"{changed:N0} values, such as numbers with leading zeros or more than 15 digits, would change if stored as {type}.",
+        if (changed > 0) throw new StructureChangeException($"{Plural.Of(changed, "value")}, such as numbers with leading zeros or more than 15 digits, would change if stored as {type}.",
             $"有 {changed:N0} 个值（例如带前导 0 或超过 15 位的编号）改为 {type} 后会变样，已取消修改。");
         if (SQLiteDbAccess.DateColumn(type) != null) { RejectUnreadableDates(connection, transaction, column, type); return; }
         if (upper.Contains("BOOL")) return;
         long mixed = Convert.ToInt64(Scalar(connection, transaction, $"SELECT COUNT(*) FROM {Target} WHERE {text} AND (trim({name})='' OR {name} GLOB '*[^0-9.eE+-]*' OR {name} GLOB '*[0-9]-*' OR {name} NOT GLOB '*[0-9]*')"));
-        if (mixed > 0) throw new StructureChangeException($"{mixed:N0} values are not numbers and cannot be stored as {type}.", $"有 {mixed:N0} 个值不是数字，不能改为 {type}。");
+        if (mixed > 0) throw new StructureChangeException($"{Plural.Of(mixed, "value is not a number", "values are not numbers")} and cannot be stored as {type}.", $"有 {mixed:N0} 个值不是数字，不能改为 {type}。");
     }
 
     // One value that SQLite cannot read as a date makes every query of the table fail.
@@ -377,7 +377,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
                 if (example.Length == 0) example = reader.GetString(0);
                 count += reader.GetInt64(1);
             }
-        if (count > 0) throw new StructureChangeException($"{count:N0} values are not dates that SQLite can read, {(example.Length == 0 ? "such as empty text" : $"for example \"{example}\"")}. The table could no longer be read after changing the type to {type}. Write them like 2026-01-31 or set them to NULL first.",
+        if (count > 0) throw new StructureChangeException($"{Plural.Of(count, "value is not a date", "values are not dates")} that SQLite can read, {(example.Length == 0 ? "such as empty text" : $"for example \"{example}\"")}. The table could no longer be read after changing the type to {type}. Write them like 2026-01-31 or set them to NULL first.",
             $"有 {count:N0} 个值不是 SQLite 能识别的日期，例如{(example.Length == 0 ? "空文本" : $"“{example}”")}。改为 {type} 后整张表会无法读取，已取消修改。请先把它们改成 2026-01-31 这样的写法，或设为 NULL。");
     }
 
