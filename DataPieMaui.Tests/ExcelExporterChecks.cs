@@ -68,7 +68,7 @@ internal static class ExcelExporterChecks
             table.Rows.Add(10248, 5L, 1234567890123.4500m, day, day, 12m, new string('中', 10));
             table.Rows.Add(10249, 1280.125, 19201.8750m, new DateTime(1753, 1, 1), day.AddHours(9), 13m, "x");
             table.Rows.Add(10250, DBNull.Value, 12345678901234.567m, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
-            for (int i = 0; i < 200; i++) table.Rows.Add(i, 7L, 1m, day, day, 1m, "y");
+            for (int i = 0; i < 1000; i++) table.Rows.Add(i, 7L, 1m, day, day, 1m, "y");
             table.Rows.Add(1, 8L, 0.0035m, day.AddMinutes(1), day, 1.5m, "last");
             string path = Path.Combine(root, "formatted.xlsx");
             using var reader = table.CreateDataReader();
@@ -80,14 +80,41 @@ internal static class ExcelExporterChecks
             int Format(string cell) => formats[(int)cells[cell].Attribute("s")!];
             string Value(string cell) => cells[cell].Element(Ns + "v")!.Value;
             Check(formats.Length == 10 && Format("A2") == 1 && Format("F2") == 1, "Whole numbers must not get separators or decimals");
-            Check(new[] { "B2", "B3", "B205", "C2", "C3", "C205", "F205" }.All(cell => Format(cell) == 4), "A decimal column did not use 1,234.50 throughout");
-            Check(Value("B3") == "1280.125" && Value("C2") == "1234567890123.45" && Value("C205") == "0.0035", "Formatting changed a stored value");
+            Check(new[] { "B2", "B3", "B1005", "C2", "C3", "C1005", "F1005" }.All(cell => Format(cell) == 4), "A decimal column did not use 1,234.50 throughout");
+            Check(Value("B3") == "1280.125" && Value("C2") == "1234567890123.45" && Value("C1005") == "0.0035", "Formatting changed a stored value");
             Check(cells["C4"].Descendants(Ns + "t").Single().Value == "12345678901234.567", "A 17-digit number lost precision");
-            Check(Format("D2") == 166 && Format("D205") == 165 && Format("E2") == 165, "Dates did not show the right amount of detail");
+            Check(Format("D2") == 166 && Format("D1005") == 165 && Format("E2") == 165, "Dates did not show the right amount of detail");
             Check(cells["D3"].Descendants(Ns + "t").Single().Value == "1753-01-01", "A date Excel cannot store was damaged");
-            Check(cells.Count == 205 * 7 && cells["G4"].IsEmpty, "Empty cells broke the row lines");
+            Check(cells.Count == 1005 * 7 && cells["G4"].IsEmpty, "Empty cells broke the row lines");
             var widths = xml.Descendants(Ns + "col").Select(c => (int)c.Attribute("width")!).ToArray();
-            Check(widths[6] == 23 && widths[2] == 24 && widths.All(w => w is >= 12 and <= 45), "Column widths do not fit the text: " + string.Join(",", widths));
+            Check(widths[6] == 23 && widths[2] == 25 && widths.All(w => w is >= 8 and <= 40), "Column widths do not fit the text: " + string.Join(",", widths));
+            return Task.CompletedTask;
+        });
+        await test("Formatted Excel is compact and prints all columns on one page", () =>
+        {
+            string path = Path.Combine(root, "compact.xlsx");
+            using (var workbook = new ExcelExporter(path))
+            {
+                using var table = new DataTable();
+                foreach (var (name, type) in new[] { ("Country Code", typeof(string)), ("Cost Center Code", typeof(string)), ("Amount Debit", typeof(decimal)), ("Note", typeof(string)) }) table.Columns.Add(name, type);
+                table.Rows.Add("CN", "1000AB0001", 12.5m, new string('x', 90));
+                using var plain = new DataTable(); plain.Columns.Add("Country Code"); plain.Rows.Add("CN");
+                using var one = new DataTable(); one.Columns.Add("Id", typeof(int)); one.Rows.Add(1);
+                using (var reader = plain.CreateDataReader()) workbook.WriteSheet("Plain", reader, new() { Formatted = false });
+                using (var reader = table.CreateDataReader()) workbook.WriteSheet("It's", reader);
+                using (var reader = one.CreateDataReader()) workbook.WriteSheet("One", reader);
+                workbook.Complete();
+            }
+            using var zip = ZipFile.OpenRead(path);
+            var sheet = Read(zip, "xl/worksheets/sheet2.xml");
+            string Widths(XContainer xml) => string.Join(",", xml.Descendants(Ns + "col").Select(c => (string)c.Attribute("width")!));
+            string Heights(XContainer xml) => string.Join(",", xml.Descendants(Ns + "row").Select(r => (string?)r.Attribute("ht")));
+            Check(Widths(sheet) == "11,15,15,40" && Heights(sheet) == "34,17", "Two-line header: " + Widths(sheet) + " / " + Heights(sheet));
+            var single = Read(zip, "xl/worksheets/sheet3.xml");
+            Check(Widths(single) == "12" && Heights(single) == "24,17", "One-line header: " + Widths(single) + " / " + Heights(single));
+            Check(sheet.Root!.Elements().Select(e => e.Name.LocalName).SequenceEqual(["sheetPr", "sheetViews", "cols", "sheetData", "autoFilter", "pageMargins", "pageSetup"]), "Excel requires this order of parts");
+            Check(!Read(zip, "xl/worksheets/sheet1.xml").Descendants(Ns + "pageSetup").Any(), "Plain mode got print settings");
+            Check(Read(zip, "xl/workbook.xml").Descendants(Ns + "definedName").Select(n => (string)n.Attribute("localSheetId")! + n.Value).SequenceEqual(["1'It''s'!$1:$1", "2'One'!$1:$1"]), "Header rows are not repeated when printing");
             return Task.CompletedTask;
         });
         await test("Every Excel writer keeps dates that Excel cannot store as text", () =>

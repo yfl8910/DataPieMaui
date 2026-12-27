@@ -30,6 +30,7 @@ public sealed class ExcelExporter : IDisposable
     private readonly string path, temporary;
     private readonly ZipArchive zip;
     private readonly List<string> sheets = new();
+    private readonly List<int> formattedSheets = new();
     private readonly XDocument styles;
     private bool disposed, faulted;
     public ExcelExporter(string path)
@@ -48,9 +49,9 @@ public sealed class ExcelExporter : IDisposable
                 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
                 <cellXfs count="10">
                 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-                <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+                <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1" indent="1"/></xf>
                 <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-                <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="2"/></xf>
+                <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" indent="2"/></xf>
                 <xf numFmtId="0" fontId="2" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
                 <xf numFmtId="1" fontId="2" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
                 <xf numFmtId="4" fontId="2" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" indent="1"/></xf>
@@ -91,7 +92,8 @@ public sealed class ExcelExporter : IDisposable
         // Asked before the sample, because a reader may not describe its columns after the last row.
         var types = options.Formatted ? Enumerable.Range(0, count).Select(reader.GetDataTypeName).ToArray() : null;
         var sample = new List<object[]>();
-        while (options.Formatted && sample.Count < 200 && reader.Read()) { var values = new object[count]; reader.GetValues(values); sample.Add(values); }
+        // Values too long for a cell stop the export later, so no more of them are collected.
+        while (options.Formatted && sample.Count < SampleRows && !(sample.Count > 0 && sample[^1].Any(value => value is string { Length: > MostCharacters } or byte[] { Length: > MostCharacters / 2 })) && reader.Read()) { var values = new object[count]; reader.GetValues(values); sample.Add(values); }
         using var sheet = zip.CreateEntry($"xl/worksheets/sheet{sheets.Count}.xml").Open();
         using var xml = XmlWriter.Create(sheet, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
         void Start(string name) => xml.WriteStartElement(name, Ns);
@@ -115,9 +117,12 @@ public sealed class ExcelExporter : IDisposable
             xml.WriteString(ExcelText(value)); xml.WriteEndElement(); xml.WriteEndElement(); xml.WriteEndElement();
         }
         var kinds = new ColumnKind[count];
+        bool twoLines = false;
         Start("worksheet");
         if (options.Formatted)
         {
+            formattedSheets.Add(sheets.Count - 1);
+            Start("sheetPr"); Empty("pageSetUpPr", ("fitToPage", 1)); xml.WriteEndElement();
             for (int c = 0; c < count; c++) kinds[c] = KindOf(types[c] ?? "", sample.Select(row => row[c]));
             Start("sheetViews"); Start("sheetView"); Attr("showGridLines", 0); Attr("workbookViewId", 0);
             Empty("pane", ("ySplit", 1), ("topLeftCell", "A2"), ("activePane", "bottomLeft"), ("state", "frozen"));
@@ -125,16 +130,21 @@ public sealed class ExcelExporter : IDisposable
             Start("cols");
             for (int c = 0; c < count; c++)
             {
-                // The header also holds the filter button.
-                int width = DisplayWidth(names[c]) + 3;
-                foreach (var row in sample) width = Math.Max(width, DisplayWidth(DisplayText(row[c], kinds[c])));
+                // The filter button covers the end of the last line. Headers of numbers are indented past it on both lines.
+                var (first, last) = kinds[c] is ColumnKind.Whole or ColumnKind.Fraction ? (9, 9) : (4, 5);
+                int header = DisplayWidth(names[c]) + last, width = HeaderWidth(names[c], first, last);
+                int longest = sample.Select(row => DisplayWidth(DisplayText(row[c], kinds[c]))).DefaultIfEmpty().Max();
+                // Long text needs a little more on scaled pages.
+                width = Math.Max(width, longest + (longest > 20 ? 4 : 3));
                 // Rows after the sample may hold larger numbers, which Excel would show as ####.
-                Empty("col", ("min", c + 1), ("max", c + 1), ("width", Math.Clamp(width + 3, kinds[c] == ColumnKind.Fraction ? 16 : 12, 45)), ("customWidth", 1));
+                width = Math.Clamp(width, kinds[c] switch { ColumnKind.Fraction => 13, ColumnKind.Whole => 10, _ => 8 }, 40);
+                twoLines |= header > width;
+                Empty("col", ("min", c + 1), ("max", c + 1), ("width", width), ("customWidth", 1));
             }
             xml.WriteEndElement();
         }
         Start("sheetData"); Start("row"); Attr("r", 1);
-        if (options.Formatted) { Attr("ht", 28); Attr("customHeight", 1); }
+        if (options.Formatted) { Attr("ht", twoLines ? 34 : 24); Attr("customHeight", 1); }
         for (int c = 0; c < count; c++)
             TextCell(c, "1", names[c], !options.Formatted ? General : kinds[c] is ColumnKind.Whole or ColumnKind.Fraction ? HeaderRight : Header);
         xml.WriteEndElement(); int rowNumber = 1;
@@ -143,7 +153,7 @@ public sealed class ExcelExporter : IDisposable
             if (++rowNumber > 1048576) throw new RefusedOperationException("The data does not fit into one Excel worksheet, which holds 1,048,576 rows including the header. Export to CSV, or filter the data.", "数据超过 Excel 工作表的行数上限（含标题共 1,048,576 行）。请导出为 CSV，或先筛选数据。");
             string rowReference = rowNumber.ToString(Invariant);
             Start("row"); Attr("r", rowReference);
-            if (options.Formatted) { Attr("ht", 20); Attr("customHeight", 1); }
+            if (options.Formatted) { Attr("ht", 17); Attr("customHeight", 1); }
             for (int c = 0; c < count; c++)
             {
                 object value = values[c];
@@ -179,7 +189,14 @@ public sealed class ExcelExporter : IDisposable
         foreach (var values in sample) Row(values);
         var current = new object[count];
         while (reader.Read()) { reader.GetValues(current); Row(current); }
-        xml.WriteEndElement(); if (options.Formatted) Empty("autoFilter", ("ref", "A1:" + columnNames[^1] + rowNumber.ToString(Invariant)));
+        xml.WriteEndElement();
+        if (options.Formatted)
+        {
+            Empty("autoFilter", ("ref", "A1:" + columnNames[^1] + rowNumber.ToString(Invariant)));
+            // Prints on A4 landscape, with all columns on one page.
+            Empty("pageMargins", ("left", 0.4), ("right", 0.4), ("top", 0.5), ("bottom", 0.5), ("header", 0.3), ("footer", 0.3));
+            Empty("pageSetup", ("paperSize", 9), ("fitToHeight", 0), ("orientation", "landscape"));
+        }
         xml.WriteEndElement();
     }
     public void Complete()
@@ -201,7 +218,10 @@ public sealed class ExcelExporter : IDisposable
             sheets.Select((_, i) => Override($"/xl/worksheets/sheet{i + 1}.xml", "worksheet"))).ToString());
         Part("_rels/.rels", new XElement(rel + "Relationships", Relationship("rId1", "officeDocument", "xl/workbook.xml")).ToString());
         Part("xl/workbook.xml", new XElement(main + "workbook", new XAttribute(XNamespace.Xmlns + "r", docRel),
-            new XElement(main + "sheets", sheets.Select((name, i) => new XElement(main + "sheet", new XAttribute("name", name), new XAttribute("sheetId", i + 1), new XAttribute(XName.Get("id", docRel), "rId" + (i + 1)))))).ToString());
+            new XElement(main + "sheets", sheets.Select((name, i) => new XElement(main + "sheet", new XAttribute("name", name), new XAttribute("sheetId", i + 1), new XAttribute(XName.Get("id", docRel), "rId" + (i + 1))))),
+            // Repeats the header row on each printed page.
+            formattedSheets.Count == 0 ? null : new XElement(main + "definedNames", formattedSheets.Select(i => new XElement(main + "definedName",
+                new XAttribute("name", "_xlnm.Print_Titles"), new XAttribute("localSheetId", i), "'" + sheets[i].Replace("'", "''") + "'!$1:$1")))).ToString());
         Part("xl/_rels/workbook.xml.rels", new XElement(rel + "Relationships",
             sheets.Select((_, i) => Relationship("rId" + (i + 1), "worksheet", $"worksheets/sheet{i + 1}.xml")),
             Relationship("rId" + (sheets.Count + 1), "styles", "styles.xml")).ToString());
@@ -259,8 +279,17 @@ public sealed class ExcelExporter : IDisposable
         IFormattable number when Numeric(value) && StyleOf(value, kind) == Fraction => number.ToString("N2", Invariant),
         _ => CellText(value)
     };
-    // Chinese, Japanese, Korean and full-width characters take twice the space.
-    private static int DisplayWidth(string text) => text.Sum(c => c >= '\u1100' ? 2 : 1);
+    // In tenths of Excel's width unit. Digits take a little more than one unit, because scaled pages show #### for dates and numbers that barely fit.
+    private static int DisplayWidth(string text) => (text.Sum(c => c >= '\u1100' ? 20 : c is >= 'A' and <= 'Z' ? 12 : c is >= 'a' and <= 'z' or ' ' ? 9 : c is ',' or '.' ? 5 : 11) + 9) / 10;
+    /// <summary>The width a header needs on at most two lines, broken only at a space. First and last: extra room for each line.</summary>
+    private static int HeaderWidth(string name, int first, int last)
+    {
+        int width = DisplayWidth(name) + last;
+        for (int i = name.IndexOf(' '); i >= 0; i = name.IndexOf(' ', i + 1))
+            width = Math.Min(width, Math.Max(DisplayWidth(name[..i]) + first, DisplayWidth(name[(i + 1)..]) + last));
+        return width;
+    }
+    private const int SampleRows = 1000;
     internal const int MostCharacters = 32767;
     internal static RefusedOperationException TooLong(string column) => new($"A value in column {column} exceeds Excel's 32,767 character limit for a cell. Export to CSV instead.",
         $"{column} 列中有内容超过 Excel 单元格的 32,767 个字符上限，请导出为 CSV。");
