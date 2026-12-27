@@ -8,8 +8,8 @@ namespace DataPieCore;
 /// <summary>Compares a TIME column of SQLite with a time that the user typed, such as 8:30. As text, 9:00 would be later than 10:00.</summary>
 internal static class TimeFilter
 {
-    /// <summary>The time as SQLite tables hold it: 8:30 as 08:30:00. Other text stays as it is.</summary>
-    public static string Stored(string text) => ImportText.Time(text.Trim()) is { } time ? new DateTime(time.Ticks).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture) : text;
+    /// <summary>The time as SQLite tables hold it: 8:30 as 08:30:00. Null for other text.</summary>
+    public static string? Stored(string text) => ImportText.Time(text.Trim()) is { } time ? new DateTime(time.Ticks).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture) : null;
 
     /// <summary>Builds "column operation value". <paramref name="add"/> binds a value and returns its name.</summary>
     public static string Build(string column, string operation, TimeSpan time, Func<object, string> add)

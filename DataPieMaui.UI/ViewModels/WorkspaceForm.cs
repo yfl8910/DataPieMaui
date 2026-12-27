@@ -40,14 +40,26 @@ public sealed class WorkspaceForm
     public string UserName { get; set; } = "";
     public string Password { get; set; } = "";
     public string DatabaseName { get; set; } = "";
-    public string SqlitePath { get; set; } = "";
+    public string SqlitePath
+    {
+        get;
+        set
+        {
+            // What was found out about one file does not hold for another.
+            if (field != value && encryptionDetected) SqliteEncrypted = false;
+            field = value;
+        }
+    } = "";
     public string SqlitePassword { get; set; } = "";
     /// <summary>Shows the password of a new SQLite connection. Turning it off also forgets the password.</summary>
     public bool SqliteEncrypted
     {
         get;
-        set { field = value; if (!value) SqlitePassword = ""; }
+        set { field = value; encryptionDetected = false; if (!value) SqlitePassword = ""; }
     }
+    private bool encryptionDetected;
+    /// <summary>Asks for the password of the current file only.</summary>
+    internal void DetectEncrypted(bool encrypted) { SqliteEncrypted = encrypted; encryptionDetected = encrypted; }
     public int SelectedConnectionId { get; set; }
     public string ConnectionString { get; set; } = "";
     public string QueryTable { get; set; } = "";

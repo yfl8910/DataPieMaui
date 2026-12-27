@@ -40,10 +40,10 @@ internal sealed class SQLiteMigrationOutput : IDisposable
     public void Publish(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        using (var connection = new SQLiteConnection(new SQLiteConnectionStringBuilder
+        using (var connection = DBUtil.SQLiteConnections.Plain(new SQLiteConnectionStringBuilder
         {
             DataSource = DatabasePath, ReadOnly = true, FailIfMissing = true, Pooling = false
-        }.ToString()))
+        }))
         {
             connection.Open();
             using var command = new SQLiteCommand("PRAGMA quick_check", connection);

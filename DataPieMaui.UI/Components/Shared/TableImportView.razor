@@ -1,5 +1,6 @@
 @inherits DialogFormView<TableImportOptions>
 @using DataPieMaui.Services.Shared
+@{ bool found = source.Exists(Form.Batch, Source); }
 @if (!Embedded) { <p>@L("Target table:", "目标表：") <strong>@Form.Table</strong></p> }
 <div class="tabs" aria-label="@L("Import methods", "导入方式")">
     <button class="@(!Form.Batch ? "active" : "")" aria-pressed="@Aria(!Form.Batch)" @onclick="() => Form.Batch = false" disabled="@Busy">@L("Import a file", "导入单个文件")</button>
@@ -19,9 +20,9 @@ else
     <p class="muted">@L("Append data from Excel, CSV, or a SQLite database containing a table with the same name.", "从 Excel、CSV 或含有同名表的 SQLite 数据库追加数据。")</p>
     <div class="import-source-row"><label>@L("Source file", "源文件")<input @bind="Form.Path" @bind:event="oninput" placeholder="@L("Select a file to import", "选择要导入的文件")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse file", "浏览文件")</button></div>
 }
-@if (!Busy && !SourceExists && (Form.Batch ? Form.Folder : Form.Path).Trim().Length > 0)
+@if (!Busy && !found && Source.Trim().Length > 0)
 {
-    <p class="muted" data-source-missing role="status">@(Form.Batch ? L("This folder was not found. Check the path or browse for it.", "找不到这个文件夹，请检查路径或重新选择。") : L("This file was not found. Check the path or browse for it.", "找不到这个文件，请检查路径或重新选择。"))</p>
+    <p class="muted" data-source-missing role="status">@(source.Pending ? L("Looking for this path…", "正在查找这个路径…") : Form.Batch ? L("This folder was not found. Check the path or browse for it.", "找不到这个文件夹，请检查路径或重新选择。") : L("This file was not found. Check the path or browse for it.", "找不到这个文件，请检查路径或重新选择。"))</p>
 }
 <p class="muted">@L("Auto-generated ID columns are skipped and filled by the database.", "自动生成的 ID 列由数据库填写，导入时会跳过这些列。")</p>
 @if (Form.CanValidateLengths || ReadsXlsx || ReadsCsv)
@@ -52,9 +53,9 @@ else
     @if (!Embedded) { <button data-dismiss @onclick="() => CanStop ? OnStop.InvokeAsync() : OnComplete.InvokeAsync(false)" disabled="@(Busy && !CanStop)">@L("Cancel", "取消")</button> }
     @if (OnReview.HasDelegate)
     {
-        <button @onclick="OnReview" disabled="@(Busy || !CanImport || !SourceExists)">@L("Review files and fields", "检查文件和字段")</button>
+        <button @onclick="OnReview" disabled="@(Busy || !CanImport || !found)">@L("Review files and fields", "检查文件和字段")</button>
     }
-    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !SourceExists)">@(Form.Batch ? ResumeBatch ? L("Resume import", "继续导入") : L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
+    <button class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)" disabled="@(Busy || !CanImport || !found)">@(Form.Batch ? ResumeBatch ? L("Resume import", "继续导入") : L("Import folder", "导入文件夹") : L("Import file", "导入文件"))</button>
 </div>
 @code {
     [Parameter] public bool Embedded { get; set; }
@@ -75,7 +76,9 @@ else
         ReadsXlsx && Form.LowMemoryXlsx ? L("Low-memory XLSX", "低内存读取 XLSX") : null,
         ReadsCsv && Form.SampleCsv ? L("Fast CSV detection", "快速检测 CSV") : null
     }.Where(option => option != null));
-    private bool SourceExists => Form.Batch ? System.IO.Directory.Exists(Form.Folder) : System.IO.File.Exists(Form.Path);
+    private string Source => Form.Batch ? Form.Folder : Form.Path;
+    private readonly PathCheck source;
+    public TableImportView() => source = new(() => InvokeAsync(StateHasChanged));
     private bool Busy => browsing || Disabled;
     private bool browsing;
     private string error = "";

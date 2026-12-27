@@ -13,7 +13,7 @@ internal static class SQLiteConnections
     public static DbConnection Create(string connectionString)
     {
         var source = new SQLiteConnectionStringBuilder(connectionString);
-        if (string.IsNullOrEmpty(source.Password)) return new SQLiteConnection(connectionString);
+        if (string.IsNullOrEmpty(source.Password)) return Plain(source);
         var target = new SqliteConnectionStringBuilder
         {
             DataSource = source.DataSource,
@@ -24,6 +24,14 @@ internal static class SQLiteConnections
             DefaultTimeout = source.DefaultTimeout
         };
         return new SqliteConnection(target.ToString());
+    }
+
+    /// <summary>Opens files that are not encrypted. The provider would drop one of the backslashes that begin a network path.</summary>
+    public static SQLiteConnection Plain(SQLiteConnectionStringBuilder source)
+    {
+        if (source.DataSource is { } path && path.StartsWith(@"\\") && !path.StartsWith(@"\\?"))
+            source = new(source.ToString()) { DataSource = path.Replace('\\', '/') };
+        return new SQLiteConnection(source.ToString());
     }
 
     public static DbCommand Command(string sql, DbConnection connection)

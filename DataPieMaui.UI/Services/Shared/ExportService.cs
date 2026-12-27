@@ -95,7 +95,7 @@ public sealed class ExportService(WorkspaceContext context)
             Output.Folder = output.Folder = folder;
         }
         string directory = output.Folder.Trim();
-        if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
+        if (!Path.IsPathFullyQualified(directory) || !await PathCheck.RunAsync(() => Directory.Exists(directory)))
             throw new ExportException("The destination folder does not exist: " + directory, "保存文件夹不存在：" + directory);
         var duplicates = items.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var names = items.Select(item => duplicates.Contains(item.Name) ? item.DisplayName : item.Name).ToArray();
@@ -105,7 +105,7 @@ public sealed class ExportService(WorkspaceContext context)
             throw new ExportException("Several objects would be written to the same file. Add {name} to the file name, or export them to different folders.", "多个对象会写入同一个文件。请在文件名中加入 {名称}，或分别导出到不同文件夹。");
         // Report wrong settings before asking to replace anything.
         var sources = await Task.Run(() => items.Zip(names, (item, name) => (Name: name, Query: BuildQuery(item, now))).ToArray());
-        var existing = files.Where(File.Exists).ToArray();
+        var existing = await PathCheck.RunAsync(() => files.Where(File.Exists).ToArray());
         if (existing.Length > 0)
         {
             string list = string.Join("\n", existing.Take(5).Select(Path.GetFileName)) + (existing.Length > 5 ? "\n…" : "");

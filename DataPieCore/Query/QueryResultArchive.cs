@@ -18,6 +18,7 @@ public sealed class QueryResultArchive : IDisposable
     private volatile bool disposed;
     public long RowCount { get; private set; }
     internal string StoragePath => stream.Name;
+    private bool[] times;
     private QueryResultArchive(FileStream stream, string[] columns, Type[] types) { this.stream = stream; this.columns = columns; this.types = types; }
     private static FileStream CreateStream() => new(Path.Combine(Path.GetTempPath(), "datapie-query-" + Guid.NewGuid().ToString("N") + ".tmp"),
         FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, 65536, FileOptions.DeleteOnClose | FileOptions.SequentialScan);
@@ -47,8 +48,8 @@ public sealed class QueryResultArchive : IDisposable
         var stream = CreateStream();
         try
         {
-            var (columns, types) = QueryPreviewResult.ReadSchema(reader);
-            var archive = new QueryResultArchive(stream, columns, types);
+            var (columns, types, times) = QueryPreviewResult.ReadSchema(reader);
+            var archive = new QueryResultArchive(stream, columns, types) { times = times };
             using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
             byte[] buffer = null;
             var firstRows = new List<object[]>(Math.Min(Math.Max(previewLimit, 0), 1000));
@@ -58,7 +59,7 @@ public sealed class QueryResultArchive : IDisposable
                 if (!reader.Read()) break;
                 if (previewLimit > 0 && archive.RowCount == previewLimit)
                 {
-                    preview = QueryPreviewResult.FromRows(columns, types, firstRows, true);
+                    preview = QueryPreviewResult.FromRows(columns, types, firstRows, true, times);
                     previewReady?.Invoke(preview);
                     cancellation.ThrowIfCancellationRequested();
                 }
@@ -98,7 +99,7 @@ public sealed class QueryResultArchive : IDisposable
                 archive.RowCount = checked(archive.RowCount + 1);
             }
             writer.Flush();
-            if (previewLimit > 0) preview ??= QueryPreviewResult.FromRows(columns, types, firstRows, false);
+            if (previewLimit > 0) preview ??= QueryPreviewResult.FromRows(columns, types, firstRows, false, times);
             return archive;
         }
         catch { stream.Dispose(); throw; }
@@ -228,7 +229,7 @@ public sealed class QueryResultArchive : IDisposable
             row = new object[columns.Length];
         }
         cancellation.ThrowIfCancellationRequested();
-        return QueryPreviewResult.FromRows(columns, types, rows, truncated);
+        return QueryPreviewResult.FromRows(columns, types, rows, truncated, times);
     }
     private FileStream OpenReadStream()
     {

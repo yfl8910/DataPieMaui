@@ -91,7 +91,7 @@
     {
         var table = SelectedImportTable();
         string path = Form.ImportPath;
-        if (!File.Exists(path)) throw new FileNotFoundException(L("Select an existing file.", "请选择已有的文件。"));
+        if (!await PathCheck.RunAsync(() => File.Exists(path))) throw new FileNotFoundException(L("Select an existing file.", "请选择已有的文件。"));
         watch.Start();
         await Context.TableActions.ImportIntoAsync(path, table, validateFieldLengths, Form.ImportOptions.ReadOptions, watch);
     });

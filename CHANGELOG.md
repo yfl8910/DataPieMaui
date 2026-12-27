@@ -34,6 +34,7 @@ Changes since 3.1.0, to be included in the next version.
 - Exported GUIDs and binary values can be imported again. SQLite stores them in the form the column already uses, and yes/no columns as 1 and 0.
 - MiniExcel exports keep numbers with more than 15 digits, binary values and time zones complete, and stop with a message at more than 32,767 characters in a cell. Imports with MiniExcel no longer read dates in January and February 1900 one day early.
 - CSV imports keep spaces around texts. Spaces around column names do not prevent a match.
+- SQLite databases on network paths such as `\\server\folder\data.db` can be opened and imported. The window no longer freezes while a network location does not answer.
 - Filters on SQLite TIME columns compare times: `9:00` finds `09:15:00` as later, and `8:30` equals `08:30:00`.
 - Excel keeps only milliseconds. An export says which columns hold more exact times.
 - Imports and exports can be canceled. A canceled export leaves no incomplete file and keeps the existing one. A canceled import undoes the current file; files already finished in a folder import are kept.

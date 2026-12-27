@@ -54,7 +54,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
             {
                 Required(edit.Path, "Select a database file.", "请选择数据库文件。");
                 // An unchanged path may be on a drive that is currently disconnected.
-                if (edit.PathChanged && !File.Exists(edit.Path.Trim())) throw new UserException("Select an existing SQLite database.", "请选择已存在的 SQLite 数据库文件。");
+                if (edit.PathChanged && !await PathCheck.RunAsync(() => File.Exists(edit.Path.Trim()))) throw new UserException("Select an existing SQLite database.", "请选择已存在的 SQLite 数据库文件。");
             }
             else
             {
@@ -117,7 +117,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         var path = await SelectSqliteFileAsync();
         if (path == null) return;
         watch.Start(); Form.SqlitePath = path; Form.SqlitePassword = "";
-        Form.SqliteEncrypted = ConnectionCredentials.MayBeEncrypted(path);
+        Form.DetectEncrypted(await PathCheck.RunAsync(() => ConnectionCredentials.MayBeEncrypted(path)));
     });
 
     /// <summary>Changes the file of a connection being edited.</summary>
@@ -130,20 +130,19 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
 
     private Task<string?> SelectSqliteFileAsync() => Desktop.OpenAsync(".db", ".sqlite", ".sqlite3");
 
-    public Task ConnectSqliteAsync(bool save = true)
+    public Task ConnectSqliteAsync(bool save = true) => RunAsync("Connect to SQLite", async watch =>
     {
+        string file = Form.SqlitePath;
+        var (exists, encrypted) = await PathCheck.RunAsync(() => (File.Exists(file), ConnectionCredentials.MayBeEncrypted(file)));
         // Ask for the password only when the file seems to need one.
-        if (Form.SqliteEncrypted || !ConnectionCredentials.MayBeEncrypted(Form.SqlitePath)) return OpenSqliteAsync(save);
-        Form.SqliteEncrypted = true;
-        State.SetStatus("This file may be encrypted. Enter its password.", "这个文件可能已加密，请输入密码。");
-        Context.Notify();
-        return Task.CompletedTask;
-    }
-
-    private Task OpenSqliteAsync(bool save) => RunAsync("Connect to SQLite", async watch =>
-    {
-        if (!File.Exists(Form.SqlitePath)) throw new UserException("Select an existing SQLite database.", "请选择已有的 SQLite 数据库文件。");
-        var path = Path.GetFullPath(Form.SqlitePath); watch.Start();
+        if (encrypted && !Form.SqliteEncrypted)
+        {
+            Form.DetectEncrypted(true);
+            State.SetStatus("This file is encrypted or not a SQLite database. If it is encrypted, enter its password.", "这个文件已加密，或者不是 SQLite 数据库。如果已加密，请输入密码。");
+            return;
+        }
+        if (!exists) throw new UserException("Select an existing SQLite database.", "请选择已有的 SQLite 数据库文件。");
+        var path = Path.GetFullPath(file); watch.Start();
         await ConnectAsync(NewConnection(Path.GetFileNameWithoutExtension(path), DatabaseTypes.SQLite,
             new DBConfig { ProviderName = DatabaseTypes.SQLite, DataBase = path, UserPwd = Form.SqlitePassword }.GetConstring()), save);
         Form.NewReadOnly = false;
@@ -156,7 +155,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         var selectedPath = await Desktop.SelectNewFilePathAsync(text("NewDatabase", "新数据库"), ".db", text("Create blank SQLite database", "创建空 SQLite 数据库"));
         if (selectedPath == null) return;
         var path = Path.GetFullPath(selectedPath);
-        if (File.Exists(path))
+        if (await PathCheck.RunAsync(() => File.Exists(path)))
         {
             await ShowExistingDatabaseAsync(path);
             return;
@@ -184,7 +183,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
             using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         }
         catch (IOException) when (File.Exists(path)) { return false; }
-        using var connection = new SQLiteConnection(new SQLiteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        using var connection = DBUtil.SQLiteConnections.Plain(new() { DataSource = path, Pooling = false });
         connection.Open();
         // Materialize a valid SQLite header and empty schema without adding a user table.
         using var command = new SQLiteCommand("VACUUM", connection);

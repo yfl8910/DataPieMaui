@@ -12,11 +12,14 @@ public sealed class QueryPreviewResult
     private readonly string[] columns;
     private readonly Type[] types;
     private readonly object[][] rows;
+    private readonly bool[] times;
     public int RowCount => rows.Length;
     public int ColumnCount => columns.Length;
     public bool Truncated { get; }
     public string GetColumnName(int column) => columns[column];
     public Type GetColumnType(int column) => types[column];
+    /// <summary>Whether the column is a TIME column of SQLite, which holds text such as 08:30:00.</summary>
+    public bool IsTimeText(int column) => times != null && times[column];
     public bool IsNull(int row, int column) => rows[row][column] is null or DBNull;
     // Binary values are copied only when explicitly requested by an external caller.
     public object GetValue(int row, int column) => rows[row][column] is byte[] bytes ? bytes.Clone() : rows[row][column];
@@ -52,17 +55,18 @@ public sealed class QueryPreviewResult
     private static double? Number(object value) => value is string text
         ? double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null
         : value is IConvertible and not (DateTime or bool) ? Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture) : null;
-    private QueryPreviewResult(string[] columns, Type[] types, object[][] rows, bool truncated)
+    private QueryPreviewResult(string[] columns, Type[] types, object[][] rows, bool truncated, bool[] times)
     {
-        this.columns = columns; this.types = types; this.rows = rows; Truncated = truncated;
+        this.times = times; this.columns = columns; this.types = types; this.rows = rows; Truncated = truncated;
     }
-    internal static QueryPreviewResult FromRows(string[] columns, Type[] types, IEnumerable<object[]> rows, bool truncated)
-        => new(columns, types, rows.ToArray(), truncated);
+    internal static QueryPreviewResult FromRows(string[] columns, Type[] types, IEnumerable<object[]> rows, bool truncated, bool[] times = null)
+        => new(columns, types, rows.ToArray(), truncated, times);
 
-    internal static (string[] Columns, Type[] Types) ReadSchema(IDataReader reader)
+    internal static (string[] Columns, Type[] Types, bool[] Times) ReadSchema(IDataReader reader)
     {
         var columns = new string[reader.FieldCount];
         var types = new Type[reader.FieldCount];
+        var times = new bool[reader.FieldCount];
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < columns.Length; i++)
         {
@@ -71,15 +75,16 @@ public sealed class QueryPreviewResult
             string name = original;
             for (int suffix = 1; !names.Add(name); suffix++) name = original + "_" + suffix;
             columns[i] = name; types[i] = reader.GetFieldType(i);
+            times[i] = types[i] == typeof(string) && DBUtil.SQLiteDbAccess.DateColumn(reader.GetDataTypeName(i) ?? "") == true;
         }
-        return (columns, types);
+        return (columns, types, times);
     }
 
     // Borrows the reader; the caller disposes it. Reads one extra row to detect truncation.
     public static QueryPreviewResult Read(IDataReader reader, int limit)
     {
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
-        var (columns, types) = ReadSchema(reader);
+        var (columns, types, times) = ReadSchema(reader);
         var rows = new List<object[]>(Math.Min(limit, 1000));
         while (rows.Count < limit && reader.Read())
         {
@@ -109,6 +114,6 @@ public sealed class QueryPreviewResult
         }
         bool truncated = rows.Count == limit && reader.Read();
         // Copies row references only. Row containers and binary buffers are transferred unchanged.
-        return new QueryPreviewResult(columns, types, rows.ToArray(), truncated);
+        return new QueryPreviewResult(columns, types, rows.ToArray(), truncated, times);
     }
 }

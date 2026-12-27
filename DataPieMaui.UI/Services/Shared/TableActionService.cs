@@ -86,7 +86,7 @@ public sealed class TableActionService(WorkspaceContext context)
             await ImportFolderIntoAsync(options.Folder, table, options.ValidateLengths, options.ReadOptions, watch);
             return;
         }
-        if (!File.Exists(options.Path)) throw new UserException("Select an existing file.", "请选择已有的文件。");
+        if (!await PathCheck.RunAsync(() => File.Exists(options.Path))) throw new UserException("Select an existing file.", "请选择已有的文件。");
         watch.Start();
         await ImportIntoAsync(options.Path, table, options.ValidateLengths, options.ReadOptions, watch);
     });
@@ -101,7 +101,7 @@ public sealed class TableActionService(WorkspaceContext context)
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         var key = (Connection: context.Database.Connection!.ConnectionString, Table: TableSelection.Key(table, Type), Folder: BatchFolderKey(folder));
         if (!batches.TryGetValue(key, out var batch))
-            batches.Add(key, batch = BatchImportProgress.Open(folder));
+            batches.Add(key, batch = await PathCheck.RunAsync(() => BatchImportProgress.Open(folder)));
         watch.Start();
         string type = Type;
         await ImportKnownFieldsAsync(readOptions, watch, options => context.Operations.ImportAsync(cancellation =>

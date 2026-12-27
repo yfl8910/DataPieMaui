@@ -7,14 +7,13 @@ internal abstract class LocalStore(string path, string tables)
 {
     /// <summary>For parts that keep SQL: deleted SQL must not stay readable in the file.</summary>
     protected const string SecureDelete = "PRAGMA secure_delete=ON; ";
-    private readonly string connectionString = new SQLiteConnectionStringBuilder { DataSource = path }.ToString();
 
     /// <summary>Brings tables of earlier versions up to date.</summary>
     protected virtual void Upgrade(SQLiteConnection connection) { }
 
     protected T Use<T>(Func<SQLiteConnection, T> action)
     {
-        using var connection = new SQLiteConnection(connectionString);
+        using var connection = DBUtil.SQLiteConnections.Plain(new() { DataSource = path });
         connection.Open();
         using (var create = new SQLiteCommand(tables, connection)) create.ExecuteNonQuery();
         Upgrade(connection);

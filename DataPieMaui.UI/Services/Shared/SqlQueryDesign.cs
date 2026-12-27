@@ -167,7 +167,8 @@ public static partial class SqlDesignBuilder
                 value = value.Trim().ToLowerInvariant() switch { "true" or "1" => "1", "false" or "0" => "0", _ => throw new InvalidOperationException("Enter true, false, 1 or 0 for a boolean filter.") };
             }
             else if (column.Type == typeof(byte[])) throw new InvalidOperationException("Binary fields cannot be used in filters.");
-            else value = (provider == DatabaseTypes.SqlServer ? "N" : "") + SqlQueryBuilder.TextValue(column.TimeText && condition.Operator != "LIKE" ? TimeFilter.Stored(value) : value);
+            else value = (provider == DatabaseTypes.SqlServer ? "N" : "") + SqlQueryBuilder.TextValue((column.TimeText || column.Type == typeof(TimeSpan)) && condition.Operator != "LIKE"
+                ? TimeFilter.Stored(value) ?? throw new InvalidOperationException("Enter a time such as 08:30 or 08:30:00.") : value);
             conditions.Add(left + " " + value);
         }
         if (conditions.Count > 0) lines.Add("WHERE " + string.Join("\n  AND ", conditions));

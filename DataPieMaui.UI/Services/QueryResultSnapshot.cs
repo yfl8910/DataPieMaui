@@ -20,6 +20,7 @@ public sealed class QueryResultSnapshot : IDisposable
     public DateTimeOffset? ExecutedAt { get; }
     public string GetColumnName(int column) => data.GetColumnName(column);
     public Type GetColumnType(int column) => data.GetColumnType(column);
+    public bool IsTimeText(int column) => data.IsTimeText(column);
     public bool IsNull(int row, int column) => data.IsNull(row, column);
     public object GetValue(int row, int column) => data.GetValue(row, column);
     public string FormatGridCell(int row, int column) => data.FormatGridCell(row, column);

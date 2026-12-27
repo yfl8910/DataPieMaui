@@ -13,8 +13,8 @@ public sealed class ExportException(string message, string chinese) : InvalidOpe
     public string ChineseMessage { get; } = chinese;
 }
 
-/// <summary>Kind is Text, Number, Date, Guid or Other. TimeText: a TIME column of SQLite, which holds text such as 08:30:00.</summary>
-public sealed record ExportColumn(string Name, string Kind, bool TimeText = false);
+/// <summary>Kind is Text, Number, Date, Time, Guid or Other. Time is a TIME column of SQLite, which holds text such as 08:30:00.</summary>
+public sealed record ExportColumn(string Name, string Kind);
 /// <summary>Relative dates such as LastMonth are resolved when the export runs.</summary>
 public sealed record ExportFilter(string Column, string Operation, string Value = "", string EndValue = "");
 
@@ -31,6 +31,7 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
     {
         "Number" => ["Equals", "GreaterOrEqual", "LessOrEqual", "IsNull", "IsNotNull"],
         "Date" => [.. Dates, "IsNull", "IsNotNull"],
+        "Time" => ["Equals", "GreaterOrEqual", "LessOrEqual", "Contains", "IsNull", "IsNotNull"],
         // SQLite has no date type, so a text column often holds dates.
         "Text" => ["Equals", "Contains", .. databaseType == DatabaseTypes.SQLite ? Dates : [], "IsNull", "IsNotNull"],
         "Guid" => ["Equals", "IsNull", "IsNotNull"],
@@ -42,7 +43,7 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
         using var reader = access.GetDataReader(SqlServer ? $"SELECT TOP (0) * FROM {Target}" : $"SELECT * FROM {Target} LIMIT 1");
         // SQLite needs a row to report the type of a computed view column.
         if (!SqlServer) reader.Read();
-        return Enumerable.Range(0, reader.FieldCount).Select(i => new ExportColumn(reader.GetName(i), Kind(reader, i), !SqlServer && SQLiteDbAccess.DateColumn(reader.GetDataTypeName(i)) == true)).ToArray();
+        return Enumerable.Range(0, reader.FieldCount).Select(i => new ExportColumn(reader.GetName(i), Kind(reader, i))).ToArray();
     }
 
     private string Kind(IDataReader reader, int column)
@@ -59,6 +60,7 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
                 _ => "Other"
             };
         }
+        if (SQLiteDbAccess.DateColumn(reader.GetDataTypeName(column) ?? "") == true) return "Time";
         var value = reader.GetFieldType(column);
         return value == typeof(string) ? "Text" : value == typeof(DateTime) ? "Date"
             : value == typeof(bool) || value.IsPrimitive || value == typeof(decimal) ? "Number" : "Other";
@@ -73,7 +75,7 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
         if (columns is { Count: 0 }) throw new ExportException($"{name}: select at least one field.", $"{name}：请至少选择一个字段。");
         if (rows <= 0) throw new ArgumentOutOfRangeException(nameof(rows));
         string list = columns == null ? "*" : string.Join(", ", columns.Select(Quote));
-        string where = filter is { Column.Length: > 0 } ? " WHERE " + Condition(filter, available.Single(c => c.Name == filter.Column), now) : "";
+        string where = filter is { Column.Length: > 0 } ? " WHERE " + Condition(filter, available.Single(c => c.Name == filter.Column).Kind, now) : "";
         return SqlServer ? $"SELECT {(rows == null ? "" : $"TOP ({rows}) ")}{list} FROM {Target}{where}"
             : $"SELECT {list} FROM {Target}{where}{(rows == null ? "" : " LIMIT " + rows)}";
     }
@@ -89,9 +91,8 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
                 $"{name}.{filter.Column} 中有“{reader.GetString(0)}”这样的值。日期筛选只支持 2026-01-31 这种格式。");
     }
 
-    private string Condition(ExportFilter filter, ExportColumn field, DateTime now)
+    private string Condition(ExportFilter filter, string kind, DateTime now)
     {
-        string kind = field.Kind;
         if (!Operations(kind, databaseType).Contains(filter.Operation))
             throw new ExportException($"{name}.{filter.Column}: choose a filter condition that fits this field.", $"{name}.{filter.Column}：请选择适合该字段的筛选条件。");
         string column = Quote(filter.Column), value = filter.Value ?? "";
@@ -113,7 +114,7 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
         if (kind == "Number")
             operand = decimal.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number.ToString(CultureInfo.InvariantCulture) : throw Invalid(filter.Column);
         else if (kind == "Guid") operand = Guid.TryParse(value, out var id) ? $"'{id}'" : throw Invalid(filter.Column);
-        else operand = Text(field.TimeText ? TimeFilter.Stored(value) : value);
+        else operand = Text(kind == "Time" ? TimeFilter.Stored(value) ?? throw Invalid(filter.Column) : value);
         return column + (filter.Operation switch { "GreaterOrEqual" => " >= ", "LessOrEqual" => " <= ", _ => " = " }) + operand;
     }
 

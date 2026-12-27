@@ -108,12 +108,49 @@ internal static class RecordValueChecks
             }
             var query = new ExportQuery("SQLITE", null, "T"); var columns = query.ReadColumns(access);
             Check(access.Rows(query.Build(columns, null, new("Tm", "Equals", "8:30"), null, DateTime.Now)).Rows.Count == 1, "Export filter");
+            Check(columns.Single(c => c.Name == "Tm").Kind == "Time" && !ExportQuery.Operations("Time", "SQLITE").Contains("ThisMonth"), "Export conditions of a time");
+            Check(access.Rows("SELECT COUNT(*) FROM (" + query.Build(columns, null, new("Tm", "GreaterOrEqual", "10:00"), null, DateTime.Now) + ")").Rows[0][0] is 3L, "Export filter from a time on");
+            try { query.Build(columns, null, new("Tm", "Equals", "25:00"), null, DateTime.Now); throw new Exception("The export accepted 25:00"); } catch (ExportException) { }
             var table = new SqlDesignTable { Name = "T", Label = "T", Columns = [new("Id", typeof(long)), new("Tm", typeof(string), true)] };
             var design = new SqlQueryDesign(); design.Tables.Add(table); design.Outputs.Add(new() { Table = table.Id, Field = "Id" });
             design.Conditions.Add(new() { Table = table.Id, Field = "Tm", Operator = ">=", Value = "9:15" });
             Check(SqlDesignBuilder.Build(design, "SQLITE").Contains("'09:15:00'"), "Designer time");
+            design.Conditions[0].Value = "25:00";
+            try { SqlDesignBuilder.Build(design, "SQLITE"); throw new Exception("The designer accepted 25:00"); } catch (InvalidOperationException) { }
+            var (preview, archive) = QueryPreview.LoadFull(access, "SELECT Id, Tm FROM T", 2);
+            using (archive) Check(!preview.IsTimeText(0) && preview.IsTimeText(1) && archive.Search(_ => true, limit: 5).IsTimeText(1), "Query results lost the time column");
+            try { AnalysisFilters.CreatePreviewMatcher(Filter("Tm", "Greater", "25:00"), name => new(name, typeof(string), name, TimeText: true), [], out _); throw new Exception("A query result accepted 25:00"); } catch (InvalidInputException) { }
             var matches = AnalysisFilters.CreatePreviewMatcher(Filter("Tm", "Less", "10:00"), name => new(name, typeof(string), name), [], out _);
             Check(matches(_ => "9:15") && matches(_ => "09:15:00") && !matches(_ => "10:30:00"), "Query result filter");
+            return Task.CompletedTask;
+        });
+
+        await test("SQLite files on network paths are opened, and slow paths do not block the page", async () =>
+        {
+            string Opened(string file) => new SQLiteConnectionStringBuilder(DBUtil.SQLiteConnections.Plain(new() { DataSource = file, ReadOnly = true }).ConnectionString).DataSource;
+            Check(Opened(@"\\server\share\a.db") == "//server/share/a.db" && Opened(@"C:\a\b.db") == @"C:\a\b.db", "Network path: " + Opened(@"\\server\share\a.db"));
+            // The administrative share is not available to every account.
+            string file = Path.Combine(folder, "share.db"), share = @"\\localhost\" + Path.GetPathRoot(file)![0] + "$" + file[2..];
+            File.WriteAllBytes(file, []);
+            if (File.Exists(share))
+            {
+                using (var access = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = share, FailIfMissing = true }.ToString(), "SQLITE")) access.ExecuteSql("CREATE TABLE N(A); INSERT INTO N VALUES(1)");
+                using var local = DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = file }.ToString(), "SQLITE");
+                Check(local.Rows("SELECT * FROM N").Rows.Count == 1, "The network file was not written");
+            }
+            var answered = new TaskCompletionSource(); var check = new PathCheck(answered.SetResult);
+            Check(check.Exists(false, file) && !check.Pending && !check.Exists(true, file) && check.Exists(true, folder) && !check.Exists(false, "") && !check.Pending, "Local paths");
+            Check(!check.Exists(false, file + "x"), "Missing file"); File.WriteAllText(file + "x", ""); Check(check.Exists(false, file + "x"), "A new file was not noticed");
+            var watch = System.Diagnostics.Stopwatch.StartNew(); var slow = PathCheck.RunAsync(() => { Thread.Sleep(400); return 5; });
+            Check(!slow.IsCompleted && watch.ElapsedMilliseconds < 350, "A slow path blocked the page"); Check(await slow == 5, "Slow answer");
+        });
+
+        await test("A password is asked for again only for the same SQLite file", () =>
+        {
+            var form = new DataPieMaui.ViewModels.WorkspaceForm { SqlitePath = "a.db" };
+            form.DetectEncrypted(true); form.SqlitePassword = "x"; form.SqlitePath = "a.db"; Check(form.SqliteEncrypted && form.SqlitePassword == "x", "Same file");
+            form.SqlitePath = "b.db"; Check(!form.SqliteEncrypted && form.SqlitePassword == "", "Another file");
+            form.SqliteEncrypted = true; form.SqlitePath = "c.db"; Check(form.SqliteEncrypted, "The choice of the user was lost");
             return Task.CompletedTask;
         });
 
