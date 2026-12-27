@@ -21,6 +21,7 @@ public partial class App : Application
         window.Created += (_, _) =>
         {
             var native = (Microsoft.UI.Xaml.Window)window.Handler!.PlatformView!;
+            Place(window, native);
             native.AppWindow.Closing += (_, args) =>
             {
                 if (page.Workspace.CanClose && !page.HasPendingTableEdits) { page.Close(); return; }
@@ -37,4 +38,19 @@ public partial class App : Application
         window.Destroying += (_, _) => page.Release();
         return window;
     }
+
+    /// <summary>Centers the window beside the taskbar and makes it smaller on small screens. Windows itself may start it partly behind the taskbar.</summary>
+    private static void Place(Window window, Microsoft.UI.Xaml.Window native)
+    {
+        var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(native.AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
+        double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(native)) / 96.0;
+        if (scale <= 0) scale = 1;
+        window.MinimumWidth = Math.Min(window.MinimumWidth, area.Width / scale);
+        window.MinimumHeight = Math.Min(window.MinimumHeight, area.Height / scale);
+        int width = Math.Min((int)(window.Width * scale), area.Width), height = Math.Min((int)(window.Height * scale), area.Height);
+        native.AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
 }

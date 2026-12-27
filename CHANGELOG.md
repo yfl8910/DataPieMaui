@@ -11,6 +11,7 @@ Changes since 3.1.0, to be included in the next version.
 - Imports no longer start with the first table selected, to avoid importing into the wrong one. All pages sort tables by schema and name.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched.
+- The window opens in the middle of the screen, no longer partly hidden by the taskbar.
 - Simpler pages for the SQL designer, new connections, and database migration.
 - Common errors appear in the language of the interface and say what to do, including common SQL Server errors, failed connections, and problems with files and folders.
 
