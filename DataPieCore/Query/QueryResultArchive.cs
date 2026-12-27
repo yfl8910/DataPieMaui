@@ -244,7 +244,7 @@ public sealed class QueryResultArchive : IDisposable
 
     public void Dispose() { lock (gate) { if (disposed) return; disposed = true; stream.Dispose(); } }
 
-    public void Export(string path, bool csv, bool formatted = false, CancellationToken cancellation = default)
+    public void Export(string path, bool csv, ExcelStyle? style = null, CancellationToken cancellation = default)
     {
         using var readable = OpenReadStream();
         using var input = new BinaryReader(readable, Encoding.UTF8, true);
@@ -252,7 +252,7 @@ public sealed class QueryResultArchive : IDisposable
         var rows = new DBUtil.CancelableDataReader(archived, cancellation);
         if (!csv)
         {
-            ExcelExporter.Save(path, rows, "Query", new ExcelExportOptions { Formatted = formatted });
+            ExcelExporter.Save(path, rows, "Query", ExcelExportOptions.For(style));
             return;
         }
         string temporary = Path.GetFullPath(path) + "." + Guid.NewGuid().ToString("N") + ".tmp";

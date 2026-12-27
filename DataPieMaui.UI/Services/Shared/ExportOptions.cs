@@ -37,6 +37,8 @@ public sealed class ExportOutput
     public bool Csv { get; set; }
     public bool Separate { get; set; }
     public string Engine { get; set; } = "standard";
+    /// <summary>Used by the formatted engine.</summary>
+    public ExcelStyle Style { get; set; }
     public string Encoding { get; set; } = "utf-8";
     public string Separator { get; set; } = ",";
     public string Folder { get; set; } = "";

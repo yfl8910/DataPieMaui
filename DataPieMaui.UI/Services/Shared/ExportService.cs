@@ -23,13 +23,13 @@ public sealed class ExportService(WorkspaceContext context)
         Output = NewOutput(); Files = []; Plans = []; PlanId = 0; Missing = [];
     }
     // Starts with the Excel writer chosen on the export page.
-    private ExportOutput NewOutput() => new() { Engine = context.Form.ExcelExportMode };
+    private ExportOutput NewOutput() => new() { Engine = context.Form.ExcelExportMode, Style = context.Form.ExcelStyle };
     internal void ClearFiles() => Files = [];
     /// <summary>Starts a custom export.</summary>
     internal void Begin()
     {
         ClearFiles();
-        if (PlanId == 0 && Content([], Output) == Content([], new() { Engine = Output.Engine })) Output = NewOutput();
+        if (PlanId == 0 && Content([], Output) == Content([], new() { Engine = Output.Engine, Style = Output.Style })) Output = NewOutput();
     }
 
     /// <summary>Settings that are neither exported nor saved. A plain selection is quickly made again and does not count.</summary>
@@ -169,7 +169,7 @@ public sealed class ExportService(WorkspaceContext context)
             {
                 progress.Report(output.Separate ? i : sheet);
                 using var reader = access.GetDataReader(sheets[sheet].Query, cancellation);
-                workbook.WriteSheet(sheets[sheet].Name, reader, new ExcelExportOptions { Formatted = output.Engine == "formatted" });
+                workbook.WriteSheet(sheets[sheet].Name, reader, ExcelExportOptions.For(output.Engine == "formatted" ? output.Style : null));
             }
             workbook.Complete();
         }

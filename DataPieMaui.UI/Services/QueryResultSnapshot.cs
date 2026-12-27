@@ -45,12 +45,12 @@ public sealed class QueryResultSnapshot : IDisposable
     public bool HasArchive => archive != null;
     /// <summary>Whether every row is here, saved or in memory. A statement without columns has nothing to export.</summary>
     public bool CanExport => HasFullResult && ColumnCount > 0;
-    public void Export(string path, bool csv, bool formatted = false, CancellationToken cancellation = default)
+    public void Export(string path, bool csv, ExcelStyle? style = null, CancellationToken cancellation = default)
     {
         if (!CanExport) throw new Shared.UserException("The full query result is unavailable.", "完整查询结果不可用，请重新查询。");
-        if (archive != null) { archive.Export(path, csv, formatted, cancellation); return; }
+        if (archive != null) { archive.Export(path, csv, style, cancellation); return; }
         using var small = QueryResultArchive.FromPreview(data);
-        small.Export(path, csv, formatted, cancellation);
+        small.Export(path, csv, style, cancellation);
     }
     internal bool SharesPreviewWith(QueryResultSnapshot other) => ReferenceEquals(data, other.data);
     public void Dispose()

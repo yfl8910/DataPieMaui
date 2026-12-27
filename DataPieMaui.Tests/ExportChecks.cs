@@ -108,10 +108,18 @@ internal static class ExportChecks
                 desktop.Save = table; await context.TableActions.ExportExcelAsync(orders);
                 await context.Preview.LoadAsync(context.Results, "SELECT * FROM Orders", "Orders", new System.Diagnostics.Stopwatch());
                 desktop.Save = query; await context.Preview.ExportAsync(context.Results, context.Results.Current!, csv: false);
-                TableEditorSession.Open(connection, "SQLITE", "", "Orders").ExportExcel(edited, context.Form.FormattedExcel);
+                TableEditorSession.Open(connection, "SQLITE", "", "Orders").ExportExcel(edited, context.Form.ExportStyle);
                 Check(new[] { table, query, edited }.All(path => Formatted(path) == formatted), mode + " was not applied to all exports");
                 context.Exporting.Begin(); Check(context.Exporting.Output.Engine == context.Form.ExcelExportMode && !context.Exporting.HasUnsavedSettings, "Custom export did not start with the chosen writer");
             }
+            // A plan saved before styles existed is compact.
+            Check(System.Text.Json.JsonSerializer.Deserialize<ExportOutput>("{\"Engine\":\"formatted\"}")!.Style == ExcelStyle.Compact, "Older plan");
+            var styles = new List<ExcelStyle>(); context.Form.ExcelStyleChanged += styles.Add;
+            context.Form.ExcelStyle = ExcelStyle.Grid; Check(context.Form.ExportStyle == null, "A plain export got a style");
+            context.Form.ExcelExportMode = "formatted"; saved.RemoveAt(saved.Count - 1); Check(context.Form.ExportStyle == ExcelStyle.Grid, "The style is not used");
+            context.Exporting.Begin(); Check(context.Exporting.Output.Style == ExcelStyle.Grid && !context.Exporting.HasUnsavedSettings, "Custom export did not start with the chosen style");
+            context.Exporting.Output.Style = ExcelStyle.Report; context.Exporting.Begin(); Check(context.Form.ExcelStyle == ExcelStyle.Grid, "Custom export changed the remembered style");
+            context.Form.ExcelStyle = (ExcelStyle)9; Check(styles.SequenceEqual([ExcelStyle.Grid, ExcelStyle.Compact]), "Styles were not reported for saving");
             Check(saved.SequenceEqual(["formatted", "mini", "standard"]), "The writer was not reported for saving: " + string.Join(",", saved));
             desktop.Save = null;
         });

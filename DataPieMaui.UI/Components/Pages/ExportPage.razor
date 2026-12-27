@@ -49,6 +49,16 @@
                 <option value="mini">MiniExcel</option>
             </select>
         </label>
+        @if (Form.FormattedExcel)
+        {
+            <label>@L("Style", "版式")
+                <select data-excel-style @bind="Form.ExcelStyle">
+                    <option value="@ExcelStyle.Compact">@L("Compact: reading on screen", "紧凑：屏幕查看")</option>
+                    <option value="@ExcelStyle.Report">@L("Report: printing and sending", "报表：打印和发送")</option>
+                    <option value="@ExcelStyle.Grid">@L("Grid: checking and filling in", "网格：核对和填写")</option>
+                </select>
+            </label>
+        }
         @if (Form.FormattedExcel) { <p class="muted">@L("Also used when exporting from database objects, query results and the table editor.", "数据库对象、查询结果和表编辑器导出 Excel 时也使用这种格式。")</p> }
     </details>
     <div class="actions export-footer">
@@ -127,7 +137,7 @@
                 foreach (var source in sources)
                 {
                     using var reader = access.GetDataReader(source.Query, cancellation);
-                    workbook.WriteSheet(source.Name, reader, new ExcelExportOptions { Formatted = mode == "formatted" });
+                    workbook.WriteSheet(source.Name, reader, ExcelExportOptions.For(mode == "formatted" ? Form.ExcelStyle : null));
                 }
                 workbook.Complete();
             }

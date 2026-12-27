@@ -177,7 +177,7 @@ public sealed class TableEditorSession : IDisposable
     }
 
     // Export every row matching the applied search, independently of the current page.
-    public void ExportExcel(string path, bool formatted = false, System.Threading.CancellationToken cancellation = default)
+    public void ExportExcel(string path, ExcelStyle? style = null, System.Threading.CancellationToken cancellation = default)
     {
         var predicate = BuildPredicate(Conditions, AdvancedFilters);
         path = System.IO.Path.GetFullPath(path);
@@ -197,7 +197,7 @@ public sealed class TableEditorSession : IDisposable
                 try
                 {
                     using var reader = SqlServerValueReader.Wrap(command.ExecuteReader());
-                    ExcelIO.Save(temporary, new CancelableDataReader(reader, cancellation), "Data", formatted);
+                    ExcelIO.Save(temporary, new CancelableDataReader(reader, cancellation), "Data", style);
                 }
                 catch (Exception ex) when (cancellation.IsCancellationRequested && ex is not OperationCanceledException)
                 {

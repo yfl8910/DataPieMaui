@@ -124,13 +124,13 @@ public sealed class TableActionService(WorkspaceContext context)
         table = Resolve(table);
         var path = await context.Desktop.SaveAsync(table.Name, ".xlsx");
         if (path == null) return;
-        bool formatted = context.Form.FormattedExcel;
+        var style = context.Form.ExportStyle;
         watch.Start();
         await context.Operations.ExportAsync(cancellation =>
         {
             using var access = context.Database.OpenAccess();
             using var reader = access.GetDataReader(TableSelection.SelectAll(table, Type), cancellation);
-            ExcelIO.Save(path, reader, table.Name, formatted);
+            ExcelIO.Save(path, reader, table.Name, style);
         });
         watch.Stop();
         context.State.SetExported("Export data", "数据导出", watch.Elapsed, path);

@@ -79,7 +79,7 @@ internal static class ExcelExporterChecks
             var cells = xml.Descendants(Ns + "c").ToDictionary(c => (string)c.Attribute("r")!);
             int Format(string cell) => formats[(int)cells[cell].Attribute("s")!];
             string Value(string cell) => cells[cell].Element(Ns + "v")!.Value;
-            Check(formats.Length == 10 && Format("A2") == 1 && Format("F2") == 1, "Whole numbers must not get separators or decimals");
+            Check(formats.Length == 30 && Format("A2") == 1 && Format("F2") == 1, "Whole numbers must not get separators or decimals");
             Check(new[] { "B2", "B3", "B1005", "C2", "C3", "C1005", "F1005" }.All(cell => Format(cell) == 4), "A decimal column did not use 1,234.50 throughout");
             Check(Value("B3") == "1280.125" && Value("C2") == "1234567890123.45" && Value("C1005") == "0.0035", "Formatting changed a stored value");
             Check(cells["C4"].Descendants(Ns + "t").Single().Value == "12345678901234.567", "A 17-digit number lost precision");
@@ -117,6 +117,45 @@ internal static class ExcelExporterChecks
             Check(Read(zip, "xl/workbook.xml").Descendants(Ns + "definedName").Select(n => (string)n.Attribute("localSheetId")! + n.Value).SequenceEqual(["1'It''s'!$1:$1", "2'One'!$1:$1"]), "Header rows are not repeated when printing");
             return Task.CompletedTask;
         });
+        await test("Formatted Excel styles suit narrow, wide, long and empty tables without changing values", () =>
+        {
+            DataTable Table(int columns, params object[] first)
+            {
+                var table = new DataTable();
+                for (int i = 0; i < columns; i++) table.Columns.Add("Column " + i, first.Length > i ? first[i].GetType() : typeof(string));
+                if (first.Length > 0) for (int i = 0; i < 3; i++) table.Rows.Add(first);
+                return table;
+            }
+            var day = new DateTime(2026, 1, 5); string note = string.Join(" ", Enumerable.Repeat("word", 40));
+            DataTable[] tables = [Table(4, 7L, note, day, -12.5m), Table(60, 7L, "text"), Table(3)];
+            string[]? plain = null;
+            foreach (var style in Enum.GetValues<ExcelStyle>())
+            {
+                string path = Path.Combine(root, "style-" + style + ".xlsx");
+                using (var workbook = new ExcelExporter(path))
+                {
+                    for (int i = 0; i < tables.Length; i++) { using var reader = tables[i].CreateDataReader(); workbook.WriteSheet("T" + i, reader, ExcelExportOptions.For(style)); }
+                    workbook.Complete();
+                }
+                using var zip = ZipFile.OpenRead(path);
+                var sheets = Enumerable.Range(1, 3).Select(i => Read(zip, $"xl/worksheets/sheet{i}.xml")).ToArray();
+                var values = sheets.SelectMany(x => x.Descendants(Ns + "c")).Select(c => (string?)c.Attribute("r") + "=" + c.Value).ToArray();
+                Check((plain ??= values).SequenceEqual(values), style + " changed values");
+                var formats = Read(zip, "xl/styles.xml").Descendants(Ns + "cellXfs").Single().Elements().ToArray();
+                XElement Look(string cell) => formats[(int)sheets[0].Descendants(Ns + "c").Single(c => (string?)c.Attribute("r") == cell).Attribute("s")!];
+                Check(formats.Length == 30 && (int)Look("C2").Attribute("numFmtId")! == 166 && (int)Look("D2").Attribute("numFmtId")! == 4, style + " lost number formats");
+                Check(new[] { "A1", "B2" }.Select(c => (int)Look(c).Attribute("borderId")!).SequenceEqual(style switch { ExcelStyle.Compact => [1, 2], ExcelStyle.Report => [0, 0], _ => [3, 3] }), style + " has the wrong lines");
+                bool report = style == ExcelStyle.Report;
+                Check((Look("B2").Element(Ns + "alignment")!.Attribute("wrapText") != null) == report && ((double)sheets[0].Descendants(Ns + "row").ElementAt(1).Attribute("ht")! > 80) == report, style + " shows long text wrongly");
+                Check(sheets.Select(x => x.Descendants(Ns + "conditionalFormatting").Any()).SequenceEqual([report, report, false]) && sheets[0].Descendants(Ns + "headerFooter").Any() == report, style + " has the wrong shading or footer");
+                Check(sheets.Select(x => (string)x.Descendants(Ns + "pageSetup").Single().Attribute("orientation")!).SequenceEqual(["portrait", "landscape", "portrait"]), style + " prints the wrong way");
+                Check(sheets.Select(x => x.Descendants(Ns + "pageSetUpPr").Any()).SequenceEqual([true, false, true]), "A very wide table was squeezed onto one page");
+                Check(Read(zip, "xl/workbook.xml").Descendants(Ns + "definedName").Select(n => n.Value).SequenceEqual(["'T0'!$1:$1", "'T1'!$A:$A,'T1'!$1:$1", "'T2'!$1:$1"]), "Wrong rows or columns repeated in print");
+                using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
+                Check(loaded.Rows.Count == 3 && Convert.ToString(loaded.Rows[0][1]) == note, style + " could not be read back");
+            }
+            return Task.CompletedTask;
+        });
         await test("Every Excel writer keeps dates that Excel cannot store as text", () =>
         {
             using var table = new DataTable(); table.Columns.Add("Day", typeof(DateTime));
@@ -126,7 +165,7 @@ internal static class ExcelExporterChecks
                 string path = Path.Combine(root, "early-" + mode + ".xlsx");
                 using (var reader = table.CreateDataReader())
                     if (mode == "standard") ExcelExporter.Save(path, reader, "Data", new ExcelExportOptions { Formatted = false });
-                    else ExcelIO.Save(path, reader, "Data", formatted: mode == "formatted");
+                    else ExcelIO.Save(path, reader, "Data", mode == "formatted" ? ExcelStyle.Compact : null);
                 using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
                 var values = loaded.Rows.Cast<DataRow>().Select(row => row[0]).ToArray();
                 Check(values[0] is "1753-01-01" && values[1] is "1899-12-30 08:05:00", mode + " damaged a date before 1900: " + string.Join(" | ", values));

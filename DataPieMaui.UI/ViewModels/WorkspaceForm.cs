@@ -1,3 +1,5 @@
+using DataPieCore;
+
 namespace DataPieMaui.ViewModels;
 
 // Page inputs outlive individual Razor components when navigating between sections.
@@ -29,6 +31,21 @@ public sealed class WorkspaceForm
     public event Action<string>? ExcelExportModeChanged;
     /// <summary>Exports without a choice of their own are formatted too.</summary>
     public bool FormattedExcel => ExcelExportMode == "formatted";
+    /// <summary>The look of formatted workbooks. The application remembers it.</summary>
+    public ExcelStyle ExcelStyle
+    {
+        get;
+        set
+        {
+            if (!Enum.IsDefined(value)) value = ExcelStyle.Compact;
+            if (field == value) return;
+            field = value;
+            ExcelStyleChanged?.Invoke(value);
+        }
+    }
+    public event Action<ExcelStyle>? ExcelStyleChanged;
+    /// <summary>Null exports a plain workbook.</summary>
+    public ExcelStyle? ExportStyle => FormattedExcel ? ExcelStyle : null;
     public string ExportSearch { get; set; } = "";
     // Empty until the connection page decides between the saved list and a new connection.
     public string ConnectionTab { get; set; } = "";

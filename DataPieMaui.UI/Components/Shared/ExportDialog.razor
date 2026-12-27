@@ -164,6 +164,12 @@
                         <select aria-label="@L("Excel writer", "Excel 导出引擎")" value="@output.Engine" @onchange="e => Change(() => output.Engine = (string)e.Value!)">
                             <option value="standard">@L("Standard writer", "标准引擎")</option><option value="formatted">@L("Formatted", "格式化导出")</option><option value="mini">MiniExcel</option>
                         </select>
+                        @if (output.Engine == "formatted")
+                        {
+                            <select data-export-style aria-label="@L("Style", "版式")" value="@output.Style" @onchange="e => Change(() => output.Style = Enum.Parse<ExcelStyle>((string)e.Value!))">
+                                <option value="@ExcelStyle.Compact">@L("Compact", "紧凑")</option><option value="@ExcelStyle.Report">@L("Report", "报表")</option><option value="@ExcelStyle.Grid">@L("Grid", "网格")</option>
+                            </select>
+                        }
                     }
                 </div>
             }

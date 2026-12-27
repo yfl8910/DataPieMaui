@@ -171,9 +171,9 @@ namespace DataPieCore
         }
 
         /// <summary>Saves one table, either ready to read or as a plain workbook.</summary>
-        public static void Save(string filePath, IDataReader reader, string sheetName, bool formatted)
+        public static void Save(string filePath, IDataReader reader, string sheetName, ExcelStyle? style)
         {
-            if (formatted) ExcelExporter.Save(filePath, reader, sheetName);
+            if (style != null) ExcelExporter.Save(filePath, reader, sheetName, ExcelExportOptions.For(style));
             else SaveMiniExcel(filePath, reader, sheetName);
         }
 

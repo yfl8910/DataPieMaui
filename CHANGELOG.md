@@ -25,7 +25,7 @@ Changes since 3.1.0, to be included in the next version.
 
 ### Import and export
 
-- **Formatted** Excel export shows decimals with thousands separators and two decimal places, and keeps the header row in place with filters. Columns and rows are compact, and long headers use two lines. Printing fits all columns on one A4 landscape page and repeats the header. Only the display changes; full values are kept. The choice is remembered.
+- **Formatted** Excel export shows decimals with thousands separators and two decimal places, and keeps the header row in place with filters. Columns and rows are compact, and long headers use two lines. Choose a style: **Compact** for the screen, **Report** for printing and sending, with long text shown in full, or **Grid** with a border around each cell. Printing on A4 repeats the header and fits all columns on one page; very wide tables continue on further pages. Only the display changes; full values are kept. The choice is remembered.
 - After an export, **Open file** or **Open folder** opens the result.
 - CSV files from **Batch export** and query results are now saved in UTF-8, so rare characters and emoji no longer turn into question marks. For GBK, use **Custom export**.
 - Decimal columns of SQLite no longer show extra digits in pages and exported files: `19.99` stays `19.99` instead of `19.98999…`, and whole numbers with more than 15 digits are complete.
