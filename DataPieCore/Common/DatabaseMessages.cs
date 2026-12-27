@@ -61,6 +61,19 @@ public static class DatabaseMessages
             2628 => names.Length > 1 ? $"文本过长，超过了 {names[1]} 列的长度上限。" : "文本过长，超过了列的长度上限。",
             8115 or 220 or 232 or 248 => "数值超出了列允许的范围。",
             241 or 242 or 295 => "文字无法转换为日期或时间，或日期超出了允许的范围。",
+            18456 => "登录失败：用户名或密码不正确，或该账号无权登录" + (names.Length > 0 && names[0].Length > 0 ? $"（{names[0]}）" : "") + "。",
+            18452 => "登录失败：服务器不接受此 Windows 账号。请改用 SQL Server 身份验证，或联系管理员。",
+            18470 or 18486 => "登录失败：该账号已被停用或锁定，请联系管理员。",
+            18487 or 18488 => "登录失败：密码已过期或必须修改，请先修改密码。",
+            4060 => $"无法打开数据库{First(" ")}：数据库不存在，或该账号无权访问。",
+            -2 when message.StartsWith("Connection", StringComparison.OrdinalIgnoreCase) => "连接服务器超时。请检查服务器名称和网络，然后重试。",
+            -2 => "执行超时，操作没有在规定时间内完成。",
+            _ when message.StartsWith("A transport-level error", StringComparison.Ordinal) => "与服务器的连接已中断。请检查网络，然后重新连接。",
+            // Errors of the network or of the client: the number depends on the protocol, so the text decides too.
+            _ when message.Contains("error: 50 ", StringComparison.Ordinal) => "找不到或无法启动这个 LocalDB 实例。请检查实例名称。",
+            _ when message.Contains("error: 26 ", StringComparison.Ordinal) => "找不到指定的 SQL Server 实例。请检查服务器名和实例名，并确认 SQL Server Browser 服务已启动。",
+            2 or 53 or 258 or 1225 or 10060 or 10061 or 11001 => "无法连接到 SQL Server。请检查服务器名称是否正确、SQL Server 服务是否已启动，以及是否允许远程连接。",
+            _ when message.Contains("error occurred while establishing a connection", StringComparison.Ordinal) => "无法连接到 SQL Server。请检查服务器名称是否正确、SQL Server 服务是否已启动，以及是否允许远程连接。",
             245 or 8114 => "值的类型不符，无法转换。" + (names.Length > 0 ? "数据库提示：" + message : ""),
             _ => null
         };

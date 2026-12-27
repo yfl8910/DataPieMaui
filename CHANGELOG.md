@@ -12,7 +12,7 @@ Changes since 3.1.0, to be included in the next version.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched.
 - Simpler pages for the SQL designer, new connections, and database migration.
-- Common errors appear in the language of the interface and say what to do, including common SQL Server errors.
+- Common errors appear in the language of the interface and say what to do, including common SQL Server errors and failed connections.
 
 ### SQL queries
 

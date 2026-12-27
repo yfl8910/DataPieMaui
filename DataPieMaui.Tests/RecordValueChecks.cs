@@ -174,6 +174,26 @@ internal static class RecordValueChecks
             return Task.CompletedTask;
         });
 
+        await test("Failed connections to SQL Server are explained in Chinese", () =>
+        {
+            foreach (var (number, message, expected) in new[]
+            {
+                (18456, "Login failed for user 'reader'.", "用户名或密码不正确，或该账号无权登录（reader）"), (18456, "Login failed for user ''.", "无权登录。"),
+                (18488, "Login failed for user 'reader'. Reason: The password of the account must be changed.", "修改密码"),
+                (4060, "Cannot open database \"Sales\" requested by the login. The login failed.", "无法打开数据库 Sales"),
+                (-2, "Connection Timeout Expired. The timeout period elapsed.", "连接服务器超时"), (-2, "Execution Timeout Expired. The timeout period elapsed.", "执行超时"),
+                (2, "(provider: Named Pipes Provider, error: 40 - Could not open a connection to SQL Server)", "无法连接到 SQL Server"),
+                (0, "A network-related or instance-specific error occurred while establishing a connection to SQL Server. (provider: TCP Provider, error: 0 - No such host is known.)", "无法连接到 SQL Server"),
+                (10054, "A transport-level error has occurred when receiving results from the server. (provider: TCP Provider, error: 0)", "连接已中断"),
+                (-1, "(provider: SQL Network Interfaces, error: 26 - Error Locating Server/Instance Specified)", "找不到指定的 SQL Server 实例")
+            }) Check(DatabaseMessages.SqlServer(number, message)?.Contains(expected) == true, number + " " + message + ": " + DatabaseMessages.SqlServer(number, message));
+            Check(DatabaseMessages.SqlServer(50000, "Order error: 400 items") == null, "An error of a procedure must stay as it is");
+            foreach (var (server, expected) in new[] { ("127.0.0.1,1", "无法连接到 SQL Server"), (@"(localdb)\DataPieMissing", "LocalDB") })
+                try { using var connection = new SqlConnection($"Server={server};Integrated Security=true;Connect Timeout=5;TrustServerCertificate=true"); connection.Open(); throw new Exception("Connected to " + server); }
+                catch (SqlException ex) { Check(DatabaseMessages.Chinese(ex).Contains(expected), server + ": " + ex.Errors[0].Number + " " + ex.Errors[0].Message); }
+            return Task.CompletedTask;
+        });
+
         if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("SQL Server explains frequent errors in Chinese and compares days", () =>
         {
             string name = "DataPieValues_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
@@ -201,6 +221,10 @@ internal static class RecordValueChecks
                     session.Search(new[] { new SearchCondition(field, "2026-01-05") }); Check(session.Data.Rows.Count == 1, "Search on " + field);
                     session.SearchAdvanced(Filter(field, "NotEquals", "2026-01-05")); Check(session.Data.Rows.Count == 1, "Advanced search on " + field);
                 }
+                foreach (var (wrong, expected) in new[] { (new SqlConnectionStringBuilder(server) { InitialCatalog = "DataPieMissing", Pooling = false }, "无法打开数据库 DataPieMissing"),
+                    (new SqlConnectionStringBuilder(server) { IntegratedSecurity = false, UserID = "DataPieNobody", Password = "wrong", Pooling = false }, "DataPieNobody") })
+                    try { using var connection = new SqlConnection(wrong.ConnectionString); connection.Open(); throw new Exception("Connected"); }
+                    catch (SqlException ex) { Check(DatabaseMessages.Chinese(ex).Contains(expected), DatabaseMessages.Chinese(ex) + " / " + ex.Errors[0].Number + " " + ex.Errors[0].Message); }
                 string file = Path.Combine(folder, "server.csv"); File.WriteAllText(file, "Id,N,Extra\n5,1,x\n");
                 Check(Refused(() => DatabaseOperations.Import(file, "dbo.C", target, false, null, new ImportReadOptions(false, false, true))).Contains("Extra") && DatabaseOperations.Import(file, "dbo.C", target, false, null, default) == 1, "Unknown columns");
             }

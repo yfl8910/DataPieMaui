@@ -33,13 +33,6 @@ namespace DataPieCore
             finally { foreach (string path in temporary) Discard(path); }
         }
 
-        /// <summary>The save dialog creates an empty file. Without this, a failed or refused operation would leave it behind.</summary>
-        public static void DiscardEmpty(string path)
-        {
-            var file = new FileInfo(path);
-            if (file.Exists && file.Length == 0) Discard(path);
-        }
-
         private static void Discard(string path)
         {
             try { File.Delete(path); }

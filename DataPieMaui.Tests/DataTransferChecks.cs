@@ -254,10 +254,6 @@ internal static class DataTransferChecks
                 Check(failed && File.ReadAllText(output) == "previous", "A failed export changed the previous file: " + extension);
             }
             Check(Directory.GetFiles(folder).Length == 3, "A failed export left a temporary file");
-            string empty = Path.Combine(folder, "empty.xlsx"), used = Path.Combine(folder, "旧文件.csv");
-            File.WriteAllText(empty, "");
-            OutputFile.DiscardEmpty(empty); OutputFile.DiscardEmpty(used); OutputFile.DiscardEmpty(Path.Combine(folder, "missing.xlsx"));
-            Check(!File.Exists(empty) && File.Exists(used), "Only the empty file of the save dialog should be removed");
             return Task.CompletedTask;
         });
         await test("Multi-sheet MiniExcel export", () =>
