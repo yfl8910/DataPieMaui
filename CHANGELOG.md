@@ -12,11 +12,13 @@ Changes since 3.1.0, to be included in the next version.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched.
 - The window remembers its size, its place and whether it was maximized. The first time it opens in the middle of the screen, no longer partly hidden by the taskbar.
+- Hidden navigation, object and table lists and the height of the SQL editor are remembered. The buttons of the SQL page fit on one line at the default window size.
 - Simpler pages for the SQL designer, new connections, and database migration.
 - Common errors appear in the language of the interface and say what to do, including common SQL Server errors, failed connections, and problems with files and folders.
 
 ### SQL queries
 
+- Creating a table from Excel, editing saved SQL, and editing the definition of a view or procedure now have syntax colors, line numbers, and find and replace (Ctrl+F).
 - Typing in long SQL no longer lags: with 1,000 lines, each key takes about 0.15 s instead of about 2 s.
 - When the SQL in the editor cannot be saved on this computer, the page says so and it is tried again later. Very long SQL is saved as well.
 - SQL Server scripts with `GO` can be run directly, including repeats such as `GO 5`.
@@ -28,6 +30,7 @@ Changes since 3.1.0, to be included in the next version.
 
 ### Import and export
 
+- After **Table from Excel** has created a table, the import page can be opened with the new table, the file and the worksheet already chosen, even if you renamed the table.
 - **Formatted** Excel export shows decimals with thousands separators and two decimal places, and keeps the header row in place with filters. Columns and rows are compact, and long headers use two lines. Choose a style: **Compact** for the screen, **Report** for printing and sending, with long text shown in full, or **Grid** with a border around each cell. Printing on A4 repeats the header and fits all columns on one page; very wide tables continue on further pages. Only the display changes; full values are kept. The choice is remembered.
 - After an export, **Open file** or **Open folder** opens the result.
 - CSV files from **Batch export** and query results are now saved in UTF-8, so rare characters and emoji no longer turn into question marks. For GBK, use **Custom export**.

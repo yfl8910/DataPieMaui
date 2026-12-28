@@ -13,7 +13,14 @@
     </div>
 </div>
 <div class="table-design-sql">
-    <label>@L("SQL editor", "SQL 编辑器")<textarea class="sql-editor" @bind="Form.CreateTableSql" @bind:event="oninput" spellcheck="false" placeholder="@L("Generate CREATE TABLE SQL from an Excel worksheet", "根据 Excel 工作表生成 CREATE TABLE 语句")"></textarea></label>
+    @if (Form.CreatedTable is { Imported: false } created && Database.Schema?.Tables.Any(table => TableSelection.Key(table, Type) == created.Key) == true)
+    {
+        <div class="callout callout-action" role="status" data-table-created>
+            <span>@L($"Table {created.Label} was created without data.", $"已创建表 {created.Label}，尚未导入数据。")</span>
+            <button data-import-created @onclick="() => ImportCreated(created)">@L($"Import worksheet {created.Sheet}…", $"导入工作表“{created.Sheet}”的数据…")</button>
+        </div>
+    }
+    <div class="sql-field"><span class="field-label">@L("SQL editor", "SQL 编辑器")</span><SqlCodeEditor Value="@Form.CreateTableSql" SaveValue="SaveSql" Placeholder="@L("Generate CREATE TABLE SQL from an Excel worksheet", "根据 Excel 工作表生成 CREATE TABLE 语句")" /></div>
     <details class="table-design-notes"><summary>@L("Type inference and creation notes", "类型推断和建表说明")</summary><p class="muted">@L("Types are inferred from the first 1,000 data rows after the header; blank cells and whitespace-only text are ignored. Later rows may require wider types or text lengths. Review the SQL before creating the table. Text stays text; mixed or empty columns use text. An Id column defaults to an auto-incrementing primary key (case-insensitive); edit the SQL to change this. Generated SQL does not replace existing tables. This operation creates the structure only.", "系统根据表头后的前 1,000 行推断类型，忽略空单元格和纯空白文本。后续行可能需要更大的数值范围或文本长度，请在建表前检查 SQL。文本列、混合类型列和空列均使用文本类型。Id 列默认设为自增主键（不区分大小写），可在 SQL 中调整。此操作仅创建表结构，已有表会保留。")</p></details>
     @if (IsStaleDraft)
     {
@@ -27,6 +34,13 @@
         && Form.GeneratedTableSql is { } source
         && (source.File != Form.CreateTablePath || source.Sheet != Form.CreateTableSheet);
 
+    private void SaveSql(string value) { Form.CreateTableSql = value; StateHasChanged(); }
+    /// <summary>Opens the import page with the new table and its file. Nothing is imported yet.</summary>
+    public void ImportCreated(CreatedTable created)
+    {
+        (Form.ImportTable, Form.ImportPath, Form.ImportOptions.Batch) = (created.Key, created.File, false);
+        Workspace.Navigate("Import");
+    }
     public Task BrowseAsync() => RunAsync("Read Excel worksheets", async watch =>
     {
         var path = await Desktop.OpenAsync(".xlsx", ".xls");
@@ -52,6 +66,7 @@
             ("Canceled. The SQL was not changed.", "已取消，SQL 保持不变。"));
         Form.CreateTableSql = sql;
         Form.GeneratedTableSql = (path, sheet, sql);
+        Form.CreatedTable = null;
         State.SetStatus($"SQL generated in {watch.Elapsed.TotalSeconds:F1} s. Review it before creating the table.", $"已生成 SQL，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，请检查后再创建表。");
     });
     public Task CreateAsync() => RunAsync("Create table", async watch =>
@@ -59,7 +74,9 @@
         Database.EnsureWritable();
         var sql = Required(Form.CreateTableSql, L("Generate and review the SQL first.", "请先生成并检查 SQL。"));
         bool stale = IsStaleDraft;
-        string source = stale && Form.GeneratedTableSql is { } generated ? $"{Path.GetFileName(generated.File)} / {generated.Sheet}" : "";
+        var from = Form.GeneratedTableSql;
+        string source = stale && from is { } generated ? $"{Path.GetFileName(generated.File)} / {generated.Sheet}" : "";
+        var existing = Database.Schema!.Tables.Select(table => TableSelection.Key(table, Type)).ToHashSet();
         string english = (stale ? $"This draft was generated from {source}.\n\n" : "")
             + $"Execute the SQL shown in the editor against {State.Connection}?";
         string chinese = (stale ? $"当前草稿来自 {source}。\n\n" : "")
@@ -73,6 +90,9 @@
         try
         {
             await Context.RefreshSchemaAsync();
+            // The SQL may have been edited, so the new table is found by comparing.
+            var added = Database.Schema!.Tables.Where(table => !existing.Contains(TableSelection.Key(table, Type)) && sql.Contains(table.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
+            Form.CreatedTable = added.Length == 1 && from is { } origin ? new(origin.File, origin.Sheet, TableSelection.Key(added[0], Type), TableSelection.Label(added[0], Type)) : null;
         }
         catch (Exception ex)
         {

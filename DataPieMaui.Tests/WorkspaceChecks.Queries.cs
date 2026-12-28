@@ -124,7 +124,7 @@ internal static partial class WorkspaceChecks
             await renderer.Dispatcher.InvokeAsync(async () =>
             {
                 await queryPage.PreviewTextAsync("SELECT * FROM Items");
-                (workbench.ObjectKind, workbench.Search, workbench.Collapsed, workbench.Design, workbench.DesignerOpen, workbench.DesignSchema) = ("Table", "", true, new(), true, context.Database.Schema);
+                (workbench.ObjectKind, workbench.Search, context.Panels.Hidden, workbench.Design, workbench.DesignerOpen, workbench.DesignSchema) = ("Table", "", DataPieMaui.Services.Shared.SidePanels.SqlTables, new(), true, context.Database.Schema);
                 try
                 {
                     var (id, _) = await renderer.Mount<CascadingValue<WorkspaceController>>(new()
@@ -135,7 +135,7 @@ internal static partial class WorkspaceChecks
                     Task Click(string attribute, string value) => renderer.Fire(id, attribute, value, "onclick", new MouseEventArgs());
                     Check(context.Results.Current!.RowCount > 0 && !workbench.DesignResults, "Earlier results are shown in the designer");
                     await Click("data-show-tables", "True");
-                    Check(!workbench.Collapsed, "The table list did not open");
+                    Check(!context.Panels.IsHidden(DataPieMaui.Services.Shared.SidePanels.SqlTables), "The table list did not open");
                     await Click("data-add-table", key);
                     Check(workbench.Design.Tables.Single().Name == "Items", "The table was not added");
                     await Click("data-toggle-results", "True");
@@ -145,7 +145,7 @@ internal static partial class WorkspaceChecks
                     await context.SqlRuns.PreviewDesignAsync("SELECT Id FROM Items", (en, _) => en);
                     Check(workbench.DesignResults && context.Results.Current!.RowCount > 0, "A preview did not show its results");
                 }
-                finally { (workbench.ObjectKind, workbench.Collapsed, workbench.Design, workbench.DesignerOpen, workbench.DesignResults) = (kind, false, new(), false, false); }
+                finally { (workbench.ObjectKind, context.Panels.Hidden, workbench.Design, workbench.DesignerOpen, workbench.DesignResults) = (kind, default, new(), false, false); }
             });
         });
         await test("SQL object templates list table and view columns", async () =>

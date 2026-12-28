@@ -3,9 +3,9 @@
 @inherits WorkspacePageBase
 @implements IDisposable
 <div class="sql-workbench @(ExpandDesigner ? "sql-designer-expanded" : "") @(ExpandEditor ? "sql-editor-expanded" : "")">
-    <aside class="sql-object-panel @(Workbench.Collapsed ? "collapsed" : "")">
-        <div class="sql-object-heading"><strong hidden="@Workbench.Collapsed">@L("Tables and views", "表与视图")</strong><button @onclick="() => Workbench.Collapsed = !Workbench.Collapsed" aria-label="@L("Toggle objects", "展开或收起对象")" aria-expanded="@Aria(!Workbench.Collapsed)"><Icon Name="Panel" /></button></div>
-        @if (!Workbench.Collapsed)
+    <aside class="sql-object-panel @(TablesHidden ? "collapsed" : "")">
+        <div class="sql-object-heading"><strong hidden="@TablesHidden">@L("Tables and views", "表与视图")</strong><button @onclick="() => Context.Panels.Toggle(SidePanels.SqlTables)" aria-label="@L("Toggle objects", "展开或收起对象")" aria-expanded="@Aria(!TablesHidden)"><Icon Name="Panel" /></button></div>
+        @if (!TablesHidden)
         {
             <input type="search" aria-label="@L("Search objects", "搜索对象")" placeholder="@L("Search tables and views", "搜索表与视图")" @bind="Workbench.Search" @bind:event="oninput" />
             <div class="sql-object-tabs">
@@ -52,7 +52,7 @@
             <button disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" @onclick="FormatSql">@L("Format", "格式化")</button>
             <button disabled="@string.IsNullOrWhiteSpace(Form.Sql)" @onclick="CopySqlAsync">@L("Copy", "复制 SQL")</button>
             <button data-saved-sql-open disabled="@QueryBusy" title="@L("Choose a saved statement, fill in its values, and run it", "选择保存的语句，填写参数后运行")" @onclick="OpenSavedSqlAsync">@L("Saved SQL", "常用 SQL")</button>
-            <details class="sql-more"><summary><span aria-hidden="true" class="sql-more-dots">⋯</span>@L("More", "更多")<span class="sql-more-chevron" aria-hidden="true"></span></summary><div>
+            <details class="sql-more"><summary>@L("More", "更多")<span class="more-chevron" aria-hidden="true"></span></summary><div>
                 <div class="sql-menu-group" role="group" aria-label="@L("Generate SQL templates", "生成 SQL 模板")">
                     <button disabled="@(QueryBusy || SelectedObject == null)" @onclick='() => GenerateSelectedAsync("SELECT")'>@L("Generate SELECT", "生成 SELECT")</button>
                     <button disabled="@(QueryBusy || SelectedObject?.Kind != "Table")" @onclick='() => GenerateSelectedAsync("UPDATE")'>@L("Generate UPDATE", "生成 UPDATE")</button>
@@ -77,13 +77,13 @@
         }
         @if (Workbench.DesignerOpen)
         {
-            <SqlDesigner Design="Workbench.Design" Provider="@Type" OnShowTables="@(Workbench.Collapsed ? EventCallback.Factory.Create(this, () => Workbench.Collapsed = false) : default)"
+            <SqlDesigner Design="Workbench.Design" Provider="@Type" OnShowTables="@(TablesHidden ? EventCallback.Factory.Create(this, () => Context.Panels.Toggle(SidePanels.SqlTables)) : default)"
                          Busy="QueryBusy" OnApply="Context.SqlObjects.ApplyDesignAsync" OnPreview="sql => Context.SqlRuns.PreviewDesignAsync(sql, L)" OnClose="ToggleDesigner" />
             @if (Workbench.Error != null) { <p class="callout danger">@Workbench.Error</p> }
         }
         else
         {
-        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveEditorSql" Busy="QueryBusy" OnRun="RunEditorAsync"
+        <SqlCodeEditor Value="@Form.Sql" SaveValue="SaveEditorSql" Placeholder="@L("Write SQL, or double-click a table.", "输入 SQL，或双击左侧表名。")" Busy="QueryBusy" OnRun="RunEditorAsync"
                        OnSelection="selected => hasSelection = selected" OnNew="NewQuery" OnFile="save => save ? SaveFileAsync() : OpenFileAsync()" Suggest="Context.SqlCompletion.SuggestAsync" @ref="editor" />
         }
         @if (!Workbench.DesignerOpen && !ExpandEditor)
@@ -230,6 +230,7 @@
     private static string RowText(QueryResultSnapshot result) => result.TotalRows.ToString("N0") + (result.HasFullResult ? "" : "+");
     private bool HideResults => Workbench.DesignerOpen && !Workbench.DesignResults;
     private bool ExpandDesigner => HideResults || Workbench.DesignerOpen && Workbench.Tab == "results" && !HasRows;
+    private bool TablesHidden => Context.Panels.IsHidden(SidePanels.SqlTables);
     private bool ExpandEditor => !Workbench.DesignerOpen && Workbench.Tab == "results" && !HasRows;
     private bool QueryBusy => State.Busy || Context.Preview.IsRunning;
     private DBUtil.DbSchema? shownSchema;

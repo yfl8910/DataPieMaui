@@ -25,15 +25,17 @@
 <div class="sql-code-box">
     <div class="sql-line-numbers" aria-hidden="true">@for (int i = 1; i <= lines; i++) { <span>@i</span> }</div>
     <div class="sql-code-layer">
-        <pre aria-hidden="true">@if (Value.Length <= 100000) { foreach (var line in drawn.Update(Value)) { <span @key="line.Number">@line.Html</span> } } else { @Value }</pre>
-        <textarea @ref="input" class="sql-code-input" aria-label="@L("SQL editor", "SQL 编辑器")" wrap="off" spellcheck="false" autocomplete="off" disabled="@Busy"
-                  value="@Value" @oninput="Changed" @onkeydown="Key" placeholder="@L("Write SQL, or double-click a table.", "输入 SQL，或双击左侧表名。")"></textarea>
+        <pre aria-hidden="true">@if (Value.Length <= 100000) { foreach (var line in drawn.Update(Value.Replace("\r\n", "\n"))) { <span @key="line.Number">@line.Html</span> } } else { @Value }</pre>
+        <textarea @ref="input" class="sql-code-input" aria-label="@(Label ?? L("SQL editor", "SQL 编辑器"))" wrap="off" spellcheck="false" autocomplete="off" disabled="@Busy"
+                  value="@Value" @oninput="Changed" @onkeydown="Key" placeholder="@Placeholder"></textarea>
     </div>
 </div>
 @code {
     [Parameter] public string Value { get; set; } = "";
     [Parameter] public Action<string>? SaveValue { get; set; }
     [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
     [Parameter] public EventCallback OnRun { get; set; }
     /// <summary>Raised for Ctrl+O (false) and Ctrl+S (true).</summary>
     [Parameter] public EventCallback<bool> OnFile { get; set; }

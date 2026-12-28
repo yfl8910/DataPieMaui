@@ -106,7 +106,6 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .import-target-options button > span:first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .import-target-options button > span:last-child:not(:only-child) { flex-shrink: 0; font-size: 12px; }
 hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
-.sql-editor { font-family: Consolas, monospace; min-height: 230px; resize: vertical; line-height: 1.6; tab-size: 4; }
 .export-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .export-toolbar input[type=search] { flex: 1; min-width: 0; }
 .export-toolbar > span, .export-toolbar > button { flex: none; white-space: nowrap; }
@@ -211,7 +210,6 @@ dt { color: var(--muted); } dd { margin: 0; }
 .definition-dialog { width: min(850px, 90vw); }
 .definition-dialog h2 { overflow-wrap: anywhere; }
 .schema-definition pre { max-height: 50vh; overflow: auto; background: var(--bg); padding: 14px; border: 1px solid var(--border); border-radius: 6px; font: 12px/1.6 Consolas, monospace; tab-size: 4; }
-.definition-editor { height: 38vh; min-height: 180px; font: 13px/1.6 Consolas, monospace; white-space: pre; overflow: auto; tab-size: 4; }
 .definition-target { overflow-wrap: anywhere; }
 .definition-diff { max-height: 38vh; overflow: auto; border: 1px solid var(--border); padding: 12px; font: 12px/1.6 Consolas, monospace; }
 .definition-diff .removed { background: var(--removed); color: var(--removed-text); }
@@ -307,6 +305,8 @@ dt { color: var(--muted); } dd { margin: 0; }
 .structure-index-columns > div { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 8px; width: 100%; }
 .object-browser-more { position:relative; }
 .object-browser-more summary { display:flex; align-items:center; cursor:pointer; padding:5px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; min-height:30px; }
+.more-chevron { flex:none; width:6px; height:6px; margin-left:8px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translate(-1px,-1px); }
+details[open] > summary > .more-chevron { transform:rotate(225deg) translate(-1px,-1px); }
 .object-browser-more > div { position:absolute; right:0; top:calc(100% + 5px); z-index:12; width:170px; padding:6px; background: var(--surface); border:1px solid var(--border); border-radius:9px; box-shadow:0 8px 24px #2330431a; }
 .object-browser-more > div > button { display:block; width:100%; text-align:left; border:0; background:transparent; }
 .object-browser-note { font-size:12px; color:var(--muted); margin:8px 0; }
@@ -476,5 +476,4 @@ dt { color: var(--muted); } dd { margin: 0; }
 .saved-sql-detail mark { padding: 0 2px; border-radius: 3px; background: var(--green-soft); color: var(--green); }
 .saved-sql-detail mark.missing { background: var(--warn-soft); color: var(--warn-text); }
 .app-dialog .saved-sql-missing { min-height: 20px; color: var(--warn-text); }
-.app-dialog label.saved-sql-field { margin: 14px 0 0; }
-.saved-sql-field textarea { width: 100%; font: 13px/1.6 Consolas, monospace; resize: vertical; }
+.app-dialog .saved-sql-field { margin: 14px 0 0; }

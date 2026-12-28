@@ -7,16 +7,16 @@
 @{
     var (selected, preview) = (Browser.Selected, Browser.Preview);
 }
-<div class="object-browser @(Context.ObjectBrowser.SidebarHidden ? "sidebar-hidden" : "")">
+<div class="object-browser @(ListHidden ? "sidebar-hidden" : "")">
     <aside class="object-browser-sidebar">
         <div class="object-browser-sidebar-heading">
-            @if (!Context.ObjectBrowser.SidebarHidden) { <strong>@L("Data source", "数据源")</strong> }
-            <button type="button" class="object-browser-toggle" aria-controls="object-browser-list-panel" aria-expanded="@Aria(!Context.ObjectBrowser.SidebarHidden)"
-                    title="@(Context.ObjectBrowser.SidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
-                    aria-label="@(Context.ObjectBrowser.SidebarHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
-                    @onclick="() => Context.ObjectBrowser.SidebarHidden = !Context.ObjectBrowser.SidebarHidden"><Icon Name="Panel" /></button>
+            @if (!ListHidden) { <strong>@L("Data source", "数据源")</strong> }
+            <button type="button" class="object-browser-toggle" aria-controls="object-browser-list-panel" aria-expanded="@Aria(!ListHidden)"
+                    title="@(ListHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
+                    aria-label="@(ListHidden ? L("Show objects", "展开对象列表") : L("Hide objects", "隐藏对象列表"))"
+                    @onclick="() => Context.Panels.Toggle(SidePanels.Objects)"><Icon Name="Panel" /></button>
         </div>
-        <div id="object-browser-list-panel" hidden="@Context.ObjectBrowser.SidebarHidden">
+        <div id="object-browser-list-panel" hidden="@ListHidden">
             <div class="object-browser-source-row">
                 <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
                 @if (Type == DatabaseTypes.SQLite) { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button>
@@ -76,7 +76,7 @@
                 <button @onclick="Browser.ExportSelectedTableAsync" disabled="@Browser.AwaitingPreview">@L("Export Excel", "导出 Excel")</button>
                 <button class="danger" @onclick="Browser.ClearSelectedTableAsync" disabled="@Database.IsReadOnly">@L("Clear Data", "清空数据")</button>
                 <details class="object-browser-more">
-                    <summary>@L("More", "更多")</summary>
+                    <summary>@L("More", "更多")<span class="more-chevron" aria-hidden="true"></span></summary>
                     <div>
                         <button @onclick="Browser.EditSelectedTableAsync">@L("Query&Edit", "查询并编辑")</button>
                         <button @onclick="Browser.ToggleStructureAsync" aria-expanded="@Aria(Browser.ShowStructure)" aria-controls="table-structure" disabled="@State.Busy">@(Browser.ShowStructure ? L("Hide structure", "隐藏结构") : L("Show structure", "显示结构"))</button>
@@ -138,6 +138,7 @@
     </section>
 </div>
 @code {
+    private bool ListHidden => Context.Panels.IsHidden(SidePanels.Objects);
     private readonly ObjectIndex index = new();
     public ObjectBrowserSession Browser => field ??= new(Workspace);
     protected override Task OnParametersSetAsync() => Browser.BindAsync();

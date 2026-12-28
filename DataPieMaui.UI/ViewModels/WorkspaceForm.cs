@@ -12,6 +12,9 @@ public sealed class WorkspaceForm
     public string CreateTableSql { get; set; } = "";
     internal (string File, string Sheet, string Sql)? GeneratedTableSql { get; set; }
     public string[] CreateTableSheets { get; set; } = [];
+    public Services.Shared.CreatedTable? CreatedTable { get; set; }
+    /// <summary>The worksheet to import when the table was created from it. Otherwise the worksheet named like the table is used.</summary>
+    public string? ImportWorksheet => !ImportOptions.Batch && CreatedTable is { } created && created.IsFor(ImportPath, ImportTable) ? created.Sheet : null;
 
     public string ProcedureTab { get; set; } = "WithoutParameters";
     public string ProcedureSearch { get; set; } = "";

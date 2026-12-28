@@ -8,7 +8,7 @@ internal static class ImportReview
 {
     /// <summary>Describes a file, or every file of a folder. A file that cannot be read shows why, without hiding the others.</summary>
     public static string Describe(string source, bool folder, TableStruct table, string provider, ImportReadOptions options,
-        Func<string, string, string> text, CancellationToken cancellation)
+        Func<string, string, string> text, CancellationToken cancellation, string? worksheet = null)
     {
         string[] files = folder ? ImportFiles.GetFiles(source).Select(file => file.FullName).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray() : [source];
         var target = table.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -23,7 +23,7 @@ internal static class ImportReview
             try
             {
                 // The import ignores spaces around names, too.
-                var names = ReadNames(file, table.Name, options, cancellation).Select(name => target.Contains(name) ? name : name.Trim()).ToArray();
+                var names = ReadNames(file, worksheet ?? table.Name, options, cancellation).Select(name => target.Contains(name) ? name : name.Trim()).ToArray();
                 var unmatched = names.Where(name => !target.Contains(name)).ToArray();
                 return Path.GetFileName(file) + "\n" + text("Matching names: ", "匹配字段名：") + string.Join(", ", names.Where(target.Contains))
                     + (unmatched.Length == 0 ? "" : "\n" + text("Unmatched source fields: ", "未匹配的源字段：") + string.Join(", ", unmatched));

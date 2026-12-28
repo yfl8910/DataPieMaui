@@ -1,8 +1,10 @@
 // Drag the bar between the SQL editor and its results. The height lives on the root element,
-// so it survives page switches and Blazor re-renders.
+// so it survives page switches and Blazor re-renders. It is remembered for the next start.
 (() => {
     const root = document.documentElement;
     const name = "--sql-editor-height";
+    const save = value => { try { value ? localStorage.setItem(name, value) : localStorage.removeItem(name); } catch { } };
+    try { if (/^\d+px$/.test(localStorage.getItem(name) ?? "")) root.style.setProperty(name, localStorage.getItem(name)); } catch { }
     const setHeight = (bar, height) => {
         const available = bar.parentElement.clientHeight;
         root.style.setProperty(name, `${Math.round(Math.max(80, Math.min(height, available - 220)))}px`);
@@ -20,14 +22,15 @@
         if (drag?.id === event.pointerId) setHeight(drag.bar, drag.height + event.clientY - drag.y);
     });
     for (const type of ["pointerup", "pointercancel"])
-        document.addEventListener(type, event => { if (drag?.id === event.pointerId) drag = null; });
+        document.addEventListener(type, event => { if (drag?.id !== event.pointerId) return; drag = null; save(root.style.getPropertyValue(name)); });
     document.addEventListener("dblclick", event => {
-        if (event.target.closest?.(".sql-splitter")) root.style.removeProperty(name);
+        if (event.target.closest?.(".sql-splitter")) { root.style.removeProperty(name); save(null); }
     });
     document.addEventListener("keydown", event => {
         if (!event.target.matches?.(".sql-splitter") || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
         event.preventDefault();
         setHeight(event.target, editorHeight(event.target) + (event.key === "ArrowDown" ? 24 : -24));
+        save(root.style.getPropertyValue(name));
     });
 })();
 
@@ -39,7 +42,7 @@ dataPie.sqlEditor = (() => {
     list.className = "sql-suggestions";
     list.setAttribute("role", "listbox");
     list.hidden = true;
-    let current = null, owner = null, items = [], from = 0, active = 0, caret = 0, request = 0, inserting = false;
+    let owner = null, items = [], from = 0, active = 0, caret = 0, request = 0, inserting = false;
 
     const selection = input => {
         const text = input.value.slice(input.selectionStart, input.selectionEnd);
@@ -294,10 +297,14 @@ dataPie.sqlEditor = (() => {
         if (!list.hidden && (input.selectionStart !== input.selectionEnd || input.selectionStart < from)) hide();
     });
     addEventListener("resize", hide);
-    // Works anywhere on the query page, except behind a dialog.
+    // The editor in the open dialog, or else the one on the page.
+    const shown = () => [...(document.querySelector("#workspace-dialog:modal") ?? document.querySelector("dialog:modal") ?? document).querySelectorAll(".sql-code-input")]
+        .find(input => editors.has(input) && input.offsetParent && !input.closest("[inert]"));
+    // Works anywhere on the page or dialog that shows an editor.
     document.addEventListener("keydown", event => {
-        if (!event.ctrlKey || event.shiftKey || event.altKey || !["KeyT", "KeyF", "KeyH"].includes(event.code) || !current?.isConnected || !current.offsetParent
-            || current.closest("[inert]") || document.querySelector("dialog:modal")) return;
+        if (!event.ctrlKey || event.shiftKey || event.altKey || !["KeyT", "KeyF", "KeyH"].includes(event.code)) return;
+        const current = shown();
+        if (!current) return;
         event.preventDefault();
         hide();
         if (event.code !== "KeyT") return find(current, event.code === "KeyH");
@@ -305,7 +312,6 @@ dataPie.sqlEditor = (() => {
     });
     return {
         attach(input, component) {
-            current = input;
             if (!input || editors.has(input)) return;
             editors.set(input, { component, selected: false });
             input.setAttribute("aria-autocomplete", "list");

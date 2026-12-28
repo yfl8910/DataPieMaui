@@ -17,6 +17,7 @@ public sealed class WorkspaceContext
     public SqlWorkbenchState SqlWorkbench { get; } = new();
     public WorkspaceForm Form { get; }
     public ObjectBrowserState ObjectBrowser { get; } = new();
+    public PanelLayout Panels { get; } = new();
     public WorkspaceDialogs Dialogs { get; } = new();
     /// <summary>Results of the SQL query shown in the editor.</summary>
     public QueryResultSession Results => SqlWorkbench.Queries.Active.Results;

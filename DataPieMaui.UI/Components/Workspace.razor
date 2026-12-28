@@ -4,8 +4,8 @@
 
 <CascadingValue Name="UiLanguage" Value="language">
 <div class="workspace-shell" lang="@language">
-    <div class="workspace-body @(navigationCollapsed ? "navigation-hidden" : "")" inert="@(Controller.Context.Dialogs.Current is not null)">
-        <aside class="sidebar" id="workspace-navigation" hidden="@navigationCollapsed">
+    <div class="workspace-body @(NavigationHidden ? "navigation-hidden" : "")" inert="@(Controller.Context.Dialogs.Current is not null)">
+        <aside class="sidebar" id="workspace-navigation" hidden="@NavigationHidden">
             <div class="brand"><span class="brand-icon">D</span><div>DataPie<span>@L("Workspace", "数据库工作台")</span></div></div>
             <nav class="workspace-nav" aria-label="@L("Workspace sections", "工作台导航")">
                 @foreach (var item in navigation)
@@ -19,10 +19,10 @@
         <div class="workspace-main">
             <header class="topbar">
                 <div class="workspace-title">
-                    <button type="button" class="navigation-toggle" @onclick="() => navigationCollapsed = !navigationCollapsed"
-                            aria-controls="workspace-navigation" aria-expanded="@(navigationCollapsed ? "false" : "true")"
-                            aria-label="@(navigationCollapsed ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))"
-                            title="@(navigationCollapsed ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))"><Icon Name="Panel" /></button>
+                    <button type="button" class="navigation-toggle" @onclick="() => Controller.Context.Panels.Toggle(SidePanels.Navigation)"
+                            aria-controls="workspace-navigation" aria-expanded="@(NavigationHidden ? "false" : "true")"
+                            aria-label="@(NavigationHidden ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))"
+                            title="@(NavigationHidden ? L("Show navigation", "展开主菜单") : L("Hide navigation", "隐藏主菜单"))"><Icon Name="Panel" /></button>
                     <strong>@(Tabs.Active is { } active ? TabTitle(active) : Title)</strong>
                 </div>
                 <span class="connection-pill" title="@ConnectionLabel"><i class="@(Controller.Context.State.IsConnected ? "connected" : "")"></i><span>@ConnectionLabel</span>@if (ActiveReadOnly) { <b class="read-only-badge">@L("Read-only", "只读")</b> }</span>
@@ -133,7 +133,7 @@
     }
     private string language = "en";
     private bool disposed;
-    private bool navigationCollapsed;
+    private bool NavigationHidden => Controller.Context.Panels.IsHidden(SidePanels.Navigation);
     private bool hasRenderedTabs;
     private LoggedErrorBoundary? boundary;
     private WorkspaceTabs Tabs => Controller.Tabs;

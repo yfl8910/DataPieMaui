@@ -24,6 +24,7 @@ else
 {
     <p class="muted" data-source-missing role="status">@(source.Pending ? L("Looking for this path…", "正在查找这个路径…") : Form.Batch ? L("This folder was not found. Check the path or browse for it.", "找不到这个文件夹，请检查路径或重新选择。") : L("This file was not found. Check the path or browse for it.", "找不到这个文件，请检查路径或重新选择。"))</p>
 }
+@if (Worksheet != null) { <p class="muted" data-worksheet>@L($"Worksheet to import: {Worksheet}", $"将导入工作表：{Worksheet}")</p> }
 <p class="muted">@L("Auto-generated ID columns are skipped and filled by the database.", "自动生成的 ID 列由数据库填写，导入时会跳过这些列。")</p>
 @if (Form.CanValidateLengths || ReadsXlsx || ReadsCsv)
 {
@@ -61,6 +62,8 @@ else
     [Parameter] public bool Embedded { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public bool CanImport { get; set; } = true;
+    /// <summary>The worksheet that is read when it is not the one named like the table.</summary>
+    [Parameter] public string? Worksheet { get; set; }
     [Parameter] public bool ResumeBatch { get; set; }
     [Parameter] public EventCallback OnBrowse { get; set; }
     [Parameter] public EventCallback OnReview { get; set; }

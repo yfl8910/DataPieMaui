@@ -3,7 +3,6 @@ namespace DataPieMaui.Services.Shared;
 // Query text and history outlive the rendered page. Results stay in the existing disk-backed session.
 public sealed class SqlWorkbenchState
 {
-    public bool Collapsed { get; set; }
     public string ObjectKind { get; set; } = "Table";
     public string Search { get; set; } = "";
     public string SelectedObject { get; set; } = "";

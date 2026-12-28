@@ -41,6 +41,46 @@ internal static partial class WorkspaceChecks
             await workspace.Context.Database.ConnectAsync(workspace.Context.Database.Connection!);
             workspace.Context.Exports.RemoveAll(x => x.Name == "ReviewedOrders");
         });
+        await test("A table created from a worksheet offers the data of that worksheet, even under another name", async () =>
+        {
+            var excel = Path.Combine(root, "created-import.xlsx");
+            MiniExcelLibs.MiniExcel.SaveAs(excel, new Dictionary<string, object>
+            {
+                ["First"] = new[] { new { Other = "wrong sheet" } }, ["Second"] = new[] { new { Code = "001" }, new { Code = "002" } }
+            });
+            var (form, page) = (workspace.Context.Form, new TableDesignPage { Workspace = workspace });
+            (form.CreateTablePath, form.CreateTableSheet, form.CreateTableSql) = (excel, "Second", "");
+            await page.GenerateAsync();
+            form.CreateTableSql = form.CreateTableSql.Replace("\"Second\"", "\"Renamed\"");
+            var pending = page.CreateAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(form.CreatedTable is { Sheet: "Second", Key: "Renamed", Imported: false }, "The created table was not found: " + form.CreatedTable?.Key);
+            form.ImportOptions.Batch = true;
+            page.ImportCreated(form.CreatedTable!);
+            Check(workspace.Context.Section == "Import" && form.ImportTable == "Renamed" && form.ImportPath == excel && form.ImportWorksheet == "Second", "The import page was not prepared");
+            using var db = new SQLiteConnection(connection); db.Open();
+            long Rows() { using var count = new SQLiteCommand("SELECT COUNT(*) FROM Renamed", db); return Convert.ToInt64(count.ExecuteScalar()); }
+            Check(Rows() == 0, "Data was imported without being asked");
+            await new ImportPage { Workspace = workspace }.ImportFileAsync();
+            Check(Rows() == 2 && form.CreatedTable!.Imported, "The worksheet was not imported: " + workspace.Context.State.Status);
+            form.ImportTable = "Items";
+            Check(form.ImportWorksheet == null, "Another table still reads the worksheet of the created one");
+            using (var drop = new SQLiteCommand("DROP TABLE Renamed", db)) drop.ExecuteNonQuery();
+            await workspace.Context.Database.ConnectAsync(workspace.Context.Database.Connection!);
+            workspace.Context.Exports.RemoveAll(x => x.Name == "Renamed");
+            (form.ImportTable, form.ImportPath, form.CreateTableSql, form.CreatedTable) = ("", "", "", null);
+            workspace.Navigate("TableDesign");
+        });
+        await test("Hidden side panels are reported once, so that they can be remembered", () =>
+        {
+            var (panels, saved) = (new DataPieMaui.Services.Shared.PanelLayout(), new List<int>());
+            panels.Changed += value => saved.Add((int)value);
+            panels.Toggle(DataPieMaui.Services.Shared.SidePanels.Navigation);
+            panels.Toggle(DataPieMaui.Services.Shared.SidePanels.SqlTables);
+            panels.Hidden = panels.Hidden;
+            panels.Toggle(DataPieMaui.Services.Shared.SidePanels.Navigation);
+            Check(saved.SequenceEqual([1, 5, 4]) && !panels.IsHidden(DataPieMaui.Services.Shared.SidePanels.Navigation) && panels.IsHidden(DataPieMaui.Services.Shared.SidePanels.SqlTables), string.Join(",", saved));
+            return Task.CompletedTask;
+        });
         await test("Excel SQL types respect INT ranges and UTF-16 length boundaries across all rows", () =>
         {
             var excel = Path.Combine(root, "type-boundaries.xlsx");

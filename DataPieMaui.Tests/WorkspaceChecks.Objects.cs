@@ -17,9 +17,9 @@ internal static partial class WorkspaceChecks
             var schema = new DBUtil.DbSchema();
             state.Bind(schema);
             var selected = new DBUtil.DefinitionObject("Table", "main", "Items");
-            state.Search = "Items"; state.SidebarHidden = true; state.Selected = selected;
+            state.Search = "Items"; state.Selected = selected;
             state.Bind(schema);
-            Check(state.Search == "Items" && state.SidebarHidden && ReferenceEquals(state.Selected, selected), "Returning to the same schema lost browser context");
+            Check(state.Search == "Items" && ReferenceEquals(state.Selected, selected), "Returning to the same schema lost browser context");
             state.Bind(new DBUtil.DbSchema());
             Check(state.Selected == null, "Changing schema retained a stale selected object");
             return Task.CompletedTask;
@@ -44,14 +44,14 @@ internal static partial class WorkspaceChecks
                 Check(html.Contains("object-browser-sidebar") && html.Contains("object-browser-preview") && html.Contains("Hide objects"),
                     "Object browser did not render a collapsible list and inline data preview");
                 workspace.Context.ObjectBrowser.Search = "Items";
-                workspace.Context.ObjectBrowser.SidebarHidden = true;
+                workspace.Context.Panels.Hidden = DataPieMaui.Services.Shared.SidePanels.Objects;
                 var restored = await renderer.RenderComponentAsync<SchemaHarness>(ParameterView.FromDictionary(new Dictionary<string, object?>
                 {
                     ["HostWorkspace"] = workspace
                 }));
                 Check(restored.ToHtmlString().Contains("sidebar-hidden") && restored.ToHtmlString().Contains("value=\"Items\"")
                     && restored.ToHtmlString().Contains("object-browser-preview"), "Recreating the browser did not restore its search, selection and sidebar");
-                workspace.Context.ObjectBrowser.Search = ""; workspace.Context.ObjectBrowser.SidebarHidden = false;
+                workspace.Context.ObjectBrowser.Search = ""; workspace.Context.Panels.Hidden = default;
                 await browser.Browser.ToggleStructureAsync(); browser.Render();
                 html = component.ToHtmlString();
                 Check(html.Contains("Nullable") && html.Contains("Default") && html.Contains("Indexes") && html.Contains("Add column"), "Column metadata or structure actions missing");

@@ -222,6 +222,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         Form.ImportPath = Form.ImportFolder = "";
         Form.CreateTableSql = "";
         Form.GeneratedTableSql = null;
+        Form.CreatedTable = null;
         Context.ClearResults();
         Form.ExportTab = "Table";
         Form.ExportSearch = "";

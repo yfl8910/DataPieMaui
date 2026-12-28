@@ -31,14 +31,14 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
     private readonly Dictionary<(string Connection, string Table, string Folder), BatchImportProgress> batches = new();
     private TableStruct Resolve(TableStruct table) => TableSelection.Resolve(Database.Schema!.Tables, TableSelection.Key(table, Type), Type);
 
-    internal async Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch)
+    internal async Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch, string? worksheet = null)
     {
         long rows = 0;
         await ImportKnownFieldsAsync(readOptions, watch, options => Context.Operations.ImportAsync(cancellation =>
         {
             table = Resolve(table);
             using var access = Database.OpenAccess();
-            rows = DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, table.Name, options, cancellation);
+            rows = DatabaseOperations.Import(path, TableSelection.Key(table, Type), access, validateLengths, worksheet ?? table.Name, options, cancellation);
         }), () => WorkspaceOperationRunner.ImportStopped);
         watch.Stop();
         State.SetStatus($"Import completed · {Plural.Of(rows, "row")} · {watch.Elapsed.TotalSeconds:F1} s.", $"数据导入完成 · 共 {rows:N0} 行 · 耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");

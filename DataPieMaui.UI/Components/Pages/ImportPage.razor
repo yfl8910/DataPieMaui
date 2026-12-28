@@ -13,7 +13,7 @@
             <button class="danger" @onclick="ClearTableAsync" disabled="@(!HasTarget || IsOperationRunning)">@L("Clear data", "清空数据")</button>
         </div>
     </div>
-    <TableImportView Form="Form.ImportOptions" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnReview="ReviewImportAsync" OnComplete="ImportAsync" />
+    <TableImportView Form="Form.ImportOptions" Worksheet="@Form.ImportWorksheet" Embedded="true" Disabled="IsOperationRunning" CanImport="HasTarget" ResumeBatch="HasPendingBatch" OnBrowse="() => BrowseImportAsync(Form.ImportOptions.Batch)" OnReview="ReviewImportAsync" OnComplete="ImportAsync" />
 </section>
 
 @code {
@@ -46,9 +46,10 @@
         bool batch = Form.ImportOptions.Batch;
         string source = batch ? Form.ImportFolder : Form.ImportPath;
         var readOptions = Form.ImportOptions.ReadOptions;
+        var worksheet = Form.ImportWorksheet;
         watch.Start();
         await Database.EnsureColumnsAsync(table);
-        var report = await Context.Operations.ReadFilesAsync(cancellation => ImportReview.Describe(source, batch, table, provider, readOptions, L, cancellation), "Checking the fields…", "正在检查字段…", ("The field check was canceled.", "已取消检查字段。"));
+        var report = await Context.Operations.ReadFilesAsync(cancellation => ImportReview.Describe(source, batch, table, provider, readOptions, L, cancellation, worksheet), "Checking the fields…", "正在检查字段…", ("The field check was canceled.", "已取消检查字段。"));
         State.SetStatus("The fields were checked. Nothing was imported.", "字段检查完成，没有导入数据。");
         await Dialogs.AlertAsync("Import review", report, "导入检查", report);
     });
@@ -58,9 +59,11 @@
     {
         var table = SelectedImportTable();
         string path = Form.ImportPath;
+        var worksheet = Form.ImportWorksheet;
         if (!await PathCheck.RunAsync(() => File.Exists(path))) throw new FileNotFoundException(L("Select an existing file.", "请选择已有的文件。"));
         watch.Start();
-        await Context.TableActions.ImportIntoAsync(path, table, validateFieldLengths, Form.ImportOptions.ReadOptions, watch);
+        await Context.TableActions.ImportIntoAsync(path, table, validateFieldLengths, Form.ImportOptions.ReadOptions, watch, worksheet);
+        if (worksheet != null) Form.CreatedTable!.Imported = true;
     });
     public Task ImportDirectoryAsync() => Context.TableActions.ImportDirectoryAsync(Form.ImportFolder, SelectedImportTable(), Form.ImportOptions.ValidateLengths, Form.ImportOptions.ReadOptions);
     public Task ExportTemplateAsync() => RunAsync("Export template", async watch =>

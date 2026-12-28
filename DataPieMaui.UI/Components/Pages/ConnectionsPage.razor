@@ -27,7 +27,7 @@ else if (Form.ConnectionTab == "Saved")
                 {
                     <button aria-label="@(connect + " " + item.Dbname)" @onclick="() => ConnectRowAsync(item.Id)">@connect</button>
                     <details class="object-browser-more">
-                        <summary aria-label="@(L("More actions", "更多操作") + " " + item.Dbname)">@L("More", "更多")</summary>
+                        <summary aria-label="@(L("More actions", "更多操作") + " " + item.Dbname)">@L("More", "更多")<span class="more-chevron" aria-hidden="true"></span></summary>
                         <div>
                             <button data-edit-connection="@item.Dbname" @onclick="() => BeginEdit(item)">@L("Edit", "编辑")</button>
                             <button @onclick="() => ToggleDetails(item.Id)">@(detailsId == item.Id ? L("Hide details", "收起详情") : L("Connection details", "连接详情"))</button>

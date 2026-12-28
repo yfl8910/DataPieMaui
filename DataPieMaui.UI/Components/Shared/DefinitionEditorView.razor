@@ -18,7 +18,7 @@ else if (Form.ReviewSql is not null)
 }
 else if (Form.Editing)
 {
-    <label>@L("SQL definition", "SQL 定义")<textarea class="definition-editor" @bind="Form.Draft" @bind:event="oninput" spellcheck="false" disabled="@Form.Saving"></textarea></label>
+    <div class="sql-field definition-field"><span class="field-label">@L("SQL definition", "SQL 定义")</span><SqlCodeEditor Label="@L("SQL definition", "SQL 定义")" Value="@Form.Draft" SaveValue="SaveDraft" Busy="@Form.Saving" /></div>
     <div class="actions"><button disabled="@(Form.Saving || string.IsNullOrWhiteSpace(Form.Draft))" @onclick="Form.FormatDraft">@L("Format SQL", "格式化 SQL")</button><button class="primary" disabled="@(!Form.Dirty || Form.Saving)" @onclick="Form.Review">@L("Save changes…", "保存更改…")</button><button disabled="@Form.Saving" @onclick="Form.CancelEditing">@L("Cancel editing", "取消编辑")</button></div>
 }
 else
@@ -30,6 +30,7 @@ else
 <div class="actions dialog-actions"><button data-dismiss disabled="@Form.Saving" @onclick="Close">@L("Close", "关闭")</button></div>
 
 @code {
+    private void SaveDraft(string value) { Form.Draft = value; StateHasChanged(); }
     private async Task Close() { if (Form.RequestClose()) await OnComplete.InvokeAsync(true); }
     private async Task Discard() { if (Form.Discard()) await OnComplete.InvokeAsync(true); }
 }

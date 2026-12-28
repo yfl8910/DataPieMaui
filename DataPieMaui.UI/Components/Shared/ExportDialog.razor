@@ -109,7 +109,7 @@
             @if (CurrentPlan != null && !IsOperationRunning)
             {
                 <details class="object-browser-more">
-                    <summary aria-label="@L("Plan actions", "方案操作")">@L("More", "更多")</summary>
+                    <summary aria-label="@L("Plan actions", "方案操作")">@L("More", "更多")<span class="more-chevron" aria-hidden="true"></span></summary>
                     <div>
                         <button data-save-as disabled="@(items.Count == 0)" @onclick="@(() => planName = "")">@L("Save as…", "另存为…")</button>
                         <button data-delete-plan class="danger" @onclick="Service.DeletePlanAsync">@L("Delete plan", "删除方案")</button>
