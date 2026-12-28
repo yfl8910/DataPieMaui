@@ -27,12 +27,7 @@ internal sealed class DatabaseOperations
             access.conn.Open();
             var opened = watch.Elapsed;
             progress?.Report("Reading database object list…");
-            var schema = access switch
-            {
-                SqlServerDbAccess sqlServer => sqlServer.ShowDbSchemaSummary(),
-                SQLiteDbAccess sqlite => sqlite.ShowDbSchemaSummary(),
-                _ => access.ShowDbSchema()
-            };
+            var schema = access.ShowDbSchema();
             var metadata = watch.Elapsed - opened;
             // Every page lists the objects in this order.
             schema.Tables = schema.Tables.OrderBy(t => t.TableSchemaName).ThenBy(t => t.Name).ToList();

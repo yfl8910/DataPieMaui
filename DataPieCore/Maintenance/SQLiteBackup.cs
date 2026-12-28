@@ -108,7 +108,7 @@ public static class SQLiteBackup
         source.Open();
         destination.Open();
         // Reading holds one snapshot, so that changes by other programs between two steps do not restart the copy.
-        using var transaction = SQLiteConnections.Command("BEGIN", source);
+        using var transaction = source.Command("BEGIN");
         transaction.ExecuteNonQuery();
         transaction.CommandText = "SELECT COUNT(*) FROM sqlite_master";
         transaction.ExecuteScalar();
@@ -166,7 +166,7 @@ public static class SQLiteBackup
     {
         using var connection = SQLiteConnections.Create(For(connectionString, path, create: false));
         connection.Open();
-        using var command = SQLiteConnections.Command("PRAGMA quick_check(1)", connection);
+        using var command = connection.Command("PRAGMA quick_check(1)");
         using var registration = DbCommandCancellation.Register(command, cancellation);
         object? result;
         try { result = command.ExecuteScalar(); }
@@ -192,7 +192,7 @@ public static class SQLiteCompaction
         connection.Open();
         long Read(string name)
         {
-            using var command = SQLiteConnections.Command("PRAGMA " + name, connection);
+            using var command = connection.Command("PRAGMA " + name);
             return Convert.ToInt64(command.ExecuteScalar());
         }
         long page = Read("page_size");
@@ -204,7 +204,7 @@ public static class SQLiteCompaction
         ConnectionAccess.EnsureWritable(connectionString, DatabaseTypes.SQLite);
         using var connection = SQLiteConnections.Create(connectionString);
         connection.Open();
-        using var command = SQLiteConnections.Command("VACUUM", connection);
+        using var command = connection.Command("VACUUM");
         DbCommandCancellation.ExecuteNonQuery(command, cancellation);
     }
 }

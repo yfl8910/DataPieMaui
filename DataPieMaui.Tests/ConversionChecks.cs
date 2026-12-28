@@ -140,12 +140,11 @@ internal static class ConversionChecks
             var result = CreateConverted(converted);
             Check(result.Issues.Count == 0, "Conversion warnings: " + string.Join(";", result.Issues));
             using var access = DbAccessFactory.Create(Connection(converted), "SQLITE");
-            var proc = access.GetProcs().Single();
             var procedureObject = access.ShowDbSchema().DefinitionObjects.Single(o => o.Kind == "Procedure");
-            var detail = ((IDefinitionReader)access).ReadDefinition(procedureObject);
+            var detail = access.ReadDefinition(procedureObject);
             Check(detail.Sql.Contains("INSERT") && detail.Notice.Contains("Converted SQLite"), "Procedure script detail missing");
             Check(Count(converted, "Items") == 0, "Browsing executed a procedure");
-            access.RunProcedure(proc.Name);
+            access.RunProcedure(procedureObject.Name);
             Check(Count(converted, "Items") == 1, "Procedure did not insert");
             return Task.CompletedTask;
         });
@@ -397,7 +396,7 @@ internal static class ConversionChecks
             void Run(string name, string expected, params IDataParameter[] supplied)
             {
                 Rows("DELETE FROM T; DELETE FROM L; INSERT INTO T VALUES(1, '中文字', 12.75, '2026-01-05 00:00:00'), (2, 'b', 2, NULL)");
-                ((SQLiteDbAccess)access).RunProcedure(name, supplied, out _);
+                ((SQLiteDbAccess)access).RunProcedure(name, supplied);
                 string found = Rows("SELECT Id || S FROM T ORDER BY Id; SELECT '/' || IFNULL(K, '') || IFNULL(N, '') || IFNULL(',' || D, '') FROM L ORDER BY rowid");
                 Check(found == expected, $"{name} differs: {found}");
             }
@@ -409,7 +408,7 @@ internal static class ConversionChecks
 
             // The script can be edited, but only with complete IF statements.
             var target = access.ShowDbSchema().DefinitionObjects.Single(item => item.Kind == "Procedure" && item.Name == "Stop");
-            string sql = ((IDefinitionReader)access).ReadDefinition(target).Sql;
+            string sql = access.ReadDefinition(target).Sql;
             Check(SQLiteDefinitionValidator.Prepare(target, sql) == sql, "A converted script cannot be saved");
             foreach (string wrong in new[] { "IF 1 = 1; SELECT 1", "ELSE; SELECT 1", "IF 1 = 1; ELSE; ELSE; END IF", "SET @a; SELECT 1", "SET (@a, b) = SELECT 1, 2", "END IF; SELECT 1", "IF; SELECT 1; END IF", "CREATE TABLE X(A)" })
                 try { SQLiteDefinitionValidator.Prepare(target, wrong); throw new Exception("Accepted: " + wrong); } catch (InvalidInputException) { }
@@ -517,15 +516,15 @@ internal static class ConversionChecks
             Read($"INSERT INTO T VALUES(1,'abc','abc','ab   ','ab ','ab','007',1,'08:00:00',X'{guid}',1.5,5,1), (2,'ABC','ABC','AB   ','AB ','ab','12',0,'10:20:30',NULL,2.3333,5,1), (3,'b_c','x','中   ','中 ','x','5',NULL,NULL,NULL,1,2,1); INSERT INTO U VALUES('Abc'), (NULL)");
             for (int i = 0; i < conditions.Length; i++) { string found = Read($"SELECT Id FROM C{i} ORDER BY Id"), expected = conditions[i].Where.StartsWith("L1") ? "1,1" : conditions[i].Expected; Check(found == expected, $"{conditions[i].Where} found {found} instead of {expected}"); }
             for (int i = 0; i < values.Length; i++) { string found = Read($"SELECT * FROM V{i}"); Check(found == values[i].Expected, $"{values[i].Sql} returned {found} instead of {values[i].Expected}"); }
-            access.RunProcedure("Limits", [new SQLiteParameter("@s", "abcdef"), new SQLiteParameter("@c", "中"), new SQLiteParameter("@p", 1.25m), new SQLiteParameter("@d", new DateTime(2026, 1, 2, 3, 4, 5))], out _);
+            access.RunProcedure("Limits", [new SQLiteParameter("@s", "abcdef"), new SQLiteParameter("@c", "中"), new SQLiteParameter("@p", 1.25m), new SQLiteParameter("@d", new DateTime(2026, 1, 2, 3, 4, 5))]);
             string limits = Read("SELECT K, N || '', strftime('%Y-%m-%d %H:%M:%S', D), C || '|', M || '' FROM L", ";");
             Check(limits == "abc中  |xy|1.3|2026-01-02 00:00:00|q    ||0.1857;|12.35|||", "The declared types were not used: " + limits);
             for (int i = 1; i <= 6; i++)
             {
-                access.RunProcedure("Codes", [new SQLiteParameter("@c", "ab"), new SQLiteParameter("@d", "ab"), new SQLiteParameter("@v", "ab"), new SQLiteParameter("@n", i)], out _);
+                access.RunProcedure("Codes", [new SQLiteParameter("@c", "ab"), new SQLiteParameter("@d", "ab"), new SQLiteParameter("@v", "ab"), new SQLiteParameter("@n", i)]);
                 Check(Read("SELECT COUNT(*) FROM L WHERE K = 'n'") == "2", $"char variables are compared wrongly in condition {i}: " + Read("SELECT COUNT(*) FROM L WHERE K = 'n'"));
             }
-            access.RunProcedure("Same", [new SQLiteParameter("@s", "ABC")], out _);
+            access.RunProcedure("Same", [new SQLiteParameter("@s", "ABC")]);
             Check(Read("SELECT K FROM L WHERE K IN ('same','other')") == "same", "IF distinguishes upper and lower case");
             var back = SQLiteSqlServerExporter.Generate(Connection(path));
             Check(!back.Sql.Contains("NOCASE") && back.Sql.Contains("CREATE VIEW [dbo].[C2]"), "The collation was written into the SQL Server script");
@@ -812,7 +811,7 @@ internal static class ConversionChecks
             string[] TableNames(string path)
             {
                 using var access = DbAccessFactory.Create(Connection(path), "SQLITE");
-                return access.ShowTables().Select(table => table.Name).ToArray();
+                return access.ShowDbSchema().Tables.Select(table => table.Name).ToArray();
             }
             Check(TableNames(first).SequenceEqual(new[] { "First" }) && TableNames(second).SequenceEqual(new[] { "Second" }),
                 "Parallel conversions mixed source schemas");

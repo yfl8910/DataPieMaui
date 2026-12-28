@@ -81,7 +81,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         var outcomes = await Context.Operations.RunCancelableAsync(cancellation =>
         {
             using var access = Database.OpenAccess();
-            var scripts = access is SQLiteDbAccess ? access.GetProcs() : new List<Proc>();
+            var scripts = access is SQLiteDbAccess file ? file.GetProcs() : new List<Proc>();
             var results = new List<(string Name, string? Warning, Exception? Failure)>();
             foreach (var (name, index) in names.Select((name, index) => (name, index)))
             {

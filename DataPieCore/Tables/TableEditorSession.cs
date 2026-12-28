@@ -675,7 +675,7 @@ public sealed class TableEditorSession : IDisposable
             throw new RefusedOperationException("Reload the table before editing this record.", "请先刷新表，再编辑这条记录。");
     }
     private Dictionary<string, string> TextColumns(IDbConnection connection, IDbTransaction transaction)
-        => databaseType == DatabaseTypes.SQLite ? SQLiteTextColumns.Read((DbConnection)connection, (DbTransaction)transaction, destination) : [];
+        => databaseType == DatabaseTypes.SQLite ? SQLiteTextColumns.Read(connection, transaction, destination) : [];
 
     // A SQLite date gets the form of the value before it, or of the other dates of the column, so that it equals them.
     private object StoredForm(IDbCommand command, string column, object value, object before, Dictionary<string, string> textColumns)
@@ -685,9 +685,9 @@ public sealed class TableEditorSession : IDisposable
             try { return SQLiteTextColumns.Fit(value, type); }
             catch (RefusedOperationException ex) { throw new RefusedOperationException($"{column}: {ex.Message}", $"{column}：{ex.ChineseMessage}", ex); }
         }
-        if (databaseType != DatabaseTypes.SQLite || SQLiteDbAccess.DateColumn(metadata[column].SqlType) != false || SQLiteDays.AsDay(value) == null) return value;
-        return SQLiteDays.Fit(value, before is string text && SQLiteDays.AsDay(text) != null ? text.Length > 10
-            : SQLiteDays.HaveTime((DbConnection)command.Connection, (DbTransaction)command.Transaction, destination, Quote(column), metadata[column].SqlType));
+        if (databaseType != DatabaseTypes.SQLite || SQLiteDbAccess.DateColumn(metadata[column].SqlType) != false) return value;
+        return SQLiteDays.Fit(value, () => before is string text && SQLiteDays.AsDay(text) != null ? text.Length > 10
+            : SQLiteDays.HaveTime(command.Connection, command.Transaction, destination, Quote(column), metadata[column].SqlType));
     }
 
     private void Write(IReadOnlyList<DataRow> originals, IReadOnlyDictionary<string, object> changes)

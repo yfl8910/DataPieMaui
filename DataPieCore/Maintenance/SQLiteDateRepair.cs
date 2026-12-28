@@ -123,7 +123,7 @@ public static partial class SQLiteDateRepair
     private static List<(string Name, bool Time, bool Nullable)> DateColumns(DbConnection connection, string table)
     {
         var columns = new List<(string, bool, bool)>();
-        using var command = SQLiteConnections.Command("PRAGMA table_xinfo(" + SQLiteName(table) + ")", connection);
+        using var command = connection.Command("PRAGMA table_xinfo(" + SQLiteName(table) + ")");
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -145,7 +145,7 @@ public static partial class SQLiteDateRepair
         if (columns.Count == 0) return new(table, 0, 0, []);
         var found = columns.Select(_ => new Dictionary<DateProblem, Dictionary<string, long>>()).ToArray();
         long rows = 0;
-        using (var command = SQLiteConnections.Command("SELECT " + string.Join(",", columns.Select(c => AsText(c.Name))) + " FROM " + SQLiteName(table), connection))
+        using (var command = connection.Command("SELECT " + string.Join(",", columns.Select(c => AsText(c.Name))) + " FROM " + SQLiteName(table)))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
             {
@@ -173,14 +173,14 @@ public static partial class SQLiteDateRepair
         using var transaction = connection.BeginTransaction();
         int Run(string sql)
         {
-            using var command = SQLiteConnections.Command(sql, connection); command.Transaction = transaction;
+            using var command = connection.Command(sql); command.Transaction = transaction;
             return DbCommandCancellation.ExecuteNonQuery(command, cancellation);
         }
         long changed = 0;
         Run("CREATE TEMP TABLE DataPieDates(Old TEXT PRIMARY KEY, New TEXT) WITHOUT ROWID");
         foreach (var column in fixes.GroupBy(fix => fix.Issue.Column))
         {
-            using (var insert = SQLiteConnections.Command("INSERT INTO temp.DataPieDates VALUES(@old,@new)", connection))
+            using (var insert = connection.Command("INSERT INTO temp.DataPieDates VALUES(@old,@new)"))
             {
                 insert.Transaction = transaction;
                 var old = insert.CreateParameter(); old.ParameterName = "@old"; insert.Parameters.Add(old);

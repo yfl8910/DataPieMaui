@@ -37,9 +37,9 @@ internal static class SQLiteIndexMigration
                 string name = UniqueName(index.Name, table.Name, usedNames);
                 void Run(bool asUnique)
                 {
-                    using var command = SQLiteConnections.Command($"CREATE {(asUnique ? "UNIQUE " : "")}INDEX {Quote(name)} ON {Quote(table.Name)} (" +
+                    using var command = connection.Command($"CREATE {(asUnique ? "UNIQUE " : "")}INDEX {Quote(name)} ON {Quote(table.Name)} (" +
                         string.Join(", ", index.Columns.Select(column => Quote(column.Name) + (column.Descending ? " DESC" : ""))) + ")" +
-                        (filter == null ? "" : " WHERE " + filter), connection);
+                        (filter == null ? "" : " WHERE " + filter));
                     command.Transaction = transaction;
                     DbCommandCancellation.ExecuteNonQuery(command, cancellation);
                 }
@@ -100,7 +100,7 @@ internal static class SQLiteIndexMigration
     private static HashSet<string> ReadNames(DbConnection connection)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using var command = SQLiteConnections.Command("SELECT name FROM sqlite_master", connection);
+        using var command = connection.Command("SELECT name FROM sqlite_master");
         using var reader = command.ExecuteReader();
         while (reader.Read()) names.Add(reader.GetString(0));
         return names;

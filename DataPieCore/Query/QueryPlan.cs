@@ -52,11 +52,11 @@ public static class QueryPlan
         using var connection = SQLiteConnections.Create(connectionString);
         connection.Open();
         // The database itself refuses changes, whatever the text contains.
-        using (var guard = SQLiteConnections.Command("PRAGMA query_only=ON", connection)) guard.ExecuteNonQuery();
+        using (var guard = connection.Command("PRAGMA query_only=ON")) guard.ExecuteNonQuery();
         foreach (string statement in statements)
         {
             cancellation.ThrowIfCancellationRequested();
-            using var command = SQLiteConnections.Command("EXPLAIN QUERY PLAN " + statement, connection);
+            using var command = connection.Command("EXPLAIN QUERY PLAN " + statement);
             using var reader = command.ExecuteReader();
             var rows = new List<(int Id, int Parent, string Detail)>();
             while (reader.Read()) rows.Add((Convert.ToInt32(reader.GetValue(0)), Convert.ToInt32(reader.GetValue(1)), Convert.ToString(reader.GetValue(3)) ?? ""));

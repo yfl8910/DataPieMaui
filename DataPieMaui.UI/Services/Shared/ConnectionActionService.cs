@@ -101,7 +101,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
     public Task LoadDatabasesAsync() => RunAsync("Load databases", async watch =>
     {
         var connection = SqlConfig("master").GetSQLmasterConstring(); watch.Start();
-        Context.Databases = await Task.Run(() => { using var access = DbAccessFactory.Create(connection, DatabaseTypes.SqlServer); return access.GetDataBaseInfo().ToArray(); });
+        Context.Databases = await Task.Run(() => { using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection, DatabaseTypes.SqlServer); return access.GetDataBaseInfo().ToArray(); });
         Form.DatabaseName = Context.Databases.FirstOrDefault() ?? "";
     });
 

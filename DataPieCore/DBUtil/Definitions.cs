@@ -17,9 +17,3 @@ public sealed record ObjectDefinition(string Sql, string Notice = "")
     public bool AnsiNulls { get; init; } = true;
     public string Version { get; init; } = "";
 }
-
-// Definitions are read only on request.
-public interface IDefinitionReader
-{
-    ObjectDefinition ReadDefinition(DefinitionObject item);
-}

@@ -34,13 +34,6 @@ internal static class SQLiteConnections
         return new SQLiteConnection(source.ToString());
     }
 
-    public static DbCommand Command(string sql, DbConnection connection)
-    {
-        var command = connection.CreateCommand();
-        command.CommandText = sql;
-        return command;
-    }
-
     public static void AddParameters(IDbCommand command, System.Collections.Generic.IEnumerable<IDataParameter> parameters)
     {
         foreach (var source in parameters)

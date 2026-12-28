@@ -87,7 +87,7 @@ internal static class WorkflowChecks
             string path = Path.Combine(folder, "procedures.db");
             var schema = new DbSchema
             {
-                Name = "Source", ViewNames = new(),
+                Name = "Source",
                 Tables = new() { new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true }, new Column { Name = "S", Type = "nvarchar", Default = "", MaxLength = 50, IsNullable = true } } } },
                 Procedures = new()
                 {
@@ -129,7 +129,7 @@ internal static class WorkflowChecks
             Check(report.StartsWith("总耗时 ") && report.Contains("Loop · 已跳过部分语句：不支持这里的流程语句（例如循环、TRY 或事务），从此处到结尾都已跳过"), report);
             context.Dialogs.Complete(true); await running;
             using var definitions = DbAccessFactory.Create(Connection(path), "SQLITE");
-            var definition = ((IDefinitionReader)definitions).ReadDefinition(Named("Loop"));
+            var definition = definitions.ReadDefinition(Named("Loop"));
             Check(definition.ChineseNotice.StartsWith("这是转换后的 SQLite 脚本。") && definition.ChineseNotice.Contains("转换说明：不支持这里的流程语句") && definition.Notice.StartsWith("Converted SQLite script."), definition.ChineseNotice);
             Check((definition with { EditRestriction = "x" }).ChineseNotice == definition.ChineseNotice, "The translation was lost");
         });
@@ -138,20 +138,20 @@ internal static class WorkflowChecks
         {
             string path = Path.Combine(folder, "lists.db");
             using (var access = Create(path, "CREATE TABLE Items(Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT); CREATE TABLE sqliteNotes(Id INTEGER)"))
-                Check(access.ShowTables().Select(t => t.Name).Order().SequenceEqual(new[] { "Items", "sqliteNotes" }), "ShowTables lists internal tables");
+                Check(access.ShowDbSchema().Tables.Select(t => t.Name).Order().SequenceEqual(new[] { "Items", "sqliteNotes" }), "ShowTables lists internal tables");
             var context = await Open(path);
             string Exports() => string.Join(",", context.Exports.Select(e => e.Name).Order());
             context.LoadExportObjects(false); Check(Exports() == "Items,sqliteNotes", Exports());
             context.Exports[0].Selected = true;
             async Task Confirm(Task run) { await Until(() => context.Dialogs.Current != null || run.IsCompleted, "Not asked"); if (context.Dialogs.Current != null) context.Dialogs.Complete(true); await run; }
             await Confirm(context.SqlRuns.QueryAsync("CREATE VIEW Names AS SELECT Name FROM Items", (_, zh) => zh));
-            Check(Exports() == "Items,Names,sqliteNotes" && context.Exports.Count(e => e.Selected) == 1 && context.Database.Schema!.ViewNames.Contains("Names"), "New view: " + Exports() + context.SqlWorkbench.Queries.Active.Error);
+            Check(Exports() == "Items,Names,sqliteNotes" && context.Exports.Count(e => e.Selected) == 1 && context.Database.Schema!.DefinitionObjects.Contains(new("View", "main", "Names")), "New view: " + Exports() + context.SqlWorkbench.Queries.Active.Error);
             Check(context.State.ChineseStatus!.StartsWith("执行完成"), "The result was replaced: " + context.State.ChineseStatus);
             var before = context.Database.Schema; await Confirm(context.SqlRuns.QueryAsync("INSERT INTO Items(Name) VALUES('CREATE TABLE')", (_, zh) => zh)); Check(ReferenceEquals(before, context.Database.Schema), "Reading again was not needed");
             await Confirm(context.SqlRuns.ExecuteAsync("DROP VIEW Names; CREATE TABLE Other(A)", (_, zh) => zh)); Check(Exports() == "Items,Other,sqliteNotes", "Changed objects: " + Exports());
             await Confirm(context.SqlRuns.ExecuteAsync("CREATE TABLE More(A); CREATE TABLE \"Items\"(A)", (_, zh) => zh));
             Check(context.SqlWorkbench.Queries.Active.Error == "表 Items 已存在，请换一个名称。", "Message: " + context.SqlWorkbench.Queries.Active.Error);
-            using (var access = DbAccessFactory.Create(Connection(path), "SQLITE")) Check(access.ShowTables().Count == context.Exports.Count, "The lists differ after an error: " + Exports());
+            using (var access = DbAccessFactory.Create(Connection(path), "SQLITE")) Check(access.ShowDbSchema().Tables.Count == context.Exports.Count, "The lists differ after an error: " + Exports());
             Check(SqlRisk.MayChangeSchema("SELECT * INTO B FROM A", "SQLSERVER") && SqlRisk.MayChangeSchema("SELECT 1\nGO\nCREATE TABLE dbo.T(A int)", "SQLSERVER") && SqlRisk.MayChangeSchema("EXEC sp_rename 'a','b'", "SQLSERVER")
                 && !SqlRisk.MayChangeSchema("CREATE TABLE #t(A int); INSERT INTO #t VALUES(1); SELECT * INTO #u FROM A; DROP TABLE IF EXISTS #t; INSERT INTO T SELECT 'DROP TABLE x' -- CREATE", "SQLSERVER"), "Schema changes are recognized wrongly");
         });

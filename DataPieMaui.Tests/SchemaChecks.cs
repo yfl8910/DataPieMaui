@@ -72,7 +72,7 @@ internal static class SchemaChecks
             columns.Columns.Add("TableId", typeof(int)); columns.Columns.Add("Name", typeof(string)); columns.Columns.Add("Type", typeof(string));
             columns.Columns.Add("Length", typeof(short)); columns.Columns.Add("Default", typeof(string));
             columns.Columns.Add("Nullable", typeof(bool)); columns.Columns.Add("Identity", typeof(bool)); columns.Columns.Add("PrimaryKey", typeof(int));
-            columns.Columns.Add("Precision", typeof(byte)); columns.Columns.Add("Scale", typeof(byte)); columns.Columns.Add("Computed", typeof(bool));
+            columns.Columns.Add("Precision", typeof(byte)); columns.Columns.Add("Scale", typeof(byte)); columns.Columns.Add("Computed", typeof(bool)); columns.Columns.Add("Collation", typeof(string));
             columns.Rows.Add(10, "Id", "int", (short)4, DBNull.Value, false, true, 1, (byte)10, (byte)0, false);
             columns.Rows.Add(10, "Name", "nvarchar", (short)100, "(N'')", true, false, 0, (byte)0, (byte)0, false);
             columns.Rows.Add(20, "Notes", "nvarchar", (short)-1, DBNull.Value, true, false, 0, (byte)0, (byte)0, true);
@@ -102,7 +102,7 @@ internal static class SchemaChecks
             Check(result.Name == "Example" && result.Tables.Count == 2 && result.Tables.All(t => !t.ColumnsLoaded && t.Columns.Count == 0)
                 && result.Tables[1].TableSchemaName == "archive", "Summary loaded columns or lost schema identity");
             Check(result.DefinitionObjects.Count == 2 && result.DefinitionObjects.Single(o => o.Kind == "Procedure").HasParameters
-                && result.ViewNames.Single() == "Report" && result.Procedures.Single().Name == "Run", "View or procedure summary changed");
+                && result.DefinitionObjects.Single(o => o.Kind == "View").Name == "Report" && result.DefinitionObjects.Single(o => o.Kind == "Procedure").Name == "Run", "View or procedure summary changed");
             using var missing = new DataTableReader(tables);
             try { SqlServerDbAccess.ReadSchemaSummary(missing, "Example"); throw new Exception("Expected missing object list failure"); }
             catch (InvalidOperationException) { }
@@ -115,12 +115,12 @@ internal static class SchemaChecks
             Sql(schemaPath, "CREATE TABLE \"Odd'Name\" (Id INTEGER PRIMARY KEY, Amount DECIMAL(12,3) NOT NULL DEFAULT 0, Doubled AS (Amount*2) VIRTUAL); CREATE VIEW \"View'Name\" AS SELECT '<script>bad</script>' AS Text FROM \"Odd'Name\";");
             using var access = DbAccessFactory.Create(Connection(schemaPath), "SQLITE");
             var initialSchema = access.ShowDbSchema();
-            Check(initialSchema.ViewDefinitions.Count == 0 && initialSchema.Procedures.All(p => string.IsNullOrEmpty(p.CreateSql)), "Initialization loaded definitions");
+            Check(initialSchema.ViewDefinitions.Count == 0 && initialSchema.Procedures.Count == 0, "Initialization loaded definitions");
             var objects = initialSchema.DefinitionObjects;
             var view = objects.Single(o => o.Kind == "View");
-            Check(((IDefinitionReader)access).ReadDefinition(view).Sql.Contains("<script>bad</script>"), "View definition changed");
+            Check(access.ReadDefinition(view).Sql.Contains("<script>bad</script>"), "View definition changed");
             Sql(schemaPath, "DROP VIEW \"View'Name\"");
-            try { ((IDefinitionReader)access).ReadDefinition(view); throw new Exception("Missing object accepted"); }
+            try { access.ReadDefinition(view); throw new Exception("Missing object accepted"); }
             catch (InvalidOperationException) { }
             return Task.CompletedTask;
         });

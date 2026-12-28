@@ -10,7 +10,7 @@ namespace DBUtil
 {
     // Reads values that .NET cannot represent directly: CLR types (geography, geometry, hierarchyid)
     // as their bytes, and decimals beyond System.Decimal as exact text.
-    internal sealed class SqlServerValueReader : ForwardingDataReader
+    internal sealed class SqlServerValueReader : ConvertingDataReader
     {
         private readonly SqlDataReader reader;
         private readonly bool[] binary;
@@ -51,8 +51,6 @@ namespace DBUtil
         public bool IsWideDecimal(int i) => text.Contains(i);
 
         public override Type GetFieldType(int i) => binary[i] ? typeof(byte[]) : text.Contains(i) ? typeof(string) : reader.GetFieldType(i);
-        public override object this[int i] => GetValue(i);
-        public override object this[string name] => GetValue(GetOrdinal(name));
 
         public override object GetValue(int i)
         {
@@ -85,13 +83,6 @@ namespace DBUtil
                 SqlBinary value => value.Value,
                 var value => value
             };
-        }
-
-        public override int GetValues(object[] values)
-        {
-            int count = Math.Min(values.Length, FieldCount);
-            for (int i = 0; i < count; i++) values[i] = GetValue(i);
-            return count;
         }
 
         public override DataTable GetSchemaTable()

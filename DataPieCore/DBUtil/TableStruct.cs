@@ -14,8 +14,6 @@ namespace DBUtil
 
         public List<TableStruct> Tables { get; set; } = new();
 
-        public List<string> ViewNames { get; set; } = new();
-
         public List<ViewSchema> ViewDefinitions { get; set; } = new();
 
         public List<Proc> Procedures { get; set; } = new();

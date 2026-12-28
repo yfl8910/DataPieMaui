@@ -1,5 +1,5 @@
 using System;
-using System.Data.Common;
+using System.Data;
 using System.Globalization;
 
 namespace DBUtil;
@@ -14,23 +14,18 @@ internal static class SQLiteDays
     /// <summary>Whether the days of a column end with 00:00:00. Null if any form is fine.</summary>
     /// <param name="table">The quoted name of the table.</param>
     /// <param name="column">The quoted name of the column.</param>
-    internal static bool? HaveTime(DbConnection connection, DbTransaction transaction, string table, string column, string declaredType)
+    internal static bool? HaveTime(IDbConnection connection, IDbTransaction transaction, string table, string column, string declaredType)
     {
         // A conversion writes all days with a time, and converted views and procedures expect it.
         if (SQLiteTextColumns.IsConverted(connection, transaction)) return true;
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"SELECT length({column}) FROM {table} WHERE {column} GLOB '????-??-??' OR {column} GLOB '????-??-?? 00:00:00' LIMIT 1";
-        return command.ExecuteScalar() is { } length and not DBNull ? Convert.ToInt32(length, CultureInfo.InvariantCulture) > Day.Length
+        return connection.Scalar($"SELECT length({column}) FROM {table} WHERE {column} GLOB '????-??-??' OR {column} GLOB '????-??-?? 00:00:00' LIMIT 1", transaction) is { } length and not DBNull ? Convert.ToInt32(length, CultureInfo.InvariantCulture) > Day.Length
             : declaredType.Trim().Equals("DATE", StringComparison.OrdinalIgnoreCase) ? false : null;
     }
 
     /// <summary>The day in the form of its column. Other values, and times other than midnight, are returned as they are.</summary>
-    internal static object Fit(object value, bool? withTime)
-    {
-        if (withTime == null || AsDay(value) is not { } day) return value;
-        return day.ToString(withTime == true ? DayWithTime : Day, CultureInfo.InvariantCulture);
-    }
+    /// <param name="haveTime">The result of <see cref="HaveTime"/>. Only called for days, because it may have to read the whole table.</param>
+    internal static object Fit(object value, Func<bool?> haveTime)
+        => AsDay(value) is { } day && haveTime() is { } withTime ? day.ToString(withTime ? DayWithTime : Day, CultureInfo.InvariantCulture) : value;
 
     internal static DateTime? AsDay(object value) => value switch
     {

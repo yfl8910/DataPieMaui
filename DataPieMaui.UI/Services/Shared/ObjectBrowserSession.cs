@@ -209,7 +209,7 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
     {
         if (Selected is not { Kind: "View" or "Procedure" } item || Database.Schema?.DefinitionObjects.Contains(item) != true) return;
         watch.Start();
-        var definition = await Task.Run(() => { using var access = Database.OpenAccess(); return ((IDefinitionReader)access).ReadDefinition(item); });
+        var definition = await Task.Run(() => { using var access = Database.OpenAccess(); return access.ReadDefinition(item); });
         watch.Stop();
         await Dialogs.ShowDefinitionAsync(TableSelection.Label(item, Type), definition.Sql, definition.Notice, chineseNotice: definition.ChineseNotice);
     });

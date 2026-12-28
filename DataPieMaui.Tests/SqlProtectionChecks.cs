@@ -379,7 +379,7 @@ internal static class SqlProtectionChecks
             On(name, "CREATE TABLE T(Id int PRIMARY KEY, A int DEFAULT 1); INSERT INTO T VALUES(1,1),(2,2)"); On(name, "CREATE PROCEDURE P @x int=1 AS DELETE FROM T"); On(name, "CREATE VIEW V AS SELECT * FROM T");
             string locked = ConnectionAccess.WithReadOnly(builder.ToString(), "SQLSERVER", true);
             using var access = (SqlServerDbAccess)DbAccessFactory.Create(locked, "SQLSERVER");
-            var schema = access.ShowDbSchemaSummary();
+            var schema = access.ShowDbSchema();
             Check(schema.Tables.Count == 1 && access.ShowTables().Count == 1 && access.ReadTable("dbo", "T").Columns.Count == 2, "Schema could not be read");
             On(name, "CREATE SCHEMA s"); On(name, "CREATE TABLE s.T(K2 nvarchar(20) NOT NULL, K1 int IDENTITY(5,1), V decimal(9,3) NULL DEFAULT 7, W AS (K1*2), CONSTRAINT PK_sT PRIMARY KEY(K1,K2)); CREATE UNIQUE INDEX IX ON s.T(V)");
             string details = string.Join(",", access.ReadTable("s", "T").Columns.Select(c => $"{c.Name}:{c.DisplayType("SQLSERVER")}:{(c.IsPrimaryKey ? "P" : "")}{(c.IsIdentity ? "I" : "")}{(c.IsNullable ? "N" : "")}{(c.IsComputed == true ? "C" : "")}{c.Default}"));

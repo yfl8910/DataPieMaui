@@ -105,7 +105,7 @@ internal static partial class SQLiteProcedureScripts
             string sql = !IsFlow(statements[i]) ? null : ReadSteps(statements[i] + (statements[i].StartsWith("IF ", StringComparison.Ordinal) ? "; END IF" : ""))[0].Sql;
             try
             {
-                using var command = SQLiteConnections.Command("EXPLAIN " + (sql ?? statements[i]), connection);
+                using var command = connection.Command("EXPLAIN " + (sql ?? statements[i]));
                 foreach (var parameter in metadata.Parameters.Concat(metadata.Locals))
                     SQLiteConnections.AddParameters(command, new[] { new SQLiteParameter(parameter.Name, parameter.Type) { Value = DBNull.Value } });
                 using var reader = command.ExecuteReader();

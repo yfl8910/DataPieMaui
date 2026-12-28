@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SQLite;
-using System.Globalization;
 using System.Linq;
 
 namespace DBUtil;
@@ -37,7 +36,7 @@ public partial class SQLiteDbAccess
     public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<IDataParameter> values, System.Threading.CancellationToken cancellation = default)
     {
         if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new RefusedOperationException("Procedure parameters changed. Close and reopen the parameter window.", "存储过程的参数已改变，请关闭参数窗口后重新打开。");
-        RunProcedure(target.Name, values.Select(value => (IDataParameter)new SQLiteParameter(value.ParameterName, value.Value)).ToArray(), out int rows, cancellation);
+        int rows = RunProcedure(target.Name, values.Select(value => (IDataParameter)new SQLiteParameter(value.ParameterName, value.Value)).ToArray(), cancellation);
         return new(rows, null, new Dictionary<string, object>());
     }
 }

@@ -45,6 +45,7 @@ Changes since 3.1.0, to be included in the next version.
 - Imports into SQL Server read dates and decimals the same on every computer. Ambiguous forms such as `3/4/2026` and `1,5` are refused with their row and column; remove thousands separators first. `1` and `0` can be imported into bit columns.
 - Imports check foreign keys, and CHECK constraints in SQL Server. If a row does not fit, nothing from the file is written. Import parent tables first.
 - A cell with an Excel error such as `#N/A` stops the import and is shown with its row and column, instead of silently becoming empty.
+- Importing a small file into a large SQLite table is faster.
 - Column names are no longer case-sensitive when importing into SQL Server.
 - A SQLite table is not cleared while rows of another table still reference it; the message names that table.
 - Folder imports skip the temporary `~$` files that Excel creates while a workbook is open.

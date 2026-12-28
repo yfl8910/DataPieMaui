@@ -34,7 +34,7 @@ namespace DBUtil
             {
                 command.CommandText = sql;
                 command.CommandTimeout = timeout;
-                if (access.conn.State != ConnectionState.Open) access.conn.Open();
+                access.conn.EnsureOpen();
                 registration = DbCommandCancellation.Register(command, cancellation);
                 return new OwnedDataReader(SqlServerValueReader.Wrap(command.ExecuteReader()), command, access, registration, cancellation);
             }

@@ -36,7 +36,7 @@ namespace DataPieCore
                 {
                     if (names[view.ViewName] != 1)
                         throw new NotSupportedException("Name conflicts with another table or view.");
-                    using var command = SQLiteConnections.Command(ConvertDefinition(view, objects, schema, notes[view] = []), connection);
+                    using var command = connection.Command(ConvertDefinition(view, objects, schema, notes[view] = []));
                     command.ExecuteNonQuery();
                     created.Add(view);
                 }
@@ -55,12 +55,12 @@ namespace DataPieCore
                 {
                     try
                     {
-                        using var command = SQLiteConnections.Command($"SELECT * FROM {SQLiteName(view.ViewName)} LIMIT 0", connection);
+                        using var command = connection.Command($"SELECT * FROM {SQLiteName(view.ViewName)} LIMIT 0");
                         using var reader = command.ExecuteReader();
                     }
                     catch (DbException ex)
                     {
-                        using var drop = SQLiteConnections.Command($"DROP VIEW {SQLiteName(view.ViewName)}", connection);
+                        using var drop = connection.Command($"DROP VIEW {SQLiteName(view.ViewName)}");
                         drop.ExecuteNonQuery();
                         created.Remove(view);
                         issues.Add(new(MigrationKind.View, $"{view.SchemaName}.{view.ViewName}", MigrationOutcome.Skipped, ex.Message));

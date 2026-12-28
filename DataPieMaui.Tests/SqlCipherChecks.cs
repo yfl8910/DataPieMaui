@@ -131,7 +131,7 @@ internal static class SqlCipherChecks
                 };
                 Check(SQLiteProcedureScripts.Export(connection, path, schema).Count == 0, "Encrypted script validation failed");
             }
-            access.RunProcedure("SetAmount", new IDataParameter[] { new System.Data.SQLite.SQLiteParameter("@amount", 42) }, out _);
+            access.RunProcedure("SetAmount", new IDataParameter[] { new System.Data.SQLite.SQLiteParameter("@amount", 42) });
             using var values = access.Rows("SELECT Amount FROM Items");
             Check(Convert.ToInt64(values.Rows[0][0]) == 42, "Procedure parameters failed across providers");
             var definition = new DefinitionObject("Procedure", "", "SetAmount");

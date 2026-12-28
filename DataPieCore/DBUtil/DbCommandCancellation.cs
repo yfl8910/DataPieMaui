@@ -70,12 +70,7 @@ internal static class DbCommandCancellation
     internal static void Rollback(IDbConnection connection)
     {
         if (connection is not Microsoft.Data.SqlClient.SqlConnection { State: ConnectionState.Open } server) return;
-        try
-        {
-            using var command = server.CreateCommand();
-            command.CommandText = "IF @@TRANCOUNT > 0 ROLLBACK";
-            command.ExecuteNonQuery();
-        }
+        try { server.Execute("IF @@TRANCOUNT > 0 ROLLBACK"); }
         catch (System.Data.Common.DbException ex)
         {
             Trace.TraceWarning("Rolling back failed: {0}", ex);

@@ -22,7 +22,7 @@ internal static class DataTransferChecks
             foreach (bool validate in new[] { false, true })
             {
                 using var source = data.CreateDataReader();
-                using var reader = new ImportLengthDataReader(source, validate ? new Dictionary<string,int> { ["Label"] = 255 } : new Dictionary<string,int>(), "test.xlsx", new[] { "Additional Expense", "Created" });
+                using var reader = new ImportValueReader(source, new Dictionary<string, ImportRule> { ["Additional Expense"] = new(BlankAsNull: true), ["Created"] = new(BlankAsNull: true), ["Label"] = new(MaxLength: validate ? 255 : 0) }, "test.xlsx");
                 Check(reader.Read() && Convert.ToDouble(reader.GetValue(0)) == 12.5 && reader.GetValue(1) is DateTime, "Nonblank typed values changed");
                 Check(reader.Read() && reader.IsDBNull(0) && reader.IsDBNull(1) && reader[0] == DBNull.Value && reader["Created"] == DBNull.Value, "Blank numeric/date values were not NULL");
                 var values = new object[5]; Check(reader.GetValues(values) == 5 && values[0] == DBNull.Value && values[1] == DBNull.Value, "GetValues bypassed normalization");
@@ -43,7 +43,7 @@ internal static class DataTransferChecks
             data.Rows.Add("😀", "", "");
             data.Rows.Add("中文😀", "", "");
             using var source = data.CreateDataReader();
-            using var reader = new ImportLengthDataReader(source, new Dictionary<string, int> { ["Name"] = 2 }, "source.xlsx");
+            using var reader = new ImportValueReader(source, new Dictionary<string, ImportRule> { ["Name"] = new(MaxLength: 2) }, "source.xlsx");
             Check(reader.Read() && reader.IsDBNull(0), "NULL or unmapped/MAX column rejected");
             Check(reader.Read() && reader.GetString(0) == "中文", "Exact boundary rejected");
             Check(reader.Read(), "Emoji UTF-16 boundary rejected");
@@ -115,7 +115,7 @@ internal static class DataTransferChecks
         {
             await operations.ConnectAsync(info);
             Check(operations.Schema!.Tables.Any(t => t.Name == "Items"), "Missing table");
-            Check(operations.Schema.ViewNames.Contains("ItemNames"), "Missing view");
+            Check(operations.Schema.DefinitionObjects.Contains(new("View", "main", "ItemNames")), "Missing view");
         });
         await test("Failed connection preserves current session", async () =>
         {

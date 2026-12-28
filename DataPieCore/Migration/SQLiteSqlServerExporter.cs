@@ -50,7 +50,7 @@ public static class SQLiteSqlServerExporter
         var sized = Enumerable.Range(0, names.Length).Where(i => declared[i] != null).ToArray();
         if (sized.Length > 0)
         {
-            using var longest = SQLiteConnections.Command("SELECT " + string.Join(", ", sized.Select(i => "max(length(CAST(" + SQLiteName(names[i]) + " AS TEXT)))")) + " FROM " + SQLiteName(table), db);
+            using var longest = db.Command("SELECT " + string.Join(", ", sized.Select(i => "max(length(CAST(" + SQLiteName(names[i]) + " AS TEXT)))")) + " FROM " + SQLiteName(table));
             using var lengths = longest.ExecuteReader();
             lengths.Read();
             for (int i = 0; i < sized.Length; i++) if (!lengths.IsDBNull(i) && lengths.GetInt64(i) > limits[sized[i]]) declared[sized[i]] = null;
@@ -60,7 +60,7 @@ public static class SQLiteSqlServerExporter
         // One bounded scan per table. CAST preserves numeric/mixed values as text;
         // .NET string.Length measures UTF-16 code units, including trailing spaces.
         string projection = string.Join(", ", names.Select(name => "CAST(" + SQLiteName(name) + " AS TEXT)"));
-        using var command = SQLiteConnections.Command("SELECT " + projection + " FROM " + SQLiteName(table) + " LIMIT " + TextSampleRows, db);
+        using var command = db.Command("SELECT " + projection + " FROM " + SQLiteName(table) + " LIMIT " + TextSampleRows);
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -78,7 +78,7 @@ public static class SQLiteSqlServerExporter
     }
     private static List<object[]> Rows(DbConnection db,string sql)
     {
-        using var cmd=SQLiteConnections.Command(sql,db); using var reader=cmd.ExecuteReader(); var result=new List<object[]>();
+        using var cmd=db.Command(sql); using var reader=cmd.ExecuteReader(); var result=new List<object[]>();
         while(reader.Read()) { var values=new object[reader.FieldCount]; reader.GetValues(values); result.Add(values); }
         return result;
     }

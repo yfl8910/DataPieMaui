@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Data;
 
 namespace DBUtil
@@ -15,16 +14,10 @@ namespace DBUtil
         /// <summary>Runs statements and returns the number of affected rows.</summary>
         int ExecuteSql(string strSql, System.Threading.CancellationToken cancellation = default);
 
-        /// <summary>Adds all rows of the reader to a table. Nothing is added when a row fails or the import is canceled.</summary>
         /// <summary>Adds all rows, or none when a row is refused. Returns the number of rows.</summary>
         long BulkInsert(string tableName, IDataReader reader, System.Threading.CancellationToken cancellation = default);
 
         IDataReader GetDataReader(string strSql, System.Threading.CancellationToken cancellation = default);
-
-        List<TableStruct> ShowTables();
-
-        /// <summary>Stored procedures, or for SQLite the SQL scripts beside the file.</summary>
-        List<Proc> GetProcs();
 
         /// <summary>Opens another connection to the same database.</summary>
         IDbAccess CreateNewAccess();
@@ -34,9 +27,12 @@ namespace DBUtil
         /// <summary>Runs a procedure without parameters and returns the number of affected rows.</summary>
         int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default);
 
-        /// <summary>The databases of the server.</summary>
-        List<string> GetDataBaseInfo();
-
+        /// <summary>The names of the tables, views and procedures. Columns and definitions are read later, for the selected object.</summary>
         DbSchema ShowDbSchema();
+
+        ObjectDefinition ReadDefinition(DefinitionObject item);
+
+        /// <summary>Saves an edited definition, unless it was changed in the database since <paramref name="original"/> was read.</summary>
+        ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft);
     }
 }

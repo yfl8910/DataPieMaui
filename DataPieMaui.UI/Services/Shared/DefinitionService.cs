@@ -15,7 +15,7 @@ public sealed class DefinitionService(WorkspaceContext context)
         var result = await Task.Run(() =>
         {
             using var access = DbAccessFactory.Create(current.ConnectionString, current.DatabaseType);
-            return ((IDefinitionReader)access).ReadDefinition(key);
+            return access.ReadDefinition(key);
         });
         watch.Stop();
         if (!ReferenceEquals(current, context.Database.Connection)) return;

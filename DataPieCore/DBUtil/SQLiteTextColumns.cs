@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Data.Common;
+using System.Data;
 using System.Globalization;
 using System.Linq;
 using DataPieCore;
@@ -17,35 +17,18 @@ internal static class SQLiteTextColumns
     // "DPi2" in the application id of the file, which copies and backups keep. Files with "DPie" declare nchar and nvarchar in bytes.
     private const int ConvertedFromSqlServer = 0x44506932;
 
-    internal static void MarkConverted(DbConnection connection)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA application_id=" + ConvertedFromSqlServer.ToString(CultureInfo.InvariantCulture);
-        command.ExecuteNonQuery();
-    }
+    internal static void MarkConverted(IDbConnection connection)
+        => connection.Execute("PRAGMA application_id=" + ConvertedFromSqlServer.ToString(CultureInfo.InvariantCulture));
 
-    internal static bool IsConverted(DbConnection connection, DbTransaction transaction = null)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "PRAGMA application_id";
-        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) == ConvertedFromSqlServer;
-    }
+    internal static bool IsConverted(IDbConnection connection, IDbTransaction transaction = null)
+        => Convert.ToInt64(connection.Scalar("PRAGMA application_id", transaction), CultureInfo.InvariantCulture) == ConvertedFromSqlServer;
 
     /// <summary>The text columns of the table that have a length, and their declared types. Empty if the database was not converted.</summary>
     /// <param name="table">The quoted name of the table.</param>
-    internal static Dictionary<string, string> Read(DbConnection connection, DbTransaction transaction, string table)
-    {
-        var columns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (!IsConverted(connection, transaction)) return columns;
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "PRAGMA table_info(" + table + ")";
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-            if (Convert.ToString(reader[2]) is { } type && Declared(type).Length > 0) columns.Add(Convert.ToString(reader[1]), type);
-        return columns;
-    }
+    internal static Dictionary<string, string> Read(IDbConnection connection, IDbTransaction transaction, string table)
+        => !IsConverted(connection, transaction) ? []
+            : connection.Rows("PRAGMA table_info(" + table + ")", row => (Name: row.GetString(1), Type: row.GetString(2)), transaction)
+                .Where(column => Declared(column.Type).Length > 0).ToDictionary(column => column.Name, column => column.Type, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The value to store in a column of this type. As in SQL Server, a text that is too long is refused unless only spaces are cut off.</summary>
     internal static object Fit(object value, string declaredType)

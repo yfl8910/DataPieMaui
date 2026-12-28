@@ -18,8 +18,6 @@ internal static class OpenTransaction
     {
         if (connection is System.Data.SQLite.SQLiteConnection sqlite) return !sqlite.AutoCommit;
         if (connection is Microsoft.Data.Sqlite.SqliteConnection encrypted) return SQLitePCL.raw.sqlite3_get_autocommit(encrypted.Handle) == 0;
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT @@TRANCOUNT";
-        return Convert.ToInt32(command.ExecuteScalar()) > 0;
+        return Convert.ToInt32(connection.Scalar("SELECT @@TRANCOUNT")) > 0;
     }
 }

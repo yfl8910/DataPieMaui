@@ -9,7 +9,7 @@ namespace DBUtil;
 /// Reads values as the table shows them: the number 19.99 as the decimal 19.99, although the nearest floating-point number is slightly
 /// smaller, and the time 08:30:00 as its text, to which the provider would add the date of today.
 /// </summary>
-internal sealed class SQLiteValueReader(SQLiteDataReader reader) : ForwardingDataReader
+internal sealed class SQLiteValueReader(SQLiteDataReader reader) : ConvertingDataReader
 {
     private enum Form : byte { Unknown, Other, Number, Time }
     private Form[] forms = new Form[reader.FieldCount];
@@ -29,8 +29,6 @@ internal sealed class SQLiteValueReader(SQLiteDataReader reader) : ForwardingDat
     }
 
     public override Type GetFieldType(int i) => FormOf(i) == Form.Time ? typeof(string) : reader.GetFieldType(i);
-    public override object this[int i] => GetValue(i);
-    public override object this[string name] => GetValue(GetOrdinal(name));
 
     public override object GetValue(int i) => FormOf(i) switch
     {
@@ -50,13 +48,6 @@ internal sealed class SQLiteValueReader(SQLiteDataReader reader) : ForwardingDat
         },
         _ => reader.GetValue(i)
     };
-
-    public override int GetValues(object[] values)
-    {
-        int count = Math.Min(values.Length, FieldCount);
-        for (int i = 0; i < count; i++) values[i] = GetValue(i);
-        return count;
-    }
 
     public override bool NextResult()
     {

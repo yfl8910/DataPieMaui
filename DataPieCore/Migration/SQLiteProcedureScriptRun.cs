@@ -86,7 +86,7 @@ internal static partial class SQLiteProcedureScripts
             : new SQLiteParameter(variable.ParameterName, DbType.Double) { Value = (double)number }, StringComparer.OrdinalIgnoreCase);
         DbCommand Command(string sql)
         {
-            var command = SQLiteConnections.Command(sql, connection);
+            var command = connection.Command(sql);
             command.Transaction = transaction;
             command.CommandTimeout = 600;
             SQLiteConnections.AddParameters(command, variables.Values);

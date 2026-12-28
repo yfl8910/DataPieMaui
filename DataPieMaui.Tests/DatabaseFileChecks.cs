@@ -11,7 +11,7 @@ internal static class DatabaseFileChecks
     {
         string root = Path.Combine(testRoot, "database-files"); Directory.CreateDirectory(root);
         static async Task Within(Task task) => await task.WaitAsync(TimeSpan.FromSeconds(30));
-        static object? Scalar(string connection, string sql) { using var db = SQLiteConnections.Create(connection); db.Open(); using var command = SQLiteConnections.Command(sql, db); return command.ExecuteScalar(); }
+        static object? Scalar(string connection, string sql) { using var db = SQLiteConnections.Create(connection); db.Open(); using var command = db.Command(sql); return command.ExecuteScalar(); }
         string Create(string name, string password = "")
         {
             string file = Path.Combine(root, name);

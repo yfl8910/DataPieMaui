@@ -453,7 +453,7 @@ namespace DataPieCore
                     continue;
                 string target = QuoteSQLiteName(parent.Name) + " (" + QuoteSQLiteNames(key.ReferencedColumnNames) + ")";
                 if (!indexedKeys.Add(target)) continue;
-                using var command = SQLiteConnections.Command($"CREATE UNIQUE INDEX {QuoteSQLiteName("__DataPie_FK_" + index++)} ON {target}", connection);
+                using var command = connection.Command($"CREATE UNIQUE INDEX {QuoteSQLiteName("__DataPie_FK_" + index++)} ON {target}");
                 command.ExecuteNonQuery();
             }
             var result = new SQLiteMigrationResult();
@@ -512,7 +512,7 @@ namespace DataPieCore
             // Prepare a CREATE TABLE DDL statement
             string stmt = BuildCreateTableQuery(dt);
             // Execute the query in order to actually create the table.
-            using var cmd = SQLiteConnections.Command(stmt, conn);
+            using var cmd = conn.Command(stmt);
             cmd.ExecuteNonQuery();
         }
 

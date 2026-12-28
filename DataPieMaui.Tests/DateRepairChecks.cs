@@ -20,7 +20,7 @@ internal static class DateRepairChecks
         }
         static string Texts(string connection, string sql)
         {
-            using var db = SQLiteConnections.Create(connection); db.Open(); using var command = SQLiteConnections.Command(sql, db); using var reader = command.ExecuteReader();
+            using var db = SQLiteConnections.Create(connection); db.Open(); using var command = db.Command(sql); using var reader = command.ExecuteReader();
             var values = new List<string>(); while (reader.Read()) values.Add(reader.IsDBNull(0) ? "NULL" : reader.GetString(0)); return string.Join("|", values);
         }
         static bool Reads(string connection, string table)
