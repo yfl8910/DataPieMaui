@@ -162,6 +162,31 @@ internal static class DataTransferChecks
             Check(Convert.ToInt32(rows.GetValue(4, 0)) == 7 && ((byte[])rows.GetValue(4, 1)).Length == 131073, "Archive truncated a multi-block value");
             return Task.CompletedTask;
         });
+        await test("Wide previews cap rows, columns and large values without changing the full archive", () =>
+        {
+            string projection = "zeroblob(131073) AS Payload, printf('%0600d', n) AS LongText, "
+                + string.Join(", ", Enumerable.Range(2, 68).Select(i => $"n AS C{i}"));
+            string sql = "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<70) SELECT "
+                + projection + " FROM numbers";
+            var limited = QueryPreview.Load(Connection(path), "SQLITE", sql, 100, bounded: true);
+            Check(limited is { ColumnCount: 64, TotalColumns: 70, RowCount: 64, Truncated: true, ValuesShortened: true }
+                && limited.FormatGridCell(0, 0).Length == 257 && limited.FormatGridCell(0, 1).Length == 513, "Preview budgets were not enforced");
+            Check(!new DataPieMaui.Services.QueryResultSnapshot(limited, "test").CanExport, "Partial preview could be exported as a full result");
+            var timing = new QueryCaptureTiming();
+            QueryPreviewResult? first = null;
+            var (preview, archive) = QueryPreview.LoadFull(Connection(path), "SQLITE", sql, 100, page => first = page, default, timing: timing);
+            using (archive)
+            {
+                Check(first == preview && preview.ColumnCount == 64 && archive is { RowCount: 70, ColumnCount: 70 }
+                    && timing.ReadAndSave > TimeSpan.Zero, "Capture lost full data, limited first page or timing");
+                var match = archive.SearchPreview(get => Convert.ToInt32(get("69")) == 70, 100, [69], default);
+                Check(match is { RowCount: 1, ColumnCount: 64, ValuesShortened: true }, "Search could not match an undisplayed column");
+                var full = archive.Search(get => Convert.ToInt32(get("69")) == 70, matchColumns: [69]);
+                Check(((byte[])full.GetValue(0, 0)).Length == 131073 && ((string)full.GetValue(0, 1)).Length == 600,
+                    "The complete archive contains preview values");
+            }
+            return Task.CompletedTask;
+        });
         var csv = Path.Combine(root, "items.csv"); var excel = Path.Combine(root, "items.xlsx");
         await test("File import keeps source worksheet and table names independent of destination names", () =>
         {

@@ -39,6 +39,14 @@
             }
             <button type="button" @onclick="OpenAdvancedSearch" title="@L("Search the complete query result", "搜索全部查询结果")" disabled="@(previewBusy || previewSnapshot.IsCapturing || !previewSnapshot.HasFullResult)">@L("Search", "搜索")</button>
             <span role="status">@PreviewRowSummary</span>
+            @if (previewSnapshot.TotalColumns > previewSnapshot.ColumnCount)
+            {
+                <span class="muted">@L($"Showing {previewSnapshot.ColumnCount:N0} of {previewSnapshot.TotalColumns:N0} columns", $"显示前 {previewSnapshot.ColumnCount:N0} 列，共 {previewSnapshot.TotalColumns:N0} 列")</span>
+            }
+            @if (previewSnapshot.ValuesShortened)
+            {
+                <span class="muted">@L("Long values shortened in preview", "预览已截短部分长值")</span>
+            }
             @if (PreviewHasFilter)
             {
                 <button type="button" @onclick="ClearAdvancedSearch" disabled="@previewBusy">@L("Clear", "清除")</button>
@@ -55,6 +63,16 @@
             else if (!previewSnapshot.HasFullResult) { <span role="status">@L("Run again to search", "重新查询后可搜索")</span> }
             @if (!string.IsNullOrEmpty(dialogError)) { <span class="preview-error" role="alert" title="@dialogError">@dialogError</span> }
         </div>
+        @if (Preview.Current?.Timing is { } timing)
+        {
+            <p class="muted">@L(
+                $"Connection {timing.OpenConnection.TotalSeconds:F2} s · Execute to reader {timing.ExecuteToReader.TotalSeconds:F2} s · Read and save {timing.ReadAndSave.TotalSeconds:F2} s · First preview {timing.FirstPreview.TotalSeconds:F2} s · Total {timing.Total.TotalSeconds:F2} s",
+                $"连接 {timing.OpenConnection.TotalSeconds:F2} 秒 · 执行至结果读取开始 {timing.ExecuteToReader.TotalSeconds:F2} 秒 · 读取并保存 {timing.ReadAndSave.TotalSeconds:F2} 秒 · 首次预览 {timing.FirstPreview.TotalSeconds:F2} 秒 · 总耗时 {timing.Total.TotalSeconds:F2} 秒")</p>
+        }
+        @if (searchElapsed is { } elapsed)
+        {
+            <span class="muted">@L($"Search {elapsed.TotalSeconds:F2} s", $"搜索用时 {elapsed.TotalSeconds:F2} 秒")</span>
+        }
         <TableDataGrid TRow="int" Rows="@previewOrder.Take(PreviewPageSize)" ColumnCount="previewSnapshot.ColumnCount"
                        CellText="previewSnapshot.FormatGridCell" CellIsNull="previewSnapshot.IsNull"
                        SortState="PreviewSortState" EmptyText="@(PreviewHasFilter ? L("No matching records in the loaded preview.", "已加载的预览中没有匹配记录。") : L("The query returned no rows.", "查询未返回数据。"))">
@@ -76,13 +94,13 @@
     private AnalysisFilterConfig? previewAdvanced;
     private Func<Func<string, object>, bool>? previewMatcher;
     private static bool SupportedPreviewType(Type type) => type == typeof(string) || type == typeof(bool) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
-    private IReadOnlyList<AnalysisFilterField> AdvancedFields => previewSnapshot == null ? [] : Enumerable.Range(0, previewSnapshot.ColumnCount).Where(i => SupportedPreviewType(previewSnapshot.GetColumnType(i)))
-        .Select(i => new AnalysisFilterField(i.ToString(CultureInfo.InvariantCulture), TableEditorSession.FilterKind(previewSnapshot.GetColumnType(i)), previewSnapshot.GetColumnName(i))).ToArray();
+    private IReadOnlyList<AnalysisFilterField> AdvancedFields => previewSnapshot == null ? [] : Enumerable.Range(0, previewSnapshot.SearchColumnCount).Where(i => SupportedPreviewType(previewSnapshot.SearchColumnType(i)))
+        .Select(i => new AnalysisFilterField(i.ToString(CultureInfo.InvariantCulture), TableEditorSession.FilterKind(previewSnapshot.SearchColumnType(i)), previewSnapshot.SearchColumnName(i))).ToArray();
     private bool PreviewHasFilter => previewAdvanced?.Groups.Any(g => g.Rules.Count > 0) ?? false;
     private SearchColumn ResolvePreviewColumn(string name)
     {
-        if (previewSnapshot == null || !int.TryParse(name, out int index) || index < 0 || index >= previewSnapshot.ColumnCount || !SupportedPreviewType(previewSnapshot.GetColumnType(index))) throw new ArgumentException("Select a supported preview column.");
-        return new SearchColumn(name, previewSnapshot.GetColumnType(index), name, previewSnapshot.GetColumnName(index), previewSnapshot.IsTimeText(index));
+        if (previewSnapshot == null || !int.TryParse(name, out int index) || index < 0 || index >= previewSnapshot.SearchColumnCount || !SupportedPreviewType(previewSnapshot.SearchColumnType(index))) throw new ArgumentException("Select a supported preview column.");
+        return new SearchColumn(name, previewSnapshot.SearchColumnType(index), name, previewSnapshot.SearchColumnName(index), previewSnapshot.SearchIsTimeText(index));
     }
     private Func<Func<string, object>, bool> PreviewMatcher(AnalysisFilterConfig config, out IReadOnlyCollection<string> matchColumns) =>
         AnalysisFilters.CreatePreviewMatcher(config, ResolvePreviewColumn,
@@ -129,6 +147,7 @@
     private sealed record ResultView(QueryResultSnapshot? Snapshot, int[] Order, int SortColumn, bool Descending, AnalysisFilterConfig? Filters, Func<Func<string, object>, bool>? Matcher);
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<QueryResultSnapshot, ResultView> views = new();
     private CancellationTokenSource? archiveSearch;
+    private TimeSpan? searchElapsed;
     private protected int[] previewOrder = [];
     private const int PreviewPageSize = 100;
     private int previewSortColumn = -1;
@@ -152,6 +171,7 @@
             return;
         }
         archiveSearch?.Cancel();
+        searchElapsed = null;
         searchDialogOpen = false;
         if (left != null && Preview.Contains(left)) views.AddOrUpdate(left, new(previewSnapshot, previewOrder, previewSortColumn, previewDescending, previewAdvanced, previewMatcher));
         dialogError = "";
@@ -170,6 +190,7 @@
     {
         if (!original.HasFullResult) { dialogError = L("Full-result search is unavailable for this preview. Run the query again.", "此预览无法搜索完整结果，请重新执行查询。"); return; }
         previewBusy = true;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             var snapshot = original.HasArchive
@@ -180,6 +201,7 @@
             previewMatcher = original.HasArchive ? null : matcher;
             previewAdvanced = AnalysisFilters.Snapshot(filters);
             RebuildOrder();
+            searchElapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
             dialogError = "";
             CloseAdvancedSearch();
         }
@@ -191,6 +213,7 @@
     public void ClearSearch()
     {
         previewSnapshot = Preview.Current;
+        searchElapsed = null;
         previewAdvanced = null; previewMatcher = null;
         dialogError = "";
         RebuildOrder();

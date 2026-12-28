@@ -99,9 +99,11 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .import-target-search { display: flex; gap: 6px; }
 .import-target-search > button { flex-shrink: 0; padding-inline: 8px; }
 .import-target-count { margin: 6px 2px; font-size: 13px; }
-.import-target-options { max-height: 224px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.import-target-options { position: relative; max-height: 224px; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .import-target-options button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 0; padding: 6px 8px; text-align: left; overflow-wrap: anywhere; }
 .import-target-options button[aria-current=true] { color: var(--green); background: var(--green-soft); }
+.import-target-options button { height: 36px; min-height: 36px; }
+.import-target-options button > span:first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .import-target-options button > span:last-child:not(:only-child) { flex-shrink: 0; font-size: 12px; }
 hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
 .sql-editor { font-family: Consolas, monospace; min-height: 230px; resize: vertical; line-height: 1.6; tab-size: 4; }
@@ -166,6 +168,9 @@ hr { margin: 28px 0; border: 0; border-top: 1px solid var(--border); }
 .object-row { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--border-light); font-weight: 400; overflow-wrap: anywhere; }
 .object-row button { min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .object-row:hover { background: var(--hover); }
+.object-list-virtual .object-row { height: 40px; flex-wrap: nowrap; }
+.object-list-virtual .object-choice > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.export-selected-list > li[title] { height: 28px; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .object-choice { display: flex; flex-direction: row; align-items: center; gap: 12px; flex: 1; min-width: 0; font-weight: 400; }
 .object-choice > span:last-child { overflow-wrap: anywhere; }
 .object-preview { flex-shrink: 0; }

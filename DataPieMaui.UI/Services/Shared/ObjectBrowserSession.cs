@@ -98,7 +98,7 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
                         string name = SqlName(item, connection.DatabaseType);
                         string sql = connection.DatabaseType == DatabaseTypes.SqlServer ? "SELECT TOP 101 * FROM " + name : "SELECT * FROM " + name + " LIMIT 101";
                         return QueryPreview.Load(connection.ConnectionString, connection.DatabaseType,
-                            sql, 100, cancellation.Token, commandTimeout: 30);
+                            sql, 100, cancellation.Token, commandTimeout: 30, bounded: true);
                     });
                     if (IsCurrent()) Preview = new QueryResultSnapshot(result, State.Connection, TableSelection.Label(item, Type));
                 }

@@ -10,14 +10,22 @@ public sealed class QueryResultSnapshot : IDisposable
     internal Func<QueryResultSnapshot, Task>? LoadFullResult { get; }
     public int RowCount => data.RowCount;
     public int ColumnCount => data.ColumnCount;
+    public int TotalColumns => data.TotalColumns;
+    public bool ValuesShortened => data.ValuesShortened;
+    internal bool IsLimited => data.IsLimited;
     public bool Truncated => data.Truncated;
-    public bool HasFullResult => archive != null || !data.Truncated;
+    public bool HasFullResult => archive != null || !data.IsLimited;
     public bool IsCapturing => cancelCapture != null;
     public void CancelCapture() => cancelCapture?.Invoke();
     public long TotalRows => archive?.RowCount ?? data.RowCount;
     public string Connection { get; }
     public string Source { get; }
     public DateTimeOffset? ExecutedAt { get; }
+    internal QueryCaptureTiming? Timing { get; init; }
+    internal int SearchColumnCount => archive?.ColumnCount ?? ColumnCount;
+    internal string SearchColumnName(int column) => archive?.ColumnName(column) ?? data.GetColumnName(column);
+    internal Type SearchColumnType(int column) => archive?.ColumnType(column) ?? data.GetColumnType(column);
+    internal bool SearchIsTimeText(int column) => archive?.IsTimeText(column) ?? data.IsTimeText(column);
     public string GetColumnName(int column) => data.GetColumnName(column);
     public Type GetColumnType(int column) => data.GetColumnType(column);
     public bool IsTimeText(int column) => data.IsTimeText(column);
@@ -40,7 +48,8 @@ public sealed class QueryResultSnapshot : IDisposable
         CancellationToken cancellation = default)
     {
         if (archive == null) throw new Shared.UserException("The full query result is not available. Run the query again to enable full-result search.", "完整查询结果不可用，请重新查询后再搜索完整结果。");
-        return new QueryResultSnapshot(archive.Search(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation), Connection, Source, archive, executedAt: ExecutedAt);
+        return new QueryResultSnapshot(archive.SearchPreview(matcher, limit: 100, matchColumns: matchColumns, cancellation: cancellation),
+            Connection, Source, archive, executedAt: ExecutedAt) { Timing = Timing };
     }
     public bool HasArchive => archive != null;
     /// <summary>Whether every row is here, saved or in memory. A statement without columns has nothing to export.</summary>

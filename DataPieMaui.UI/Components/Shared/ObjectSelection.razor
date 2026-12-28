@@ -1,10 +1,19 @@
 @inherits LocalizedComponent
-<div class="object-list" role="group" aria-label="@Label">
+<div class="object-list @(Virtualized ? "object-list-virtual" : "")" role="group" aria-label="@Label" @key="ViewportKey">
     @if (Items.Count == 0) { <p class="empty">@(EmptyMessage ?? L($"No {Label.ToLowerInvariant()} available in this database.", $"当前数据库没有可用的{Label}。"))</p> }
-    @foreach (var item in Items)
+    @if (Virtualized)
     {
+        <ObjectListViewport Items="Items" ItemSize="40" Row="ObjectRow" />
+    }
+    else
+    {
+        @foreach (var item in Items) { @ObjectRow(item) }
+    }
+</div>
+@code {
+    private RenderFragment ObjectRow(SelectableObject item) => @<text>
         <div class="object-row" @key="item">
-            <label class="object-choice">@if (AllowSelection) { <input type="checkbox" @bind="item.Selected" @bind:after="NotifySelectionChanged" /> }<span>@item.DisplayName</span></label>
+            <label class="object-choice">@if (AllowSelection) { <input type="checkbox" @bind="item.Selected" @bind:after="NotifySelectionChanged" /> }<span title="@item.DisplayName">@item.DisplayName</span></label>
             @if (OnDefinition.HasDelegate && item.DefinitionObject is not null)
             {
                 <button aria-label="@L($"View definition: {item.DisplayName}", $"查看定义：{item.DisplayName}")" @onclick="() => OnDefinition.InvokeAsync(item)">@L("View definition", "查看定义")</button>
@@ -22,10 +31,10 @@
                 <button @onclick="() => OnRunParameters.InvokeAsync(item)">@L("Run with parameters", "带参数运行")</button>
             }
         </div>
-    }
-</div>
-@code {
+    </text>;
     [Parameter, EditorRequired] public List<SelectableObject> Items { get; set; } = [];
+    [Parameter] public bool Virtualized { get; set; }
+    [Parameter] public object? ViewportKey { get; set; }
     [Parameter] public string Label { get; set; } = "Objects";
     [Parameter] public string? EmptyMessage { get; set; }
     [Parameter] public bool AllowSelection { get; set; } = true;

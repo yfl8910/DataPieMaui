@@ -66,7 +66,7 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         => RunAsync(results, watch, async (started, cancellation) =>
         {
             var connection = Database.Connection!;
-            var batch = await Task.Run(() => QueryBatch.Load(connection.ConnectionString, connection.DatabaseType, sql, PreviewLimit, cancellation.Token));
+            var batch = await Task.Run(() => QueryBatch.Load(connection.ConnectionString, connection.DatabaseType, sql, PreviewLimit, cancellation.Token, bounded: true));
             results.Set(batch.Items.Select(item => new QueryResultSnapshot(item.Data, State.Connection, source,
                 loadFullResult: CreateFullResultAction(results, connection, source, fullSql ?? item.Sql, item.Index), executedAt: started)).ToArray(), batch.Omitted, batch.Affected);
             // The results before a failed statement stay visible.
@@ -92,11 +92,15 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     private static (string English, string Chinese) Results(QueryResultSession results)
     {
         if (results.Items.Count <= 1)
-            return results.Current is { Truncated: true }
-                ? ("Showing the first 100 rows. Full result has not been loaded.", "已显示前 100 行，完整结果尚未读取。")
-                : (Plural.Of(results.Current?.TotalRows ?? 0, "row"), $"{results.Current?.TotalRows ?? 0:N0} 行");
+        {
+            if (results.Current is not { HasFullResult: false } preview)
+                return (Plural.Of(results.Current?.TotalRows ?? 0, "row"), $"{results.Current?.TotalRows ?? 0:N0} 行");
+            return preview.Truncated
+                ? ($"Showing the first {preview.RowCount:N0} rows. Full result has not been loaded.", $"已显示前 {preview.RowCount:N0} 行，完整结果尚未读取。")
+                : ($"Showing a limited preview ({Plural.Of(preview.RowCount, "row")}). Full result has not been loaded.", $"已预览 {preview.RowCount:N0} 行，完整结果尚未读取。");
+        }
         string english = Plural.Of(results.Items.Count, "result"), chinese = $"共 {results.Items.Count} 个结果";
-        if (results.Items.Any(item => item.Truncated)) { english += ", each showing up to the first 100 rows"; chinese += "，每个最多显示前 100 行"; }
+        if (results.Items.Any(item => item.IsLimited)) { english += ", with limited previews"; chinese += "，部分结果仅显示预览"; }
         if (results.Omitted > 0) { english += $". {results.Omitted} more were not kept"; chinese += $"。另有 {results.Omitted} 个结果未保留，最多显示 {QueryBatch.MaxResults} 个"; }
         return (english + ".", chinese + "。");
     }
@@ -126,13 +130,18 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
     {
         var loadFullResult = shown.LoadFullResult;
         string connection = State.Connection;
+        var timing = new QueryCaptureTiming();
         var firstPage = new TaskCompletionSource<QueryPreviewResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var capture = Task.Run(() =>
         {
             try
             {
                 return QueryPreview.LoadFull(info.ConnectionString, info.DatabaseType, sql, PreviewLimit,
-                    data => firstPage.TrySetResult(data), cancellation.Token, resultIndex);
+                    data =>
+                    {
+                        timing.FirstPreview = watch.Elapsed;
+                        firstPage.TrySetResult(data);
+                    }, cancellation.Token, resultIndex, timing);
             }
             finally { firstPage.TrySetResult(null); }
         });
@@ -143,8 +152,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         if (preview != null)
         {
             pending = new QueryResultSnapshot(preview, connection, source, cancelCapture: Cancel, executedAt: started);
-            string summary = $"{source} · Showing the first 100 rows · Saving full result…";
-            State.SetStatus(summary, $"{source} · 正在保存完整结果，已显示前 100 行…");
+            string summary = $"{source} · Preview ready in {timing.FirstPreview.TotalSeconds:F2} s · Saving full result…";
+            State.SetStatus(summary, $"{source} · 预览用时 {timing.FirstPreview.TotalSeconds:F2} 秒 · 正在保存完整结果…");
             try
             {
                 results.Replace(shown, pending);
@@ -163,7 +172,10 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
         try
         {
             var (data, archive) = await capture;
-            result = new QueryResultSnapshot(data, connection, source, archive: archive, executedAt: started);
+            watch.Stop();
+            timing.Total = watch.Elapsed;
+            if (timing.FirstPreview == TimeSpan.Zero) timing.FirstPreview = timing.Total;
+            result = new QueryResultSnapshot(data, connection, source, archive: archive, executedAt: started) { Timing = timing };
         }
         catch (Exception ex)
         {
@@ -175,7 +187,6 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             }
             throw;
         }
-        watch.Stop();
         if (cancellation.IsCancellationRequested || !results.Contains(pending ?? shown))
         {
             result.Dispose();
@@ -184,9 +195,8 @@ public sealed class QueryPreviewService(WorkspaceContext context) : WorkspacePag
             return;
         }
         results.Replace(pending ?? shown, result);
-        string completedSummary = $"{source} · {Plural.Of(result.TotalRows, "row")} / {Plural.Of(result.ColumnCount, "column")}" + (result.Truncated ? " · Showing the first 100 rows; search covers the full result." : "");
-        string chineseSummary = $"{source} · {result.TotalRows:N0} 行 / {result.ColumnCount} 列";
-        if (result.Truncated) chineseSummary += " · 显示前 100 行，可搜索完整结果。";
+        string completedSummary = $"{source} · {Plural.Of(result.TotalRows, "row")} / {Plural.Of(result.TotalColumns, "column")}";
+        string chineseSummary = $"{source} · {result.TotalRows:N0} 行 / {result.TotalColumns} 列";
         State.SetStatus($"Query completed in {watch.Elapsed.TotalSeconds:F1} s: " + completedSummary,
             $"查询完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{chineseSummary}");
     }

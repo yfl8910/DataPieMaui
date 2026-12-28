@@ -30,14 +30,21 @@
         <button disabled="@(IsOperationRunning || visibleSelected == visibleItems.Count)" @onclick="() => SelectAll(true)">@(searching ? L("Select matches", "全选匹配项") : L("Select all", "全选"))</button>
         <button disabled="@(IsOperationRunning || visibleSelected == 0)" @onclick="() => SelectAll(false)">@(searching ? L("Deselect matches", "取消匹配项") : L("Deselect all", "取消全选"))</button>
     </div>
-    <ObjectSelection Items="visibleItems" Label="@(tables ? L("Tables", "表") : L("Views", "视图"))"
+    <ObjectSelection Items="visibleItems" Virtualized="true" ViewportKey="@((Form.ExportTab, Form.ExportSearch.Trim()))"
+                     Label="@(tables ? L("Tables", "表") : L("Views", "视图"))"
                      EmptyMessage="@(searching ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : L("No objects in this tab.", "当前页签没有可导出的对象。"))"
                      OnPreviewItem="PreviewItemAsync" OnDefinition="Context.Definitions.ShowAsync" OnSelectionChanged="SelectionChanged" />
     @if (selectedCount > 0)
     {
         <details class="export-details">
             <summary>@L("Review all selected objects", "查看全部已选对象")</summary>
-            <ul>@foreach (var item in Exports.Where(item => item.Selected)) { <li>@(item.Kind == "Table" ? L("Table", "表") : L("View", "视图")) · @item.DisplayName</li> }</ul>
+            <ul class="export-selected-list">
+                <ObjectListViewport TItem="SelectableObject" Items="@Exports.Where(item => item.Selected).ToArray()" ItemSize="28" SpacerElement="li">
+                    <Row Context="item">
+                        <li @key="item" title="@item.DisplayName">@(item.Kind == "Table" ? L("Table", "表") : L("View", "视图")) · @item.DisplayName</li>
+                    </Row>
+                </ObjectListViewport>
+            </ul>
         </details>
     }
     <details class="export-details">

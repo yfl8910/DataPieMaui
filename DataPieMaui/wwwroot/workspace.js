@@ -91,7 +91,30 @@ document.addEventListener("keydown", event => {
     const index = options.indexOf(event.target);
     if (!options.length || (index < 0 && event.target !== search)) return;
     event.preventDefault();
-    if (event.key === "ArrowDown") options[Math.min(index + 1, options.length - 1)].focus();
-    else if (index === 0) search.focus();
-    else options[index < 0 ? options.length - 1 : index - 1].focus();
+    const down = event.key === "ArrowDown";
+    const next = options[index < 0 ? (down ? 0 : options.length - 1) : index + (down ? 1 : -1)];
+    if (next) { next.focus(); return; }
+
+    const current = options[index];
+    const row = current.closest("li");
+    const list = row.parentElement;
+    const neighbor = () => down ? row.nextElementSibling : row.previousElementSibling;
+    const spacer = neighbor();
+    if (!spacer?.offsetHeight || spacer.querySelector("[data-import-target]")) {
+        if (!down) search.focus();
+        return;
+    }
+
+    // At the edge of the rendered rows, wait for the next row to be mounted.
+    const observer = new MutationObserver(() => {
+        if (!dropdown.open || !current.isConnected || document.activeElement !== current) { stop(); return; }
+        const option = neighbor()?.querySelector("[data-import-target]:not(:disabled)");
+        if (option) { option.focus(); stop(); }
+    });
+    const timeout = setTimeout(stop, 500);
+    function stop() { clearTimeout(timeout); observer.disconnect(); }
+    observer.observe(list, { childList: true });
+    // Include the overscan rows between the focused option and the viewport.
+    list.scrollTop = down ? row.offsetTop + row.offsetHeight - list.clientHeight + row.offsetHeight
+        : row.offsetTop - row.offsetHeight;
 });

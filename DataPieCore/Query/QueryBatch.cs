@@ -21,7 +21,8 @@ internal static class QueryBatch
     private static readonly HashSet<string> Unpredictable = new("IF WHILE FETCH GOTO RECEIVE EXEC EXECUTE".Split(' '), StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> SetOperators = new("UNION ALL EXCEPT INTERSECT".Split(' '), StringComparer.OrdinalIgnoreCase);
 
-    public static QueryBatchResult Load(string connectionString, string databaseType, string sql, int limit, CancellationToken cancellation)
+    public static QueryBatchResult Load(string connectionString, string databaseType, string sql, int limit, CancellationToken cancellation,
+        bool bounded = false)
     {
         cancellation.ThrowIfCancellationRequested();
         ConnectionAccess.EnsureQueryAllowed(connectionString, databaseType, sql);
@@ -41,11 +42,11 @@ internal static class QueryBatch
                 var (part, batch) = parts[i];
                 try
                 {
-                    if (queries != null) Read(access.conn, part.Text, part.Text, 1, limit, items, ref omitted, ref affected, cancellation);
+                    if (queries != null) Read(access.conn, part.Text, part.Text, 1, limit, items, ref omitted, ref affected, cancellation, bounded);
                     else
                         for (int run = 0; run < part.Repeat; run++)
                             // Stopping a large result early could undo a transaction of an earlier batch.
-                            index = Read(access.conn, part.Text, sql, sqlServer && batches.Count == 1 && part.Repeat == 1 ? ExpectedResults(part.Text) : int.MaxValue, limit, items, ref omitted, ref affected, cancellation, index);
+                            index = Read(access.conn, part.Text, sql, sqlServer && batches.Count == 1 && part.Repeat == 1 ? ExpectedResults(part.Text) : int.MaxValue, limit, items, ref omitted, ref affected, cancellation, bounded, index);
                 }
                 catch (Exception ex) when (sqlServer ? SqlErrorLocation.MarkLine(ex, sql, part, batch, batches.Count) : SqlErrorLocation.Mark(ex, part, i, parts.Count)) { throw; }
             }
@@ -63,11 +64,12 @@ internal static class QueryBatch
     }
 
     /// <summary>Reads the results of <paramref name="command"/>, a part of <paramref name="sql"/> whose first result has the given index. Returns the index after the last one.</summary>
-    private static int Read(IDbConnection connection, string command, string sql, int expected, int limit, List<QueryBatchItem> items, ref int omitted, ref long? affected, CancellationToken cancellation, int index = 0)
+    private static int Read(IDbConnection connection, string command, string sql, int expected, int limit, List<QueryBatchItem> items, ref int omitted, ref long? affected, CancellationToken cancellation, bool bounded, int index = 0)
     {
         int skipped = omitted;
         long? changed = null;
         long? before = TotalChanges(connection);
+        bool sequential = bounded && connection is Microsoft.Data.SqlClient.SqlConnection;
         QueryPreview.Execute(connection, command, 1000, cancellation, (running, reader) =>
         {
             do
@@ -78,7 +80,7 @@ internal static class QueryBatch
                 if (items.Count == MaxResults) skipped++;
                 else
                 {
-                    var data = QueryPreviewResult.Read(SqlServerValueReader.Wrap(reader), limit);
+                    var data = QueryPreviewResult.Read(SqlServerValueReader.Wrap(reader, sequential), limit, bounded, sequential);
                     items.Add(new(data, sql, index));
                     if (data.Truncated && index + 1 == expected) { running.Cancel(); return true; }
                 }
@@ -87,7 +89,7 @@ internal static class QueryBatch
             while (reader.NextResult());
             if (reader.RecordsAffected >= 0 && !SqlRisk.ReadsOnly(command)) changed = reader.RecordsAffected;
             return true;
-        });
+        }, sequential: sequential);
         omitted = skipped;
         // After statements such as CREATE TABLE, SQLite reports the rows of an earlier statement again.
         if (changed > 0 && before != null && TotalChanges(connection) == before) changed = 0;

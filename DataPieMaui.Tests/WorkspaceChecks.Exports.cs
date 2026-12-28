@@ -40,6 +40,8 @@ internal static partial class WorkspaceChecks
             await load.WaitAsync(TimeSpan.FromSeconds(10));
             var complete = workspace.Context.ObjectResults.Current!;
             Check(complete is { HasArchive: true, TotalRows: 1001, LoadFullResult: null }, "Complete object result was not captured");
+            Check(complete.Timing is { } timing && timing.Total >= timing.FirstPreview
+                && timing.Total >= timing.ReadAndSave && timing.ReadAndSave > TimeSpan.Zero, "Complete result lost its stage timings");
             var match = complete.SearchFull(get => Convert.ToInt64(get("0")) == 1001);
             Check(match.RowCount == 1 && Convert.ToInt64(match.GetValue(0, 0)) == 1001, "Complete result search missed a row outside the preview");
             string fullCsv = Path.Combine(root, "full-object-preview.csv");
