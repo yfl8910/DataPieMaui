@@ -222,9 +222,9 @@ else if (DialogOpen)
                 var (files, rows) = await RunCancelableAsync(import.Run, ("Cancel import", "取消导入"));
                 double seconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
                 importOpen = false;
-                message = files == 1
-                    ? ($"Imported {Plural.Of(rows, "row")} in {seconds:F1} s. Current search remains applied.", $"已导入 {rows:N0} 行，耗时 {seconds:F1} 秒。当前搜索条件仍有效。")
-                    : ($"Imported {Plural.Of(rows, "row")} from {Plural.Of(files, "file")} in {seconds:F1} s. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，耗时 {seconds:F1} 秒。当前搜索条件仍有效。");
+                message = import.BatchTiming is { } timing
+                    ? ($"Imported {Plural.Of(rows, "row")} from {Plural.Of(files, "file")} · {timing.Details.English}. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行 · {timing.Details.Chinese}。当前搜索条件仍有效。")
+                    : ($"Imported {Plural.Of(rows, "row")} in {seconds:F1} s. Current search remains applied.", $"已导入 {rows:N0} 行，耗时 {seconds:F1} 秒。当前搜索条件仍有效。");
             }
             catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
             catch (Exception ex) when (ex is UnknownFieldsException || ex.InnerException is UnknownFieldsException)

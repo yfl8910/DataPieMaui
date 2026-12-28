@@ -17,12 +17,14 @@ namespace DataPieCore
         private bool closed;
 
         private readonly System.Threading.CancellationToken cancellation;
+        private readonly Action onOpen;
 
-        public DeferredDataReader(Func<IDbAccess> createAccess, string sql, System.Threading.CancellationToken cancellation = default)
+        public DeferredDataReader(Func<IDbAccess> createAccess, string sql, System.Threading.CancellationToken cancellation = default, Action onOpen = null)
         {
             this.cancellation = cancellation;
             this.createAccess = createAccess;
             this.sql = sql;
+            this.onOpen = onOpen;
         }
 
         protected override IDataReader Reader
@@ -33,6 +35,8 @@ namespace DataPieCore
                 if (reader != null) return reader;
                 try
                 {
+                    cancellation.ThrowIfCancellationRequested();
+                    onOpen?.Invoke();
                     access = createAccess();
                     reader = access.GetDataReader(sql, cancellation);
                     names = new string[reader.FieldCount];

@@ -1,7 +1,16 @@
 using DataPieCore;
 using DataPieMaui.ViewModels;
+using System.Diagnostics;
 
 namespace DataPieMaui.Services.Shared;
+
+internal readonly record struct BatchExportTiming(TimeSpan Preparation, TimeSpan Writing)
+{
+    public TimeSpan Total => Preparation + Writing;
+    public (string English, string Chinese) Details =>
+        ($"Preparation {Preparation.TotalSeconds:F1} s · Writing {Writing.TotalSeconds:F1} s",
+         $"准备耗时 {Preparation.TotalSeconds:F1} 秒 · 写入耗时 {Writing.TotalSeconds:F1} 秒");
+}
 
 /// <summary>Exports the selected tables and views and manages export plans.</summary>
 public sealed class ExportService(WorkspaceContext context)
@@ -9,7 +18,7 @@ public sealed class ExportService(WorkspaceContext context)
     public ExportOutput Output { get; private set; } = new();
     /// <summary>Files written by the last export.</summary>
     public IReadOnlyList<string> Files { get; private set; } = [];
-    internal TimeSpan Elapsed { get; private set; }
+    internal BatchExportTiming Timing { get; private set; }
     public IReadOnlyList<SavedExportPlan> Plans { get; private set; } = [];
     public int PlanId { get; private set; }
     /// <summary>Objects of the current plan that the database no longer has.</summary>
@@ -25,7 +34,7 @@ public sealed class ExportService(WorkspaceContext context)
     }
     // Starts with the Excel writer chosen on the export page.
     private ExportOutput NewOutput() => new() { Engine = context.Form.ExcelExportMode, Style = context.Form.ExcelStyle };
-    internal void ClearFiles() { Files = []; Elapsed = TimeSpan.Zero; }
+    internal void ClearFiles() { Files = []; Timing = default; }
     /// <summary>Starts a custom export.</summary>
     internal void Begin()
     {
@@ -77,11 +86,10 @@ public sealed class ExportService(WorkspaceContext context)
     private static string Expand(string template, DateTime now, string name) => FileNames.SafeFileName(template
         .Replace("{日期}", "{date}").Replace("{时间}", "{time}").Replace("{名称}", "{name}")
         .Replace("{date}", now.ToString("yyyy-MM-dd")).Replace("{time}", now.ToString("HHmmss")).Replace("{name}", name));
-    private string Extension => Output.Csv ? ".csv" : ".xlsx";
-    private string FileName(string name, DateTime now) => (Output.OnePerObject
-        ? Expand(string.IsNullOrWhiteSpace(Output.ItemName) ? "{name}" : Output.ItemName.Trim(), now, name)
-        : Expand(string.IsNullOrWhiteSpace(Output.FileName) ? Connection.DisplayName + "_{date}" : Output.FileName.Trim(), now, Connection.DisplayName)) + Extension;
-    public string ExampleFileName => context.Database.Connection == null ? "" : FileName(Selected.FirstOrDefault()?.Name ?? "Orders", DateTime.Now);
+    private string FileName(ExportOutput output, string name, DateTime now) => (output.OnePerObject
+        ? Expand(string.IsNullOrWhiteSpace(output.ItemName) ? "{name}" : output.ItemName.Trim(), now, name)
+        : Expand(string.IsNullOrWhiteSpace(output.FileName) ? Connection.DisplayName + "_{date}" : output.FileName.Trim(), now, Connection.DisplayName)) + (output.Csv ? ".csv" : ".xlsx");
+    public string ExampleFileName => context.Database.Connection == null ? "" : FileName(Output, Selected.FirstOrDefault()?.Name ?? "Orders", DateTime.Now);
 
     public Task ExportAsync() => context.Operations.RunAsync("Batch export", async watch =>
     {
@@ -96,46 +104,123 @@ public sealed class ExportService(WorkspaceContext context)
             Output.Folder = output.Folder = folder;
         }
         string directory = output.Folder.Trim();
-        if (!Path.IsPathFullyQualified(directory) || !await PathCheck.RunAsync(() => Directory.Exists(directory)))
-            throw new ExportException("The destination folder does not exist: " + directory, "保存文件夹不存在：" + directory);
-        var duplicates = items.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var names = items.Select(item => duplicates.Contains(item.Name) ? item.DisplayName : item.Name).ToArray();
-        string[] files = output.OnePerObject ? names.Select(name => Path.GetFullPath(Path.Combine(directory, FileName(name, now)))).ToArray()
-            : [Path.GetFullPath(Path.Combine(directory, FileName("", now)))];
-        if (files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
-            throw new ExportException("Several objects would be written to the same file. Add {name} to the file name, or export them to different folders.", "多个对象会写入同一个文件。请在文件名中加入 {名称}，或分别导出到不同文件夹。");
-        // Report wrong settings before asking to replace anything.
-        var sources = await Task.Run(() => items.Zip(names, (item, name) => (Name: name, Query: BuildQuery(item, now))).ToArray());
-        var existing = await PathCheck.RunAsync(() => files.Where(File.Exists).ToArray());
+        var (sources, files, existing) = await PrepareAsync(watch, items, names =>
+        {
+            if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
+                throw new ExportException("The destination folder does not exist: " + directory, "保存文件夹不存在：" + directory);
+            return output.OnePerObject ? names.Select(name => Path.GetFullPath(Path.Combine(directory, FileName(output, name, now)))).ToArray()
+                : [Path.GetFullPath(Path.Combine(directory, FileName(output, "", now)))];
+        }, (item, cancellation) => BuildQuery(item, now, cancellation), checkForExisting: true);
         if (existing.Length > 0)
         {
             string list = string.Join("\n", existing.Take(5).Select(Path.GetFileName)) + (existing.Length > 5 ? "\n…" : "");
             if (!await context.Dialogs.ConfirmAsync("Replace files", $"The destination already contains {existing.Length} of these files:\n{list}", "Replace",
-                "替换文件", $"目标文件夹中已有 {existing.Length} 个同名文件：\n{list}", "替换")) return;
-            foreach (var file in existing) EnsureNotOpen(file);
+                "替换文件", $"目标文件夹中已有 {existing.Length} 个同名文件：\n{list}", "替换")) { ReportDeclined(); return; }
         }
-        watch.Start();
-        var progress = new Progress<int>(index =>
-        {
-            // Late reports are ignored.
-            if (context.Operations.CanCancel) context.State.SetStatus($"Exporting {names[index]} ({index + 1} of {names.Length})…", $"正在导出 {names[index]}（{index + 1} / {names.Length}）…");
-        });
-        await context.Operations.ExportAsync(cancellation => OutputFile.WriteAll(files, temporary => Write(output, sources, temporary, progress, cancellation)));
-        watch.Stop();
-        Elapsed = watch.Elapsed;
+        Timing = await WriteAsync(watch, output, sources, files, existing);
         Files = files;
-        context.State.SetExported("Batch export", "批量导出", Elapsed, files);
     });
 
-    private string BuildQuery(SelectableObject item, DateTime now)
+    internal Task ExportQuickAsync(string mode) => context.Operations.RunAsync("Batch export", async watch =>
+    {
+        if (mode is not ("standard" or "formatted" or "mini" or "csv")) throw new ArgumentException("Unsupported export format.", nameof(mode));
+        var items = Selected.ToArray();
+        if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
+        var output = new ExportOutput { Csv = mode == "csv", Engine = mode, Style = context.Form.ExcelStyle };
+        string type = Connection.DatabaseType;
+        var first = items[0];
+        string suggestedName = items.Skip(1).Any(item => item.Name.Equals(first.Name, StringComparison.OrdinalIgnoreCase)) ? first.DisplayName : first.Name;
+        var path = output.Csv ? await context.Desktop.FolderAsync() : await context.Desktop.SaveAsync(suggestedName, ".xlsx");
+        if (path == null) return;
+        var (sources, files, existing) = await PrepareAsync(watch, items, names => output.Csv
+            ? names.Select(name => Path.Combine(path, FileNames.SafeFileName(name) + ".csv")).ToArray() : [path],
+            (item, _) => TableSelection.SelectAll(item, type), checkForExisting: output.Csv);
+        if (existing.Length > 0 && !await context.Dialogs.ConfirmAsync("Replace CSV files", "The destination contains CSV files with the same names. Replace them?", "Replace",
+            "替换 CSV 文件", "目标文件夹中有同名的 CSV 文件，要替换吗？", "替换")) { ReportDeclined(); return; }
+        await WriteAsync(watch, output, sources, files, existing);
+    });
+
+    private void ReportDeclined() => context.State.SetStatus("Batch export canceled.", "批量导出已取消。");
+
+    private async Task<((string Name, string Query)[] Sources, string[] Files, string[] Existing)> PrepareAsync(Stopwatch watch,
+        SelectableObject[] items, Func<string[], string[]> getFiles, Func<SelectableObject, CancellationToken, string> buildQuery, bool checkForExisting)
+    {
+        watch.Start();
+        try
+        {
+            return await context.Operations.RunCancelableAsync(cancellation =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var duplicates = items.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1)
+                    .Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var names = items.Select(item => duplicates.Contains(item.Name) ? item.DisplayName : item.Name).ToArray();
+                var files = getFiles(names);
+                if (files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
+                    throw new ExportException("Several objects would be written to the same file. Export them to different folders, or use a file name with {name} in Custom export.", "多个对象会写入同一个文件。请分别导出到不同文件夹，或在自定义导出中使用包含 {名称} 的文件名。");
+                var sources = new (string Name, string Query)[items.Length];
+                for (int i = 0; i < items.Length; i++)
+                {
+                    ReportPhase("Preparing", "正在准备", names[i], i, items.Length, cancellation);
+                    sources[i] = (names[i], buildQuery(items[i], cancellation));
+                }
+                var existing = new List<string>();
+                if (checkForExisting)
+                {
+                    foreach (string file in files)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (File.Exists(file)) existing.Add(file);
+                    }
+                }
+                cancellation.ThrowIfCancellationRequested();
+                return (sources, files, existing.ToArray());
+            }, "Preparing export…", "正在准备导出…", ("Cancel export", "取消导出"));
+        }
+        catch (OperationCanceledException ex)
+        {
+            throw new StoppedException("Export preparation canceled. No file was written.", "已取消导出准备，没有写入文件。", ex);
+        }
+        finally { watch.Stop(); }
+    }
+
+    private async Task<BatchExportTiming> WriteAsync(Stopwatch watch, ExportOutput output, (string Name, string Query)[] sources, string[] files, string[] existing)
+    {
+        TimeSpan preparation = watch.Elapsed;
+        watch.Start();
+        try
+        {
+            await context.Operations.ExportAsync(cancellation =>
+            {
+                foreach (string file in existing)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (File.Exists(file)) EnsureNotOpen(file);
+                }
+                OutputFile.WriteAll(files, temporary => Write(output, sources, temporary,
+                    i => ReportPhase("Writing", "正在写入", sources[i].Name, i, sources.Length, cancellation), cancellation), cancellation);
+            }, "Writing export…", "正在写入导出文件…");
+        }
+        finally { watch.Stop(); }
+        var timing = new BatchExportTiming(preparation, watch.Elapsed - preparation);
+        context.State.SetBatchExported(timing, files);
+        return timing;
+    }
+
+    private void ReportPhase(string english, string chinese, string name, int index, int count, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        context.State.SetStatus($"{english} {name} ({index + 1:N0} of {count:N0})…", $"{chinese} {name}（{index + 1:N0} / {count:N0}）…");
+    }
+
+    private string BuildQuery(SelectableObject item, DateTime now, CancellationToken cancellation)
     {
         var settings = item.Export;
         if (settings.IsDefault) return TableSelection.SelectAll(item, Connection.DatabaseType);
         using var access = context.Database.OpenAccess();
         var query = Query(item);
         // Fields may have changed since the settings were opened.
-        string sql = query.Build(query.ReadColumns(access), settings.Columns, settings.Filter, settings.Rows, now);
-        query.CheckDates(access, settings.Filter);
+        string sql = query.Build(query.ReadColumns(access, cancellation), settings.Columns, settings.Filter, settings.Rows, now);
+        query.CheckDates(access, settings.Filter, cancellation);
         return sql;
     }
 
@@ -148,14 +233,14 @@ public sealed class ExportService(WorkspaceContext context)
         }
     }
 
-    private void Write(ExportOutput output, (string Name, string Query)[] sources, string[] files, IProgress<int> progress, CancellationToken cancellation)
+    private void Write(ExportOutput output, (string Name, string Query)[] sources, string[] files, Action<int> progress, CancellationToken cancellation)
     {
         using var access = context.Database.OpenAccess();
         for (int i = 0; i < files.Length; i++)
         {
             if (output.Csv)
             {
-                progress.Report(i);
+                progress(i);
                 using var reader = access.GetDataReader(sources[i].Query, cancellation);
                 try { CsvExporter.SaveCsv(reader, files[i], output.Encoding, output.Separator.Single()); }
                 catch (System.Text.EncoderFallbackException)
@@ -165,14 +250,19 @@ public sealed class ExportService(WorkspaceContext context)
                 continue;
             }
             var sheets = output.Separate ? [sources[i]] : sources;
-            if (output.Engine == "mini") { progress.Report(i); ExcelIO.ExportSheetsWithMiniExcel(sheets, files[i], access, cancellation); continue; }
+            if (output.Engine == "mini")
+            {
+                ExcelIO.ExportSheetsWithMiniExcel(sheets, files[i], access, cancellation, sheet => progress(output.Separate ? i : sheet));
+                continue;
+            }
             using var workbook = new ExcelExporter(files[i]);
             for (int sheet = 0; sheet < sheets.Length; sheet++)
             {
-                progress.Report(output.Separate ? i : sheet);
+                progress(output.Separate ? i : sheet);
                 using var reader = access.GetDataReader(sheets[sheet].Query, cancellation);
                 workbook.WriteSheet(sheets[sheet].Name, reader, ExcelExportOptions.For(output.Engine == "formatted" ? output.Style : null));
             }
+            cancellation.ThrowIfCancellationRequested();
             workbook.Complete();
         }
     }

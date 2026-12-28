@@ -69,7 +69,8 @@ internal static partial class WorkspaceChecks
             File.WriteAllText(Path.Combine(retryFolder, "b.csv"), "Id,Name\n11,fixed\n");
             await importPage.ImportDirectoryAsync().WaitAsync(TimeSpan.FromSeconds(10));
             workspace.Context.Form.ImportOptions.SampleCsv = false;
-            Check(Count(connection) == 9, "Retry did not resume from the failed file");
+            Check(Count(connection) == 9 && workspace.Context.State.ChineseStatus!.Contains("本次耗时")
+                && workspace.Context.State.ChineseStatus.Contains("累计耗时"), "Retry did not resume or report both durations");
         });
         await test("Low-memory XLSX import preserves text IDs alongside CSV files in a batch", async () =>
         {

@@ -67,19 +67,40 @@ internal static class CancelTransferChecks
                 {
                     var run = page.ExportBatchAsync(mode);
                     if (mode == "csv") { await Until(() => context.Dialogs.Current != null, "Replacing was not asked"); context.Dialogs.Complete(true); }
-                    await Stop(context, run, $"Batch {mode} {name}"); Clean($"Batch {mode} {name}");
+                    await Stop(context, run, $"Batch {mode} {name}", () => context.State.Status.StartsWith("Writing ")); Clean($"Batch {mode} {name}");
 
                     var export = context.Exporting; export.Begin(); export.Output.Folder = folder; export.Output.Csv = mode == "csv"; if (mode != "csv") export.Output.Engine = mode;
                     export.Output.Separate = mode == "mini"; export.Output.FileName = "old";
                     foreach (var item in context.Exports) item.Selected = item.Name == "Items" || item.Name == name;
                     run = export.ExportAsync();
                     if (mode != "mini") { await Until(() => context.Dialogs.Current != null, "Replacing was not asked"); context.Dialogs.Complete(true); }
-                    await Stop(context, run, $"Custom {mode} {name}"); Clean($"Custom {mode} {name}"); Check(export.Files.Count == 0, "Canceled files can be opened");
+                    await Stop(context, run, $"Custom {mode} {name}", () => context.State.Status.StartsWith("Writing ")); Clean($"Custom {mode} {name}"); Check(export.Files.Count == 0, "Canceled files can be opened");
                 }
             }
             // The same export works afterwards.
             foreach (var item in context.Exports) item.Selected = item.Name == "Items";
             await page.ExportBatchAsync("standard"); Check(new FileInfo(old).Length > 1000 && context.State.StatusFiles.Count == 1, "Exporting after a cancellation failed: " + context.State.Status);
+        });
+        await test("Canceling batch export preparation interrupts SQLite date validation and keeps existing files", async () =>
+        {
+            using (var access = DbAccessFactory.Create(connection, "SQLITE"))
+                access.ExecuteSql("CREATE VIEW Dated AS SELECT Id, '2026-01-01' || substr(Word, 1, 0) AS Day FROM Endless");
+            var context = (await Open()).Context;
+            var export = context.Exporting;
+            var item = context.Exports.Single(x => x.Name == "Dated");
+            item.Selected = true;
+            item.Export = new() { FilterColumn = "Day", Operation = "ThisYear" };
+            export.Output.Folder = Directory.CreateDirectory(Path.Combine(root, "prepare")).FullName;
+            export.Output.FileName = "old";
+            string path = Path.Combine(export.Output.Folder, "old.xlsx");
+            File.WriteAllText(path, "keep me");
+
+            var run = export.ExportAsync();
+            await Stop(context, run, "Export preparation", () => context.State.Status.StartsWith("Preparing Dated"));
+            Check(context.State.Status == "Export preparation canceled. No file was written."
+                && export.Files.Count == 0 && context.State.StatusFiles.Count == 0
+                && Directory.GetFiles(export.Output.Folder).SequenceEqual([path]) && File.ReadAllText(path) == "keep me",
+                "Canceled preparation changed files or reported the wrong state: " + context.State.Status);
         });
         await test("Reading that is canceled never ends as if it were complete", () =>
         {
@@ -118,7 +139,9 @@ internal static class CancelTransferChecks
             Check(Count() == 2 && context.State.Status.StartsWith("Import canceled. 1 of 2 files") && context.TableActions.HasPendingBatch(folder, "Items"), "Finished files were lost: " + context.State.Status);
             File.WriteAllText(big, "Id,Word\n200,later\n");
             await context.TableActions.ImportDirectoryAsync(folder, table, false, default);
-            Check(Count() == 3 && Count(" WHERE Id=100") == 1 && context.State.Status.StartsWith("Batch import completed"), "The import did not continue with the canceled file: " + context.State.Status);
+            Check(Count() == 3 && Count(" WHERE Id=100") == 1 && context.State.Status.StartsWith("Batch import completed")
+                && context.State.Status.Contains("This attempt ") && context.State.Status.Contains("Total "),
+                "The import did not continue with the canceled file or report both durations: " + context.State.Status);
 
             // The table editor has its own button.
             using (var access = DbAccessFactory.Create(connection, "SQLITE")) access.ExecuteSql("CREATE TABLE Many(Id INTEGER PRIMARY KEY, Word TEXT); INSERT INTO Many SELECT * FROM Endless LIMIT 1000000");
@@ -138,6 +161,8 @@ internal static class CancelTransferChecks
             try { import.Run(default); throw new Exception("A duplicate key was imported"); } catch (BatchImportException ex) { Check(ex.Message.Contains("Imported: a.csv") && ex.Message.Contains("Failed: b.csv") && import.Attempted, "Failed folder: " + ex.Message); }
             try { import.Run(new CancellationToken(true)); throw new Exception("Not canceled"); } catch (OperationCanceledException) { Check(import.Stopped.English.Contains("1 of 2 files"), "Stopped: " + import.Stopped.English); }
             File.WriteAllText(bad, "Id,Word\n2,two\n"); Check(import.Run(default) == (2, 2), "The folder did not continue");
+            Check(import.BatchTiming is { } timing && timing.Previous > TimeSpan.Zero && timing.Current > TimeSpan.Zero,
+                "The editor did not keep time from earlier attempts");
             import.Options.Batch = false; import.Options.Path = Path.Combine(folder, "missing.csv");
             try { import.Run(default); throw new Exception("A missing file was accepted"); } catch (UserException) { Check(!import.Attempted, "A missing file reached the database"); }
             using var editor = new DataPieMaui.Components.TableEditor { Session = session, Desktop = desktop };

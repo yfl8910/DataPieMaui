@@ -135,7 +135,7 @@ namespace DataPieCore
             finally { file.ReadExportedTexts = false; }
         }
 
-        public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default)
+        public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default, Action<int> reportSheet = null)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (sources is null || sources.Count == 0) throw new ArgumentException("A sheet source is required.", nameof(sources));
@@ -149,9 +149,11 @@ namespace DataPieCore
 
             try
             {
-                foreach (var (name, query) in sources)
+                for (int i = 0; i < sources.Count; i++)
                 {
-                    var reader = new DeferredDataReader(dbAccess.CreateNewAccess, query, cancellation);
+                    var (name, query) = sources[i];
+                    int sheet = i;
+                    var reader = new DeferredDataReader(dbAccess.CreateNewAccess, query, cancellation, reportSheet == null ? null : () => reportSheet(sheet));
                     readers.Add(reader);
                     sheets.Add(ExcelExporter.SafeSheetName(name, sheets.Keys), new ExactValueReader(reader));
                 }

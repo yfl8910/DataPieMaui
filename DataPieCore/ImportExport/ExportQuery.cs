@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using DBUtil;
 
 namespace DataPieCore;
@@ -38,9 +39,9 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
         _ => ["IsNull", "IsNotNull"]
     };
 
-    public IReadOnlyList<ExportColumn> ReadColumns(IDbAccess access)
+    public IReadOnlyList<ExportColumn> ReadColumns(IDbAccess access, CancellationToken cancellation = default)
     {
-        using var reader = access.GetDataReader(SqlServer ? $"SELECT TOP (0) * FROM {Target}" : $"SELECT * FROM {Target} LIMIT 1");
+        using var reader = access.GetDataReader(SqlServer ? $"SELECT TOP (0) * FROM {Target}" : $"SELECT * FROM {Target} LIMIT 1", cancellation);
         // SQLite needs a row to report the type of a computed view column.
         if (!SqlServer) reader.Read();
         return Enumerable.Range(0, reader.FieldCount).Select(i => new ExportColumn(reader.GetName(i), Kind(reader, i))).ToArray();
@@ -81,11 +82,11 @@ public sealed class ExportQuery(string databaseType, string? schema, string name
     }
 
     /// <summary>Finds SQLite values that a date filter would silently skip, such as 2026/1/5 or a Unix time.</summary>
-    public void CheckDates(IDbAccess access, ExportFilter? filter)
+    public void CheckDates(IDbAccess access, ExportFilter? filter, CancellationToken cancellation = default)
     {
         if (SqlServer || filter == null || !Dates.Contains(filter.Operation)) return;
         string column = Quote(filter.Column);
-        using var reader = access.GetDataReader($"SELECT CAST({column} AS TEXT) FROM {Target} WHERE {column} IS NOT NULL AND {column} <> '' AND {column} NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' LIMIT 1");
+        using var reader = access.GetDataReader($"SELECT CAST({column} AS TEXT) FROM {Target} WHERE {column} IS NOT NULL AND {column} <> '' AND {column} NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' LIMIT 1", cancellation);
         if (reader.Read())
             throw new ExportException($"{name}.{filter.Column} contains \"{reader.GetString(0)}\". Date filters need values such as 2026-01-31.",
                 $"{name}.{filter.Column} 中有“{reader.GetString(0)}”这样的值。日期筛选只支持 2026-01-31 这种格式。");

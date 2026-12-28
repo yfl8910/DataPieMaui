@@ -78,7 +78,8 @@ internal static class WorkflowChecks
             Check(context.Dialogs.Current!.ChineseMessage!.Contains("“x”不是数字"), context.Dialogs.Current.ChineseMessage!); context.Dialogs.Complete(true); await run;
             File.WriteAllText(Path.Combine(many, "b.csv"), "Sku,Qty\nC,3\n");
             await context.TableActions.ImportDirectoryAsync(many, table, false, default);
-            Check(context.State.ChineseStatus!.StartsWith("批量导入完成 · 2 个文件 · 共 3 行 · 耗时"), context.State.ChineseStatus);
+            Check(context.State.ChineseStatus!.StartsWith("批量导入完成 · 2 个文件 · 共 3 行 · 本次耗时")
+                && context.State.ChineseStatus.Contains("累计耗时"), context.State.ChineseStatus);
         });
 
         await test("A converted procedure asks for its parameters and offers their default values", async () =>

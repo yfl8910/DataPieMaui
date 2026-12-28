@@ -1,4 +1,5 @@
 using DataPieCore;
+using DataPieMaui.Services.Shared;
 
 namespace DataPieMaui.ViewModels;
 
@@ -46,11 +47,21 @@ public class WorkspaceState
     internal ShortenedTimes? ExportNote { get; set; }
 
     /// <summary>Reports a finished export. Several files are in one folder.</summary>
-    internal void SetExported(string title, string chineseTitle, TimeSpan elapsed, params string[] files)
+    internal void SetExported(string title, string chineseTitle, TimeSpan elapsed, params string[] files) => SetExported(
+        $"{title} completed in {elapsed.TotalSeconds:F1} s", $"{chineseTitle}完成，耗时 {elapsed.TotalSeconds:F1} 秒。", files);
+
+    internal void SetBatchExported(BatchExportTiming timing, string[] files)
+    {
+        var (english, chinese) = timing.Details;
+        SetExported($"Batch export completed in {timing.Total.TotalSeconds:F1} s · {english}",
+            $"批量导出完成，耗时 {timing.Total.TotalSeconds:F1} 秒（{chinese}）。", files);
+    }
+
+    private void SetExported(string english, string chinese, string[] files)
     {
         files = files.Select(Path.GetFullPath).ToArray();
         string folder = Path.GetDirectoryName(files[0]) ?? "";
-        SetStatus($"{title} completed in {elapsed.TotalSeconds:F1} s · " + (files.Length == 1 ? "File: " + files[0] : $"{Plural.Of(files.Length, "file")} in {folder}") + ExportNote?.English,
-            $"{chineseTitle}完成，耗时 {elapsed.TotalSeconds:F1} 秒。" + (files.Length == 1 ? "文件：" + files[0] : $"共 {files.Length:N0} 个文件，保存在 {folder}") + ExportNote?.Chinese, files);
+        SetStatus(english + " · " + (files.Length == 1 ? "File: " + files[0] : $"{Plural.Of(files.Length, "file")} in {folder}") + ExportNote?.English,
+            chinese + (files.Length == 1 ? "文件：" + files[0] : $"共 {files.Length:N0} 个文件，保存在 {folder}") + ExportNote?.Chinese, files);
     }
 }

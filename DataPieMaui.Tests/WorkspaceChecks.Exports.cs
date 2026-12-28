@@ -207,12 +207,17 @@ internal static partial class WorkspaceChecks
             desktop.Folder = folder; exportPage.SelectAll(false);
             workspace.Context.Exports.Single(x => x.Name == "Items").Selected = true;
             var running = exportPage.ExportBatchAsync("csv");
+            for (int i = 0; i < 200 && workspace.Context.Dialogs.Current == null && !running.IsCompleted; i++) await Task.Delay(10);
             Check(workspace.Context.Dialogs.Current?.Title == "Replace CSV files", "Missing overwrite confirmation");
             workspace.Context.Dialogs.Complete(false); await running;
             Check(File.ReadAllText(existing) == "keep me", "Cancel overwrote the file");
-            running = exportPage.ExportBatchAsync("csv"); workspace.Context.Dialogs.Complete(true); await running.WaitAsync(TimeSpan.FromSeconds(10));
+            running = exportPage.ExportBatchAsync("csv");
+            for (int i = 0; i < 200 && workspace.Context.Dialogs.Current == null && !running.IsCompleted; i++) await Task.Delay(10);
+            Check(workspace.Context.Dialogs.Current?.Title == "Replace CSV files" && !workspace.Context.Operations.CanCancel, "Confirmation still had an active export phase");
+            workspace.Context.Dialogs.Complete(true); await running.WaitAsync(TimeSpan.FromSeconds(10));
             Check(File.ReadAllText(existing).Contains("third"), "Batch CSV export failed");
             Check(workspace.Context.State.Status.Contains("Batch export completed in")
+                && workspace.Context.State.ChineseStatus!.Contains("准备耗时") && workspace.Context.State.ChineseStatus.Contains("写入耗时")
                 && workspace.Context.State.Status.Contains(Path.GetFullPath(existing)), "Batch export status missing completion or file path");
         });
     }

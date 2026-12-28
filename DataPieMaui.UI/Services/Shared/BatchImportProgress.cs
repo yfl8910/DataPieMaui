@@ -10,13 +10,29 @@ internal sealed class BatchImportException(string message, string chineseMessage
     public string File { get; } = file;
 }
 
+internal readonly record struct BatchImportTiming(TimeSpan Current, TimeSpan Previous)
+{
+    public (string English, string Chinese) Details => Previous == TimeSpan.Zero
+        ? ($"{Current.TotalSeconds:F1} s", $"耗时 {Current.TotalSeconds:F1} 秒")
+        : ($"This attempt {Current.TotalSeconds:F1} s · Total {(Previous + Current).TotalSeconds:F1} s",
+           $"本次耗时 {Current.TotalSeconds:F1} 秒 · 累计耗时 {(Previous + Current).TotalSeconds:F1} 秒");
+}
+
 // A retry uses the original file list and resumes at the first uncommitted file.
 internal sealed class BatchImportProgress(string[] files)
 {
     private int next;
+    private TimeSpan elapsed;
     public int Count => files.Length;
     /// <summary>The rows imported so far.</summary>
     public long Rows { get; private set; }
+
+    public BatchImportTiming RecordAttempt(TimeSpan duration)
+    {
+        var timing = new BatchImportTiming(duration, elapsed);
+        elapsed += duration;
+        return timing;
+    }
 
     /// <summary>What to say when the user stops the import.</summary>
     public (string English, string Chinese) Stopped => next == 0 ? WorkspaceOperationRunner.ImportStopped

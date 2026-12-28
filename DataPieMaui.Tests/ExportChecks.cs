@@ -133,12 +133,23 @@ internal static class ExportChecks
             orders.Export.Include(["Day"], false); Check(orders.Export.Columns!.Count == 3, "Field was not removed"); orders.Export.Include(["Day"], true); Check(orders.Export.Columns == null, "All fields were not recognized");
             orders.Export.Include(["Name]`\"x"], false); orders.Export.FilterBy("Id", "SQLITE"); Check(export.Check(orders)!.ChineseMessage.Contains("请填写筛选值"), "Incomplete filter was accepted"); orders.Export.Value = "2"; Check(export.Check(orders) == null, "Valid settings were rejected");
             await export.ExportAsync(); Check(export.Files.Count == 0 && context.State.Status == "Batch export canceled.", "Canceling the folder picker exported files");
-            desktop.Folder = output;
-            await export.ExportAsync();
+            var folderChoice = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            desktop.FolderChoice = folderChoice.Task;
+            var pickerWall = System.Diagnostics.Stopwatch.StartNew();
+            var picking = export.ExportAsync();
+            Check(context.State.ChoosingFile && !context.Operations.CanCancel, "Preparation started before choosing the folder");
+            var pickerWait = System.Diagnostics.Stopwatch.StartNew();
+            await Task.Delay(250);
+            pickerWait.Stop();
+            folderChoice.SetResult(output);
+            await picking;
+            desktop.FolderChoice = null;
+            Check(pickerWall.Elapsed - export.Timing.Total >= pickerWait.Elapsed, "Export timing included the folder picker wait");
             string workbook = Path.Combine(output, $"Shop_{date}.xlsx");
             Check(export.Files.SequenceEqual([workbook]) && export.Output.Folder == output && ExcelTableSql.Sheets(workbook).SequenceEqual(["Orders"]), "Workbook name or sheet is wrong");
             string status = context.State.Status;
-            Check(export.Elapsed > TimeSpan.Zero && status.StartsWith("Batch export completed in ")
+            Check(export.Timing.Preparation > TimeSpan.Zero && export.Timing.Writing > TimeSpan.Zero && status.StartsWith("Batch export completed in ")
+                && status.Contains("Preparation ") && status.Contains("Writing ")
                 && context.State.StatusFiles.SequenceEqual([workbook]) && status.EndsWith("File: " + workbook),
                 "The export did not report elapsed time or the exported file: " + status);
             await export.OpenReportedAsync(folder: false); Check(desktop.Opened == (workbook, false) && context.State.Status == status && context.State.StatusFiles.Count == 1, "Opening the reported file failed or dropped the message");
@@ -146,6 +157,16 @@ internal static class ExportChecks
             Check((await Dialog(context)).ChineseMessage!.Contains("已被移动或删除"), "A missing file was not reported"); context.Dialogs.Complete(true); await missing; File.Move(workbook + "x", workbook);
             await export.OpenAsync(folder: true); Check(desktop.Opened == (workbook, true), "Folder was not opened");
             Check(context.State.StatusFiles.Count == 0, "The next message kept the files");
+
+            var wall = System.Diagnostics.Stopwatch.StartNew();
+            var replacing = export.ExportAsync();
+            Check((await Dialog(context)).Title == "Replace files" && !context.Operations.CanCancel, "Preparation was still active during confirmation");
+            var waiting = System.Diagnostics.Stopwatch.StartNew();
+            await Task.Delay(250);
+            waiting.Stop();
+            context.Dialogs.Complete(true);
+            await replacing;
+            Check(wall.Elapsed - export.Timing.Total >= waiting.Elapsed, "Export timing included the overwrite confirmation wait");
 
             Item(context, "Totals").Selected = true; export.Output.Separate = true; await export.ExportAsync();
             Check(export.Files.Select(Path.GetFileName).SequenceEqual(["Orders.xlsx", "Totals.xlsx"]), "Separate workbooks are wrong");
@@ -301,12 +322,13 @@ internal static class ExportChecks
     private sealed class Desktop : IDesktopServices
     {
         public string? Folder { get; set; }
+        public Task<string?>? FolderChoice { get; set; }
         public (string, bool) Opened { get; private set; }
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
         public string? Save { get; set; }
         public Task<string?> SaveAsync(string name, string extension) => Task.FromResult(Save);
         public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
-        public Task<string?> FolderAsync() => Task.FromResult(Folder);
+        public Task<string?> FolderAsync() => FolderChoice ?? Task.FromResult(Folder);
         public Task OpenFileAsync(string path, bool inFolder) { Opened = (path, inFolder); return Task.CompletedTask; }
         public Task CopyTextAsync(string text) => Task.CompletedTask;
         public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;

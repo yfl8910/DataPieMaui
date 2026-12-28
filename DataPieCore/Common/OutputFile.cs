@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace DataPieCore
 {
@@ -22,12 +23,15 @@ namespace DataPieCore
         }
 
         /// <summary>Writes several files of one folder and replaces existing ones only after all have been written.</summary>
-        public static void WriteAll(IReadOnlyList<string> paths, Action<string[]> write)
+        public static void WriteAll(IReadOnlyList<string> paths, Action<string[]> write, CancellationToken cancellation = default)
         {
+            cancellation.ThrowIfCancellationRequested();
             var temporary = paths.Select(path => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), "~" + Guid.NewGuid().ToString("N") + Path.GetExtension(path))).ToArray();
             try
             {
                 write(temporary);
+                // Once publishing starts, finish moving the files even if cancellation arrives.
+                cancellation.ThrowIfCancellationRequested();
                 for (int i = 0; i < temporary.Length; i++) File.Move(temporary[i], paths[i], overwrite: true);
             }
             finally { foreach (string path in temporary) Discard(path); }
