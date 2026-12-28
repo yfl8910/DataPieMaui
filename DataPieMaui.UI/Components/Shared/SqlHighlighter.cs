@@ -36,9 +36,23 @@ public static class SqlHighlighter
     };
 
 
-    /// <summary>The SQL as escaped HTML with coloured spans. A trailing newline gets a space so the last empty line keeps its height.</summary>
-    public static MarkupString Render(string? sql) => new(Html(sql ?? ""));
+    /// <summary>
+    /// The coloured lines of the SQL, each with its line break. <see cref="SqlLines"/> draws them one by one, because
+    /// the page needs seconds to replace the thousands of spans of a long text at once.
+    /// </summary>
+    public static IEnumerable<MarkupString> Lines(string sql)
+    {
+        string html = Html(sql);
+        for (int start = 0; start < html.Length;)
+        {
+            int end = html.IndexOf('\n', start) + 1;
+            if (end == 0) end = html.Length;
+            yield return new(html[start..end]);
+            start = end;
+        }
+    }
 
+    /// <summary>The SQL as escaped HTML with coloured spans that end on their line. A trailing newline gets a space so the last empty line keeps its height.</summary>
     public static string Html(string sql)
     {
         var html = new StringBuilder(sql.Length * 2);
@@ -67,7 +81,11 @@ public static class SqlHighlighter
 
             var text = WebUtility.HtmlEncode(sql[start..i]);
             if (kind == null) html.Append(text);
-            else html.Append("<span class=\"sql-").Append(kind).Append("\">").Append(text).Append("</span>");
+            else
+            {
+                string open = $"<span class=\"sql-{kind}\">";
+                html.Append(open).Append(text.Replace("\n", "</span>\n" + open)).Append("</span>");
+            }
         }
         if (sql.Length == 0 || sql[^1] == '\n') html.Append(' ');
         return html.ToString();

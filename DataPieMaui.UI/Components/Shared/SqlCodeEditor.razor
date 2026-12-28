@@ -25,7 +25,7 @@
 <div class="sql-code-box">
     <div class="sql-line-numbers" aria-hidden="true">@for (int i = 1; i <= lines; i++) { <span>@i</span> }</div>
     <div class="sql-code-layer">
-        <pre aria-hidden="true">@(Value.Length <= 100000 ? SqlHighlighter.Render(Value) : new MarkupString(System.Net.WebUtility.HtmlEncode(Value)))</pre>
+        <pre aria-hidden="true">@if (Value.Length <= 100000) { foreach (var line in drawn.Update(Value)) { <span @key="line.Number">@line.Html</span> } } else { @Value }</pre>
         <textarea @ref="input" class="sql-code-input" aria-label="@L("SQL editor", "SQL 编辑器")" wrap="off" spellcheck="false" autocomplete="off" disabled="@Busy"
                   value="@Value" @oninput="Changed" @onkeydown="Key" placeholder="@L("Write SQL, or double-click a table.", "输入 SQL，或双击左侧表名。")"></textarea>
     </div>
@@ -44,6 +44,7 @@
     private ElementReference input;
     private DotNetObjectReference<SqlCodeEditor>? self;
     private string rendered = "";
+    private readonly SqlLines drawn = new();
     public sealed record Item(string Text, string Label, string Detail);
     public sealed record Suggestions(int From, Item[] Items);
     public sealed record Selection(string Text, int Start);

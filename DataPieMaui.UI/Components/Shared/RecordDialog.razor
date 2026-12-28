@@ -8,7 +8,7 @@
         <div class="dialog-header" data-dialog-drag tabindex="@(deleting ? -1 : 0)" aria-label="@(deleting ? null : L("Move dialog using arrow keys or drag the title bar", "使用方向键或拖动标题栏移动对话框"))">
             <h2 id="editor-dialog-title">@(Draft == null ? L("Delete selected records", "删除选中记录") : Draft.Adding ? L("New record", "新增记录") : L("Edit record", "编辑记录"))</h2>
             <div class="dialog-window-actions">
-                @if (!deleting) { <button type="button" aria-label="@L("Maximize dialog", "最大化对话框")" title="@L("Maximize dialog", "最大化对话框")" data-dialog-maximize disabled="@Session.IsBusy">□</button> }
+                @if (!deleting) { <button type="button" aria-label="@L("Maximize dialog", "最大化对话框")" title="@L("Maximize dialog", "最大化对话框")" data-dialog-maximize data-maximize="@L("Maximize dialog", "最大化对话框")" data-restore="@L("Restore dialog", "还原对话框")" disabled="@Session.IsBusy">□</button> }
                 <button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="OnClose" disabled="@Session.IsBusy">×</button>
             </div>
         </div>

@@ -183,7 +183,7 @@ dataPie.sqlEditor = (() => {
         function paint(scroll) {
             show("sql-find", []); show("sql-find-current", []);
             // The coloured text is drawn a moment after typing.
-            if (bar.hidden || !hits.length || code.textContent !== input.value) return;
+            if (bar.hidden || !hits.length || !code.textContent.startsWith(input.value)) return;
             const ranges = [], walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
             let node = walker.nextNode(), start = 0;
             const point = offset => {

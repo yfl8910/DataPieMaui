@@ -144,5 +144,17 @@ internal static partial class WorkspaceChecks
             }
             workspace.Context.Dialogs.Complete(false); Check(!await dialogTask, "Dialog cancellation failed");
         });
+        await test("The window returns to its last place and stays inside the screen", () =>
+        {
+            var place = new DataPieMaui.Services.Shared.WindowPlacement(-1500, 80, 1200, 800, true);
+            Check(DataPieMaui.Services.Shared.WindowPlacement.Parse(place.ToString()) == place, "The place was not read back");
+            foreach (var damaged in new[] { null, "", "1,2,3", "1,2,0,5,0", "a,b,c,d,e", "1,2,3,4,99999999999" })
+                Check(DataPieMaui.Services.Shared.WindowPlacement.Parse(damaged) == null, "A damaged place was used: " + damaged);
+            Check(place.Fit(-1920, 0, 1920, 1040) == place, "A place that fits was changed");
+            // The second screen is gone, or the screen became smaller.
+            Check(place.Fit(0, 40, 1000, 700) == new DataPieMaui.Services.Shared.WindowPlacement(0, 40, 1000, 700, true), "The window left the screen");
+            Check(new DataPieMaui.Services.Shared.WindowPlacement(1800, 900, 300, 200).Fit(0, 0, 1920, 1040, 960, 650) == new DataPieMaui.Services.Shared.WindowPlacement(960, 390, 960, 650), "The window became too small or left the screen");
+            return Task.CompletedTask;
+        });
     }
 }

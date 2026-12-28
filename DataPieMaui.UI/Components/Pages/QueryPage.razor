@@ -91,6 +91,10 @@
             <div class="sql-splitter" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="@L("Resize editor", "调整编辑器高度")"
                  title="@L("Drag to resize; double-click to reset", "拖动调整高度，双击恢复默认")"></div>
         }
+        @if (Context.SqlDrafts.Error is { } draftError)
+        {
+            <p class="callout danger" role="alert" data-draft-error>@L("Your SQL could not be saved on this computer and may be lost when the application closes: ", "SQL 未能保存到本机，关闭程序后可能丢失：")@L(draftError)</p>
+        }
         <div class="sql-result-tabs">
             @if (HideResults)
             {

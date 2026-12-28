@@ -4,6 +4,8 @@ namespace DataPieMaui;
 
 public partial class App : Application
 {
+    private const string PlacementPreference = "window-place";
+
     public App()
     {
         AppDomain.CurrentDomain.UnhandledException += (_, args) => { if (args.ExceptionObject is Exception ex) ErrorLog.Write("Unhandled error", ex); };
@@ -21,10 +23,16 @@ public partial class App : Application
         window.Created += (_, _) =>
         {
             var native = (Microsoft.UI.Xaml.Window)window.Handler!.PlatformView!;
-            Place(window, native);
+            var place = Place(window, native);
+            native.AppWindow.Changed += (app, _) => Track(app, ref place);
             native.AppWindow.Closing += (_, args) =>
             {
-                if (page.Workspace.CanClose && !page.HasPendingTableEdits) { page.Close(); return; }
+                if (page.Workspace.CanClose && !page.HasPendingTableEdits)
+                {
+                    Preferences.Default.Set(PlacementPreference, place.ToString());
+                    page.Close();
+                    return;
+                }
                 args.Cancel = true;
                 if (page.HasPendingTableEdits)
                 {
@@ -39,16 +47,38 @@ public partial class App : Application
         return window;
     }
 
-    /// <summary>Centers the window beside the taskbar and makes it smaller on small screens. Windows itself may start it partly behind the taskbar.</summary>
-    private static void Place(Window window, Microsoft.UI.Xaml.Window native)
+    /// <summary>
+    /// Puts the window where it was last time, or in the middle of the screen, always beside the taskbar and smaller on small screens.
+    /// Windows itself may start it partly behind the taskbar.
+    /// </summary>
+    private static WindowPlacement Place(Window window, Microsoft.UI.Xaml.Window native)
     {
-        var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(native.AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
+        var app = native.AppWindow;
+        var saved = WindowPlacement.Parse(Preferences.Default.Get(PlacementPreference, ""));
+        // The screen may be gone or have another size by now.
+        var area = (saved is { } last
+            ? Microsoft.UI.Windowing.DisplayArea.GetFromRect(new(last.X, last.Y, last.Width, last.Height), Microsoft.UI.Windowing.DisplayAreaFallback.Nearest)
+            : Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(app.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest)).WorkArea;
+        // The window takes the scale of the screen it is on.
+        if (saved != null) app.Move(new(area.X, area.Y));
         double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(native)) / 96.0;
         if (scale <= 0) scale = 1;
         window.MinimumWidth = Math.Min(window.MinimumWidth, area.Width / scale);
         window.MinimumHeight = Math.Min(window.MinimumHeight, area.Height / scale);
-        int width = Math.Min((int)(window.Width * scale), area.Width), height = Math.Min((int)(window.Height * scale), area.Height);
-        native.AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        int width = (int)(window.Width * scale), height = (int)(window.Height * scale);
+        var place = (saved ?? new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height))
+            .Fit(area.X, area.Y, area.Width, area.Height, (int)(window.MinimumWidth * scale), (int)(window.MinimumHeight * scale));
+        app.MoveAndResize(new(place.X, place.Y, place.Width, place.Height));
+        if (place.Maximized) (app.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
+        return place;
+    }
+
+    // A maximized or minimized window keeps the place it returns to.
+    private static void Track(Microsoft.UI.Windowing.AppWindow app, ref WindowPlacement place)
+    {
+        if (app.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter { State: var state }) return;
+        if (state == Microsoft.UI.Windowing.OverlappedPresenterState.Restored) place = new(app.Position.X, app.Position.Y, app.Size.Width, app.Size.Height);
+        else if (state == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized) place = place with { Maximized = true };
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

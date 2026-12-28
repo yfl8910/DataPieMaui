@@ -44,6 +44,24 @@ internal static partial class WorkspaceChecks
 
     private static async Task CheckImportsAsync()
     {
+        await test("Field check compares every file with the table and shows why one cannot be read", () =>
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "review-import")).FullName;
+            File.WriteAllText(Path.Combine(folder, "a.csv"), "Id, Name ,Extra\n1,x,y\n");
+            File.WriteAllText(Path.Combine(folder, "b.xlsx"), "not a workbook");
+            string other = Path.Combine(folder, "c.db"); SQLiteConnection.CreateFile(other);
+            using (var db = new SQLiteConnection("Data Source=" + other + ";Pooling=False"))
+            {
+                db.Open(); using var create = new SQLiteCommand("CREATE TABLE Items(Id INTEGER, Other TEXT)", db); create.ExecuteNonQuery();
+            }
+            var table = new DBUtil.TableStruct { Name = "Items", Columns = [new() { Name = "Id" }, new() { Name = "Name" }] };
+            string Review(string source, bool batch) => DataPieMaui.Services.Shared.ImportReview.Describe(source, batch, table, "SQLITE", default, (_, chinese) => chinese, default);
+            string all = Review(folder, true);
+            Check(all.StartsWith("目标：Items · 2 个文件") && all.Contains("a.csv\n匹配字段名：Id, Name\n未匹配的源字段：Extra") && all.Contains("b.xlsx · "), "Field check is wrong: " + all);
+            Check(Review(other, false).EndsWith("c.db\n匹配字段名：Id\n未匹配的源字段：Other"), "The field check of a SQLite file is wrong: " + Review(other, false));
+            Check(Review(Path.Combine(folder, "missing.db"), false).Contains("missing.db · 请选择已有的 SQLite 文件。"), "A missing file was not explained");
+            return Task.CompletedTask;
+        });
         await test("Workspace file and folder import use the selected target", async () =>
         {
             workspace.Context.Form.ImportPath = Path.Combine(root, "workspace-export.csv");

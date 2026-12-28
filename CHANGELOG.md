@@ -11,12 +11,14 @@ Changes since 3.1.0, to be included in the next version.
 - Imports no longer start with the first table selected, to avoid importing into the wrong one. All pages sort tables by schema and name.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched.
-- The window opens in the middle of the screen, no longer partly hidden by the taskbar.
+- The window remembers its size, its place and whether it was maximized. The first time it opens in the middle of the screen, no longer partly hidden by the taskbar.
 - Simpler pages for the SQL designer, new connections, and database migration.
 - Common errors appear in the language of the interface and say what to do, including common SQL Server errors, failed connections, and problems with files and folders.
 
 ### SQL queries
 
+- Typing in long SQL no longer lags: with 1,000 lines, each key takes about 0.15 s instead of about 2 s.
+- When the SQL in the editor cannot be saved on this computer, the page says so and it is tried again later. Very long SQL is saved as well.
 - SQL Server scripts with `GO` can be run directly, including repeats such as `GO 5`.
 - When one of several statements fails, its number and line are shown, and **Select in editor** takes you there (SQL Server: only the approximate line).
 - Large SQLite scripts run faster: 40,000 statements take about 0.2 seconds instead of about 48. A script stops at the first error.

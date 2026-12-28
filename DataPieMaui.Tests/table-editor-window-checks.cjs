@@ -33,6 +33,7 @@ function dialog(movable) {
     const box = element('dialog'); box.dataset = { movable: String(movable), busy: 'false' };
     box.contains = item => item === box || item?.parent === box;
     box.header = element('drag', box); box.handle = element('resize', box); box.maximize = element('maximize', box);
+    box.maximize.dataset = { maximize: '最大化对话框', restore: '还原对话框' };
     box.querySelector = selector => selector === '[data-dialog-maximize]' ? box.maximize : null;
     box.querySelectorAll = () => [box.header, box.maximize, box.handle];
     return box;
@@ -65,7 +66,8 @@ send('pointermove', activeDialog.handle, { clientX: -5000, clientY: -5000 });
 send('pointerup', activeDialog.handle);
 assert.equal(rect().width, 400); assert.equal(rect().height, 280); bounded();
 const normal = rect();
-send('click', activeDialog.maximize); assert.equal(activeDialog.dataset.maximized, 'true'); bounded();
+assert.equal(activeDialog.maximize.title, '最大化对话框');
+send('click', activeDialog.maximize); assert.equal(activeDialog.dataset.maximized, 'true'); assert.equal(activeDialog.maximize.title, '还原对话框'); bounded();
 send('click', activeDialog.maximize); assert.deepEqual(rect(), normal);
 activeDialog.dataset.busy = 'true'; sync();
 send('click', activeDialog.maximize); send('pointerdown', activeDialog.header);

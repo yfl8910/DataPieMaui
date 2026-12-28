@@ -36,8 +36,8 @@ window.tableEditorModal = (() => {
         const button = current.querySelector('[data-dialog-maximize]');
         if (button) {
             button.textContent = maximized ? '❐' : '□';
-            button.setAttribute('aria-label', maximized ? 'Restore dialog' : 'Maximize dialog');
-            button.title = maximized ? 'Restore dialog' : 'Maximize dialog';
+            button.title = maximized ? button.dataset.restore : button.dataset.maximize;
+            button.setAttribute('aria-label', button.title);
             button.setAttribute('aria-pressed', String(maximized));
         }
     }

@@ -52,6 +52,12 @@ internal static class SqlDraftChecks
             var broken = new WorkspaceController(new TableStructureChecks.NoDesktop(), Path.Combine(root, "missing", "store.db"));
             await broken.Context.Database.ConnectAsync(new("SQLITE", "Data Source=" + first, "first")); await Within(broken.Context.SqlDrafts.OpenAsync());
             broken.Context.Form.Sql = "SELECT 5"; broken.Context.SqlDrafts.Flush(); Check(broken.Context.Form.Sql == "SELECT 5", "Store failure changed the editor");
+            // The last text is saved once the store works again, without another change.
+            Check(broken.Context.SqlDrafts.Error != null, "A failed save was not reported"); Directory.CreateDirectory(Path.Combine(root, "missing")); broken.Context.SqlDrafts.Flush();
+            var saved = new SqlHistoryStore(broken.Context.StorePath).LoadDrafts(broken.Context.Database.Connection!.Key);
+            Check(broken.Context.SqlDrafts.Error == null && saved.Single().Sql == "SELECT 5", "A draft was lost after a failed save");
+            string large = new('x', 1_200_000); broken.Context.Form.Sql = large; broken.Context.SqlDrafts.Flush();
+            Check(new SqlHistoryStore(broken.Context.StorePath).LoadDrafts(broken.Context.Database.Connection!.Key).Single().Sql == large, "A long draft was not saved");
         });
 
         await test("SQL queries keep their own text, results and place for each database", async () =>

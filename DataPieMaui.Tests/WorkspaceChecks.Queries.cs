@@ -19,6 +19,15 @@ internal static partial class WorkspaceChecks
             string Coloured(string sql) => string.Join(",", System.Text.RegularExpressions.Regex.Matches(DataPieMaui.Components.Shared.SqlHighlighter.Html(sql), "<span class=\"sql-(keyword|function)\">([^<]+)").Select(m => (m.Groups[1].Value == "keyword" ? "" : "f:") + m.Groups[2].Value));
             string coloured = Coloured("CREATE PROC P AS EXEC Q\n go 5 -- x\nSELECT o.Key, go FROM o\nGO") + ";" + Coloured("REPLACE INTO T VALUES(REPLACE (a, 1, 2))");
             Check(coloured == "CREATE,PROC,AS,EXEC,go,SELECT,FROM,GO;REPLACE,INTO,VALUES,f:REPLACE", "Keywords are coloured wrongly: " + coloured);
+            // Every line stands alone, so that the page can replace only the changed ones.
+            const string lines = "SELECT 'a\nb' /* c\n\nd */\nFROM T\n";
+            var drawn = DataPieMaui.Components.Shared.SqlHighlighter.Lines(lines).Select(line => line.Value).ToArray();
+            Check(drawn.Length == 6 && drawn.All(line => line.Split("<span").Length == line.Split("</span>").Length) && !DataPieMaui.Components.Shared.SqlHighlighter.Lines("").Skip(1).Any()
+                && System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(string.Concat(drawn), "<[^>]+>", "")) == lines + " ", "Coloured lines differ from the SQL: " + string.Join("|", drawn));
+            var kept = new DataPieMaui.Components.Shared.SqlLines();
+            string Numbers(string sql) => string.Join(",", kept.Update(sql).Select(line => line.Number));
+            string numbers = string.Join(";", new[] { "a\nb\nb\nc", "a\nb\nb\nb\nc", "a\nb\nx\nb\nc", "a\nc", "", "a" }.Select(Numbers));
+            Check(numbers == "1,2,3,4;1,2,3,5,4;1,2,6,5,4;1,4;7;8", "Unchanged lines are drawn again: " + numbers);
             var history = new DataPieMaui.Services.Shared.SqlWorkbenchState();
             for (int i = 0; i < 25; i++) history.Remember("Test", "SELECT " + i, i, i);
             Check(history.History.Count == 20 && history.History[0].Sql == "SELECT 24", "Query history grew beyond its limit");
