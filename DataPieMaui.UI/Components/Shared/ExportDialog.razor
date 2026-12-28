@@ -189,7 +189,8 @@
         @if (Service.Files.Count > 0)
         {
             <div class="export-result" role="status">
-                <strong>@L($"Export completed · Files: {Service.Files.Count:N0}", $"导出完成，共 {Service.Files.Count:N0} 个文件")</strong>
+                <strong>@L($"Export completed in {Service.Elapsed.TotalSeconds:F1} s · {Plural.Of(Service.Files.Count, "file")}",
+                    $"导出完成，耗时 {Service.Elapsed.TotalSeconds:F1} 秒，共 {Service.Files.Count:N0} 个文件")</strong>
                 @if (Service.Files.Count == 1) { <button disabled="@IsOperationRunning" @onclick="() => Service.OpenAsync(folder: false)">@L("Open file", "打开文件")</button> }
                 <button disabled="@IsOperationRunning" @onclick="() => Service.OpenAsync(folder: true)">@L("Open folder", "打开文件夹")</button>
             </div>

@@ -118,6 +118,8 @@ internal static partial class WorkspaceChecks
             Check(Count(convertedConnection) == 0, "Canceled procedure changed data");
             running = proceduresPage.RunProceduresAsync(); workspace.Context.Dialogs.Complete(true); await running.WaitAsync(TimeSpan.FromSeconds(10));
             Check(Count(convertedConnection) == 1, "Confirmed procedure did not execute");
+            Check(workspace.Context.State.Status.StartsWith("Run stored procedures completed in ")
+                && workspace.Context.State.ChineseStatus!.Contains("耗时"), "Procedure completion did not report elapsed time");
             using (var db = new SQLiteConnection(convertedConnection))
             {
                 db.Open(); using var clear = new SQLiteCommand("DELETE FROM Items", db); clear.ExecuteNonQuery();
@@ -135,6 +137,7 @@ internal static partial class WorkspaceChecks
                 running = schemaPage.RunSelectedProcedureAsync();
                 workspace.Context.Dialogs.Complete(true); await running.WaitAsync(TimeSpan.FromSeconds(10));
                 Check(Count(convertedConnection) == 1 && other.Selected && procedureItem.Selected, "Schema Run changed batch selection or ran the wrong procedure");
+                Check(workspace.Context.State.ChineseStatus!.Contains("耗时"), "Object browser procedure completion did not report elapsed time");
             }
             finally { workspace.Context.Procedures.Remove(other); }
         });

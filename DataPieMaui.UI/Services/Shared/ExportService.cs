@@ -9,6 +9,7 @@ public sealed class ExportService(WorkspaceContext context)
     public ExportOutput Output { get; private set; } = new();
     /// <summary>Files written by the last export.</summary>
     public IReadOnlyList<string> Files { get; private set; } = [];
+    internal TimeSpan Elapsed { get; private set; }
     public IReadOnlyList<SavedExportPlan> Plans { get; private set; } = [];
     public int PlanId { get; private set; }
     /// <summary>Objects of the current plan that the database no longer has.</summary>
@@ -20,11 +21,11 @@ public sealed class ExportService(WorkspaceContext context)
     /// <summary>Another database starts without choices or plans.</summary>
     internal void Reset()
     {
-        Output = NewOutput(); Files = []; Plans = []; PlanId = 0; Missing = [];
+        Output = NewOutput(); ClearFiles(); Plans = []; PlanId = 0; Missing = [];
     }
     // Starts with the Excel writer chosen on the export page.
     private ExportOutput NewOutput() => new() { Engine = context.Form.ExcelExportMode, Style = context.Form.ExcelStyle };
-    internal void ClearFiles() => Files = [];
+    internal void ClearFiles() { Files = []; Elapsed = TimeSpan.Zero; }
     /// <summary>Starts a custom export.</summary>
     internal void Begin()
     {
@@ -50,7 +51,7 @@ public sealed class ExportService(WorkspaceContext context)
     private void Clear()
     {
         foreach (var item in context.Exports) { item.Selected = false; item.Export = new(); }
-        Output = NewOutput(); Files = []; PlanId = 0; Missing = [];
+        Output = NewOutput(); ClearFiles(); PlanId = 0; Missing = [];
     }
 
     private ExportQuery Query(SelectableObject item) => new(Connection.DatabaseType, item.Schema, item.Name);
@@ -86,7 +87,7 @@ public sealed class ExportService(WorkspaceContext context)
     {
         var items = Selected.ToArray();
         if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
-        Files = [];
+        ClearFiles();
         var output = Output.Copy();
         var now = DateTime.Now;
         if (string.IsNullOrWhiteSpace(output.Folder))
@@ -121,8 +122,9 @@ public sealed class ExportService(WorkspaceContext context)
         });
         await context.Operations.ExportAsync(cancellation => OutputFile.WriteAll(files, temporary => Write(output, sources, temporary, progress, cancellation)));
         watch.Stop();
+        Elapsed = watch.Elapsed;
         Files = files;
-        context.State.SetExported("Batch export", "批量导出", watch.Elapsed, files);
+        context.State.SetExported("Batch export", "批量导出", Elapsed, files);
     });
 
     private string BuildQuery(SelectableObject item, DateTime now)

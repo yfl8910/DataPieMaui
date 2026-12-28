@@ -44,10 +44,18 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         {
             await Context.Preview.LoadAsync(results, sql, "SQL query", watch, openResults: false);
             var (english, chinese) = QueryPreviewService.Summary(results);
-            query.Message = text(english, chinese);
+            string timedEnglish = $"{english} Elapsed: {watch.Elapsed.TotalSeconds:F1} s.";
+            string timedChinese = $"{chinese}耗时 {watch.Elapsed.TotalSeconds:F1} 秒。";
+            query.Message = results.OnlyChanged
+                ? text(timedEnglish, timedChinese)
+                : text(english, chinese);
             // Without a table, the message is the only result.
             if (results.OnlyChanged) query.Tab = "messages";
-            if (saved != null) State.SetStatus("Query completed. Backup: " + saved, "查询已完成。备份：" + saved);
+            if (saved != null)
+                State.SetStatus($"Query completed in {watch.Elapsed.TotalSeconds:F1} s. Backup: " + saved,
+                    $"查询已完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。备份：" + saved);
+            else if (results.OnlyChanged)
+                State.SetStatus(timedEnglish, timedChinese);
             if (results is { OnlyChanged: true, Affected: { } affected }) await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, affected, SqlHistoryEntry.Changed);
             else await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, results.Items.Sum(item => item.TotalRows));
             await RefreshObjectsAsync(sql);
@@ -151,7 +159,8 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         finally { query.Executing = false; }
         watch.Stop();
         query.Error = null; query.Tab = "messages";
-        query.Message = text($"Affected rows: {count:N0}", $"受影响行数：{count:N0}");
+        query.Message = text($"Affected rows: {count:N0}. Elapsed: {watch.Elapsed.TotalSeconds:F1} s.",
+            $"受影响行数：{count:N0}。耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
         await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, Math.Max(count, 0), SqlHistoryEntry.Changed);
         State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {Plural.Of(count, "row")} affected{(saved == null ? "" : ". Backup: " + saved)}",
             $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{(saved == null ? "" : "备份：" + saved)}");

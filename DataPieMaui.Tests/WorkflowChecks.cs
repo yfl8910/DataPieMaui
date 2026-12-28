@@ -112,6 +112,7 @@ internal static class WorkflowChecks
             form.Inputs[0].Text = "x"; form.Review(); Check(form.ChineseError == "@id：“x”不是有效的 INTEGER 值。", form.ChineseError);
             form.Inputs[0].Text = "1"; form.Review(); Check(form.ChineseSummary.Contains("@s = \"已完成\"［默认值］"), form.ChineseSummary);
             await form.ConfirmAsync(); Check(form.Result is { RowsAffected: 1, ReturnValue: null } && Rows() == "1已完成", "Defaults: " + form.Error + Rows());
+            Check(context.Dialogs.Current?.Form == form && context.State.ChineseStatus!.Contains("耗时"), "Procedure elapsed time was not reported while the dialog was open");
             context.Dialogs.Complete(true); await running!;
             Check(context.State.ChineseStatus!.StartsWith("存储过程 Add 已完成"), context.State.ChineseStatus);
             form = await Ask(); form.Inputs[0].Text = "2"; form.Inputs[1].Mode = "NULL"; form.Inputs[2].Mode = "Value"; form.Inputs[2].Text = "1"; form.Review(); await form.ConfirmAsync();
@@ -123,7 +124,9 @@ internal static class WorkflowChecks
             // The other procedure runs at once, and its report is translated.
             running = context.ProcedureActions.RunSingleAsync(Named("Loop")); await Until(() => context.Dialogs.Current != null, "Not asked"); context.Dialogs.Complete(true);
             await Until(() => context.Dialogs.Current != null || running.IsCompleted, "No report");
-            Check(context.Dialogs.Current is { ChineseMessage: "Loop · 已跳过部分语句：不支持这里的流程语句（例如循环、TRY 或事务），从此处到结尾都已跳过" }, context.Dialogs.Current?.ChineseMessage ?? "none"); context.Dialogs.Complete(true); await running;
+            string report = context.Dialogs.Current?.ChineseMessage ?? "";
+            Check(report.StartsWith("总耗时 ") && report.Contains("Loop · 已跳过部分语句：不支持这里的流程语句（例如循环、TRY 或事务），从此处到结尾都已跳过"), report);
+            context.Dialogs.Complete(true); await running;
             using var definitions = DbAccessFactory.Create(Connection(path), "SQLITE");
             var definition = ((IDefinitionReader)definitions).ReadDefinition(Named("Loop"));
             Check(definition.ChineseNotice.StartsWith("这是转换后的 SQLite 脚本。") && definition.ChineseNotice.Contains("转换说明：不支持这里的流程语句") && definition.Notice.StartsWith("Converted SQLite script."), definition.ChineseNotice);

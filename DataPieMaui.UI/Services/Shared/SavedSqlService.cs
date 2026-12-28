@@ -169,8 +169,10 @@ public sealed class SavedSqlService(WorkspaceContext context)
         while (await context.Dialogs.ShowAsync(form))
         {
             if (form.Chosen.Count == 0 || await context.Desktop.SaveAsync(text("Saved SQL", "常用 SQL"), ".json") is not { } path) continue;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             await Task.Run(() => SavedSqlFile.Write(path, databaseType, form.Items.Where(item => form.Chosen.Contains(item.Id)), form.IncludeValues));
-            list.Notice = ($"{form.Chosen.Count} exported: {path}", $"已导出 {form.Chosen.Count} 条：{path}", false);
+            double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds;
+            list.Notice = ($"{form.Chosen.Count} exported in {seconds:F1} s: {path}", $"已导出 {form.Chosen.Count} 条，耗时 {seconds:F1} 秒。文件：{path}", false);
             return;
         }
     }
@@ -181,11 +183,14 @@ public sealed class SavedSqlService(WorkspaceContext context)
         var file = await Task.Run(() => SavedSqlFile.Read(path));
         var form = new SavedSqlImportForm(Path.GetFileName(path), file, databaseType, list.Items);
         if (!await context.Dialogs.ShowAsync(form) || form.Count == 0) return;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
         var (added, replaced, select) = await Task.Run(() => Store.Import(key, file.Items, form.Conflict));
+        double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds;
         int skipped = file.Items.Length - added - replaced;
         last = select ?? last;
         list.Search = "";
-        list.Notice = ($"Imported: {added} added, {replaced} replaced, {skipped} skipped.", $"导入完成：新增 {added} 条，覆盖 {replaced} 条，跳过 {skipped} 条。", false);
+        list.Notice = ($"Imported in {seconds:F1} s: {added} added, {replaced} replaced, {skipped} skipped.",
+            $"导入完成，耗时 {seconds:F1} 秒。新增 {added} 条，覆盖 {replaced} 条，跳过 {skipped} 条。", false);
     }
 
     private async Task DeleteAsync(SavedSql item)

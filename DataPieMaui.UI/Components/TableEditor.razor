@@ -1,5 +1,6 @@
 @inherits DataGridPageBase
 @using System.Data
+@using System.Diagnostics
 @using System.Globalization
 @using DataPieCore
 @using DataPieMaui.Services.Shared
@@ -215,11 +216,15 @@ else if (DialogOpen)
         dialogError = "";
         await RunAsync(async () =>
         {
+            long start = Stopwatch.GetTimestamp();
             try
             {
                 var (files, rows) = await RunCancelableAsync(import.Run, ("Cancel import", "取消导入"));
-                importOpen = false; message = files == 1 ? ($"Imported {Plural.Of(rows, "row")}. Current search remains applied.", $"已导入 {rows:N0} 行，当前搜索条件仍有效。")
-                    : ($"Imported {Plural.Of(rows, "row")} from {Plural.Of(files, "file")}. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，当前搜索条件仍有效。");
+                double seconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
+                importOpen = false;
+                message = files == 1
+                    ? ($"Imported {Plural.Of(rows, "row")} in {seconds:F1} s. Current search remains applied.", $"已导入 {rows:N0} 行，耗时 {seconds:F1} 秒。当前搜索条件仍有效。")
+                    : ($"Imported {Plural.Of(rows, "row")} from {Plural.Of(files, "file")} in {seconds:F1} s. Current search remains applied.", $"已从 {files:N0} 个文件导入 {rows:N0} 行，耗时 {seconds:F1} 秒。当前搜索条件仍有效。");
             }
             catch (OperationCanceledException) { dialogError = L(import.Stopped.English, import.Stopped.Chinese); }
             catch (Exception ex) when (ex is UnknownFieldsException || ex.InnerException is UnknownFieldsException)
@@ -297,9 +302,12 @@ else if (DialogOpen)
                 if (path == null) return;
                 message = ("Exporting all rows matching the applied search…", "正在导出符合搜索条件的全部记录…");
                 var times = ShortenedTimes.Collect();
+                long start = Stopwatch.GetTimestamp();
                 await RunCancelableAsync(cancellation => { Session.ExportExcel(path, ExportStyle, cancellation); return true; }, ("Cancel export", "取消导出"));
+                double seconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
                 path = System.IO.Path.GetFullPath(path);
-                var done = ("Export completed · File: " + path + times.English, "导出完成，文件：" + path + times.Chinese);
+                var done = ($"Export completed in {seconds:F1} s · File: " + path + times.English,
+                    $"导出完成，耗时 {seconds:F1} 秒。文件：" + path + times.Chinese);
                 message = done;
                 exported = (done, path);
             }

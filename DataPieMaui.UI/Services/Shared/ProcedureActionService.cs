@@ -37,13 +37,16 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
                     : ((SqlServerDbAccess)access).ExecuteProcedure(target, parameters, values, cancellation);
             });
         }) { RollsBack = sqlite, Skipped = skipped };
-        // The status bar no longer says that the procedure is running.
-        session.BecameIdle += Context.Notify;
+        session.BecameIdle += () =>
+        {
+            if (session.Result != null)
+                State.SetStatus($"Procedure {target.DisplayName} completed in {session.ElapsedSeconds:F1} s.",
+                    $"存储过程 {target.DisplayName} 已完成，耗时 {session.ElapsedSeconds:F1} 秒。");
+            else Context.Notify();
+        };
         await Dialogs.ShowAsync(session);
-        if (session.Result != null)
-            State.SetStatus($"Procedure {target.DisplayName} completed in {session.ElapsedSeconds:F1} s.",
-                $"存储过程 {target.DisplayName} 已完成，耗时 {session.ElapsedSeconds:F1} 秒。");
-        else if (session.Canceled)
+        if (session.Result != null) return;
+        if (session.Canceled)
             State.SetStatus($"Procedure {target.DisplayName} was canceled. " + (sqlite ? "Nothing was changed." : "Check the database before retrying."),
                 $"已取消运行存储过程 {target.DisplayName}，" + (sqlite ? "未修改任何数据。" : "重试前请检查数据库。"));
         else if (session.Error.Length > 0)
@@ -104,6 +107,8 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
             return results;
         }, $"Running {displayNames}…", $"正在运行 {displayNames}…", ("Cancel run", "取消运行"));
         watch.Stop();
+        string elapsed = $"{watch.Elapsed.TotalSeconds:F1} s";
+        string chineseElapsed = $"耗时 {watch.Elapsed.TotalSeconds:F1} 秒";
         if (canceled && names.Length == 1)
         {
             State.SetStatus(sqlite ? $"Procedure {displayNames} was canceled. Nothing was changed." : $"Procedure {displayNames} was canceled. Check the database before retrying.",
@@ -114,7 +119,8 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         bool warnings = outcomes.Any(item => !string.IsNullOrEmpty(item.Warning));
         if (failed || warnings || canceled)
         {
-            string Report(bool chinese) => string.Join(Environment.NewLine, outcomes.Select(item =>
+            string Report(bool chinese) => (canceled ? "" : (chinese ? "总" + chineseElapsed + "。" : $"Total time: {elapsed}.") + Environment.NewLine)
+                + string.Join(Environment.NewLine, outcomes.Select(item =>
                 item.Name + " · " + (item.Failure is OperationCanceledException && canceled
                     ? sqlite ? (chinese ? "已取消，未修改数据" : "Canceled; nothing was changed") : (chinese ? "已取消，未提交的事务已撤销，请核对已产生的更改" : "Canceled; an uncommitted transaction was rolled back, check for changes")
                     : item.Failure != null
@@ -123,13 +129,13 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
                     : chinese ? "已跳过部分语句：" + MigrationMessages.ChineseList(item.Warning) : "Some statements were left out: " + item.Warning))
                 .Concat(selected.Skip(outcomes.Count).Select(item => item.DisplayName + (chinese ? " · 未执行" : " · Not run"))));
             if (canceled) State.SetStatus("Running the procedures was canceled.", "已取消运行存储过程。");
-            else State.SetStatus(failed ? "Procedure batch stopped on failure." : "Procedures completed with skipped SQL statements.",
-                failed ? "存储过程批次因失败而停止。" : "存储过程已完成，部分 SQL 语句已跳过。");
+            else State.SetStatus(failed ? $"Procedure batch stopped on failure after {elapsed}." : $"Procedures completed in {elapsed} with skipped SQL statements.",
+                failed ? $"存储过程批次因失败而停止，{chineseElapsed}。" : $"存储过程已完成，{chineseElapsed}，部分 SQL 语句已跳过。");
             await Dialogs.AlertAsync(failed || canceled ? "Procedure execution results" : "Partial execution warning", Report(false),
                 failed || canceled ? "存储过程执行结果" : "部分语句未执行", Report(true));
         }
-        else State.SetStatus($"Run stored procedures completed · {outcomes.Count} succeeded · {displayNames}",
-            $"存储过程执行完成 · {outcomes.Count} 项成功 · {displayNames}");
+        else State.SetStatus($"Run stored procedures completed in {elapsed} · {outcomes.Count} succeeded · {displayNames}",
+            $"存储过程执行完成 · {chineseElapsed} · {outcomes.Count} 项成功 · {displayNames}");
     });
 
 }

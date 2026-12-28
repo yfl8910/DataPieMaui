@@ -138,7 +138,9 @@ internal static class ExportChecks
             string workbook = Path.Combine(output, $"Shop_{date}.xlsx");
             Check(export.Files.SequenceEqual([workbook]) && export.Output.Folder == output && ExcelTableSql.Sheets(workbook).SequenceEqual(["Orders"]), "Workbook name or sheet is wrong");
             string status = context.State.Status;
-            Check(context.State.StatusFiles.SequenceEqual([workbook]) && status.EndsWith("File: " + workbook), "The status does not offer the exported file: " + status);
+            Check(export.Elapsed > TimeSpan.Zero && status.StartsWith("Batch export completed in ")
+                && context.State.StatusFiles.SequenceEqual([workbook]) && status.EndsWith("File: " + workbook),
+                "The export did not report elapsed time or the exported file: " + status);
             await export.OpenReportedAsync(folder: false); Check(desktop.Opened == (workbook, false) && context.State.Status == status && context.State.StatusFiles.Count == 1, "Opening the reported file failed or dropped the message");
             File.Move(workbook, workbook + "x"); var missing = export.OpenReportedAsync(folder: true);
             Check((await Dialog(context)).ChineseMessage!.Contains("已被移动或删除"), "A missing file was not reported"); context.Dialogs.Complete(true); await missing; File.Move(workbook + "x", workbook);
