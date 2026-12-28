@@ -13,7 +13,7 @@ internal readonly record struct BatchExportTiming(TimeSpan Preparation, TimeSpan
 }
 
 /// <summary>Exports the selected tables and views and manages export plans.</summary>
-public sealed class ExportService(WorkspaceContext context)
+public sealed class ExportService(WorkspaceContext context) : WorkspacePageActions(context)
 {
     public ExportOutput Output { get; private set; } = new();
     /// <summary>Files written by the last export.</summary>
@@ -23,9 +23,9 @@ public sealed class ExportService(WorkspaceContext context)
     public int PlanId { get; private set; }
     /// <summary>Objects of the current plan that the database no longer has.</summary>
     public IReadOnlyList<string> Missing { get; private set; } = [];
-    private ExportPlanStore Store => new(context.StorePath);
-    private DatabaseConnectionInfo Connection => context.Database.Connection ?? throw new UserException("Connect to a database first.", "请先连接数据库。");
-    private IEnumerable<SelectableObject> Selected => context.Exports.Where(x => x.Selected);
+    private ExportPlanStore Store => new(Context.StorePath);
+    private DatabaseConnectionInfo Connection => Database.Connection ?? throw new UserException("Connect to a database first.", "请先连接数据库。");
+    private IEnumerable<SelectableObject> Selected => Context.Exports.Where(x => x.Selected);
 
     /// <summary>Another database starts without choices or plans.</summary>
     internal void Reset()
@@ -33,7 +33,7 @@ public sealed class ExportService(WorkspaceContext context)
         Output = NewOutput(); ClearFiles(); Plans = []; PlanId = 0; Missing = [];
     }
     // Starts with the Excel writer chosen on the export page.
-    private ExportOutput NewOutput() => new() { Engine = context.Form.ExcelExportMode, Style = context.Form.ExcelStyle };
+    private ExportOutput NewOutput() => new() { Engine = Context.Form.ExcelExportMode, Style = Context.Form.ExcelStyle };
     internal void ClearFiles() { Files = []; Timing = default; }
     /// <summary>Starts a custom export.</summary>
     internal void Begin()
@@ -49,26 +49,26 @@ public sealed class ExportService(WorkspaceContext context)
     /// <summary>Ends a custom export: clears the selected objects and every setting. Saved plans stay. Returns false when the user keeps editing.</summary>
     public async Task<bool> CloseAsync()
     {
-        if (context.State.Busy || context.Dialogs.Current != null) return false;
-        if (HasUnsavedSettings && !await context.Dialogs.ConfirmAsync("Close custom export", "The selected objects and their settings have not been exported or saved. Closing clears them.", "Clear and close",
+        if (State.Busy || Dialogs.Current != null) return false;
+        if (HasUnsavedSettings && !await Dialogs.ConfirmAsync("Close custom export", "The selected objects and their settings have not been exported or saved. Closing clears them.", "Clear and close",
             "关闭自定义导出", "这次的设置还没有导出，也没有保存。关闭后，已选对象和设置会清空。", "清空并关闭", danger: true, cancel: "Keep editing", chineseCancel: "继续编辑")) return false;
         Clear();
-        context.Notify();
+        Context.Notify();
         return true;
     }
 
     private void Clear()
     {
-        foreach (var item in context.Exports) { item.Selected = false; item.Export = new(); }
+        foreach (var item in Context.Exports) { item.Selected = false; item.Export = new(); }
         Output = NewOutput(); ClearFiles(); PlanId = 0; Missing = [];
     }
 
     private ExportQuery Query(SelectableObject item) => new(Connection.DatabaseType, item.Schema, item.Name);
     public Task LoadColumnsAsync(SelectableObject item) => item.Export.Available != null ? Task.CompletedTask
-        : context.Operations.RunReadAsync("Read fields", async watch =>
+        : Context.Operations.RunReadAsync("Read fields", async watch =>
         {
             watch.Start();
-            item.Export.Available = await Task.Run(() => { using var access = context.Database.OpenAccess(); return Query(item).ReadColumns(access); });
+            item.Export.Available = await Task.Run(() => { using var access = Database.OpenAccess(); return Query(item).ReadColumns(access); });
         });
 
     /// <summary>The dialog disables its own controls during an export, so that the export can be canceled there.</summary>
@@ -89,9 +89,9 @@ public sealed class ExportService(WorkspaceContext context)
     private string FileName(ExportOutput output, string name, DateTime now) => (output.OnePerObject
         ? Expand(string.IsNullOrWhiteSpace(output.ItemName) ? "{name}" : output.ItemName.Trim(), now, name)
         : Expand(string.IsNullOrWhiteSpace(output.FileName) ? Connection.DisplayName + "_{date}" : output.FileName.Trim(), now, Connection.DisplayName)) + (output.Csv ? ".csv" : ".xlsx");
-    public string ExampleFileName => context.Database.Connection == null ? "" : FileName(Output, Selected.FirstOrDefault()?.Name ?? "Orders", DateTime.Now);
+    public string ExampleFileName => Database.Connection == null ? "" : FileName(Output, Selected.FirstOrDefault()?.Name ?? "Orders", DateTime.Now);
 
-    public Task ExportAsync() => context.Operations.RunAsync("Batch export", async watch =>
+    public Task ExportAsync() => RunAsync("Batch export", async watch =>
     {
         var items = Selected.ToArray();
         if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
@@ -100,7 +100,7 @@ public sealed class ExportService(WorkspaceContext context)
         var now = DateTime.Now;
         if (string.IsNullOrWhiteSpace(output.Folder))
         {
-            if (await context.Desktop.FolderAsync() is not { } folder) return;
+            if (await Desktop.FolderAsync() is not { } folder) return;
             Output.Folder = output.Folder = folder;
         }
         string directory = output.Folder.Trim();
@@ -114,33 +114,33 @@ public sealed class ExportService(WorkspaceContext context)
         if (existing.Length > 0)
         {
             string list = string.Join("\n", existing.Take(5).Select(Path.GetFileName)) + (existing.Length > 5 ? "\n…" : "");
-            if (!await context.Dialogs.ConfirmAsync("Replace files", $"The destination already contains {existing.Length} of these files:\n{list}", "Replace",
+            if (!await Dialogs.ConfirmAsync("Replace files", $"The destination already contains {existing.Length} of these files:\n{list}", "Replace",
                 "替换文件", $"目标文件夹中已有 {existing.Length} 个同名文件：\n{list}", "替换")) { ReportDeclined(); return; }
         }
         Timing = await WriteAsync(watch, output, sources, files, existing);
         Files = files;
     });
 
-    internal Task ExportQuickAsync(string mode) => context.Operations.RunAsync("Batch export", async watch =>
+    internal Task ExportQuickAsync(string mode) => RunAsync("Batch export", async watch =>
     {
         if (mode is not ("standard" or "formatted" or "mini" or "csv")) throw new ArgumentException("Unsupported export format.", nameof(mode));
         var items = Selected.ToArray();
         if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
-        var output = new ExportOutput { Csv = mode == "csv", Engine = mode, Style = context.Form.ExcelStyle };
+        var output = new ExportOutput { Csv = mode == "csv", Engine = mode, Style = Context.Form.ExcelStyle };
         string type = Connection.DatabaseType;
         var first = items[0];
         string suggestedName = items.Skip(1).Any(item => item.Name.Equals(first.Name, StringComparison.OrdinalIgnoreCase)) ? first.DisplayName : first.Name;
-        var path = output.Csv ? await context.Desktop.FolderAsync() : await context.Desktop.SaveAsync(suggestedName, ".xlsx");
+        var path = output.Csv ? await Desktop.FolderAsync() : await Desktop.SaveAsync(suggestedName, ".xlsx");
         if (path == null) return;
         var (sources, files, existing) = await PrepareAsync(watch, items, names => output.Csv
             ? names.Select(name => Path.Combine(path, FileNames.SafeFileName(name) + ".csv")).ToArray() : [path],
             (item, _) => TableSelection.SelectAll(item, type), checkForExisting: output.Csv);
-        if (existing.Length > 0 && !await context.Dialogs.ConfirmAsync("Replace CSV files", "The destination contains CSV files with the same names. Replace them?", "Replace",
+        if (existing.Length > 0 && !await Dialogs.ConfirmAsync("Replace CSV files", "The destination contains CSV files with the same names. Replace them?", "Replace",
             "替换 CSV 文件", "目标文件夹中有同名的 CSV 文件，要替换吗？", "替换")) { ReportDeclined(); return; }
         await WriteAsync(watch, output, sources, files, existing);
     });
 
-    private void ReportDeclined() => context.State.SetStatus("Batch export canceled.", "批量导出已取消。");
+    private void ReportDeclined() => State.SetStatus("Batch export canceled.", "批量导出已取消。");
 
     private async Task<((string Name, string Query)[] Sources, string[] Files, string[] Existing)> PrepareAsync(Stopwatch watch,
         SelectableObject[] items, Func<string[], string[]> getFiles, Func<SelectableObject, CancellationToken, string> buildQuery, bool checkForExisting)
@@ -148,7 +148,7 @@ public sealed class ExportService(WorkspaceContext context)
         watch.Start();
         try
         {
-            return await context.Operations.RunCancelableAsync(cancellation =>
+            return await Context.Operations.RunCancelableAsync(cancellation =>
             {
                 cancellation.ThrowIfCancellationRequested();
                 var duplicates = items.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1)
@@ -189,7 +189,7 @@ public sealed class ExportService(WorkspaceContext context)
         watch.Start();
         try
         {
-            await context.Operations.ExportAsync(cancellation =>
+            await Context.Operations.ExportAsync(cancellation =>
             {
                 foreach (string file in existing)
                 {
@@ -202,21 +202,21 @@ public sealed class ExportService(WorkspaceContext context)
         }
         finally { watch.Stop(); }
         var timing = new BatchExportTiming(preparation, watch.Elapsed - preparation);
-        context.State.SetBatchExported(timing, files);
+        State.SetBatchExported(timing, files);
         return timing;
     }
 
     private void ReportPhase(string english, string chinese, string name, int index, int count, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        context.State.SetStatus($"{english} {name} ({index + 1:N0} of {count:N0})…", $"{chinese} {name}（{index + 1:N0} / {count:N0}）…");
+        State.SetStatus($"{english} {name} ({index + 1:N0} of {count:N0})…", $"{chinese} {name}（{index + 1:N0} / {count:N0}）…");
     }
 
     private string BuildQuery(SelectableObject item, DateTime now, CancellationToken cancellation)
     {
         var settings = item.Export;
         if (settings.IsDefault) return TableSelection.SelectAll(item, Connection.DatabaseType);
-        using var access = context.Database.OpenAccess();
+        using var access = Database.OpenAccess();
         var query = Query(item);
         // Fields may have changed since the settings were opened.
         string sql = query.Build(query.ReadColumns(access, cancellation), settings.Columns, settings.Filter, settings.Rows, now);
@@ -235,7 +235,7 @@ public sealed class ExportService(WorkspaceContext context)
 
     private void Write(ExportOutput output, (string Name, string Query)[] sources, string[] files, Action<int> progress, CancellationToken cancellation)
     {
-        using var access = context.Database.OpenAccess();
+        using var access = Database.OpenAccess();
         for (int i = 0; i < files.Length; i++)
         {
             if (output.Csv)
@@ -270,39 +270,37 @@ public sealed class ExportService(WorkspaceContext context)
     /// <summary>Opens the file named in the status message, or shows it in its folder. The message stays, so that both can be used.</summary>
     public async Task OpenReportedAsync(bool folder)
     {
-        var files = context.State.StatusFiles;
+        var files = State.StatusFiles;
         if (files.Count == 0) return;
         try
         {
-            await context.Desktop.OpenFileAsync(files.FirstOrDefault(File.Exists)
-                ?? throw new ExportException("The file was moved or deleted: " + files[0], "文件已被移动或删除：" + files[0]), folder);
+            await Desktop.OpenWrittenAsync(files.FirstOrDefault(File.Exists) ?? files[0], folder);
         }
         catch (Exception ex)
         {
             ErrorLog.Write("Open exported file failed", ex);
-            if (context.Dialogs.Current == null) await context.Dialogs.AlertAsync("The file could not be opened", ex.Message, "无法打开文件", ex.Chinese());
+            if (Dialogs.Current == null) await Dialogs.AlertAsync("The file could not be opened", ex.Message, "无法打开文件", ex.Chinese());
         }
     }
 
-    public Task OpenAsync(bool folder) => context.Operations.RunAsync(folder ? "Open folder" : "Open file", async watch =>
+    public Task OpenAsync(bool folder) => RunAsync(folder ? "Open folder" : "Open file", async watch =>
     {
         if (Files.Count == 0) return;
-        if (!File.Exists(Files[0])) throw new ExportException("The file was moved or deleted: " + Files[0], "文件已被移动或删除：" + Files[0]);
         watch.Start();
-        await context.Desktop.OpenFileAsync(Files[0], folder);
+        await Desktop.OpenWrittenAsync(Files[0], folder);
     });
 
     public async Task LoadPlansAsync()
     {
-        if (context.Database.Connection is not { } connection) return;
+        if (Database.Connection is not { } connection) return;
         var plans = await Task.Run(() => Store.Load(connection.Key));
-        if (ReferenceEquals(connection, context.Database.Connection)) Plans = plans;
+        if (ReferenceEquals(connection, Database.Connection)) Plans = plans;
     }
 
     private static string Content(IEnumerable<ExportPlanItem> items, ExportOutput output) => System.Text.Json.JsonSerializer.Serialize(
         new ExportPlan(items.OrderBy(x => x.Kind + "|" + x.Schema + "|" + x.Name, StringComparer.Ordinal).ToArray(), output));
     private ExportPlanItem[] SelectedItems() => Selected.Select(x => new ExportPlanItem(x.Kind, x.Schema, x.Name, Copy(x.Export))).ToArray();
-    private SelectableObject? Find(ExportPlanItem entry) => context.Exports.FirstOrDefault(x => x.Kind == entry.Kind && x.Schema == entry.Schema && x.Name == entry.Name);
+    private SelectableObject? Find(ExportPlanItem entry) => Context.Exports.FirstOrDefault(x => x.Kind == entry.Kind && x.Schema == entry.Schema && x.Name == entry.Name);
     /// <summary>Whether the current choices differ from the chosen plan, ignoring objects that no longer exist.</summary>
     public bool IsPlanModified => Plans.FirstOrDefault(p => p.Id == PlanId) is { } saved
         && Content(saved.Plan.Items.Where(x => Find(x) != null), saved.Plan.Output) != Content(SelectedItems(), Output);
@@ -311,17 +309,17 @@ public sealed class ExportService(WorkspaceContext context)
     public async Task<bool> SelectPlanAsync(int id)
     {
         bool chosen = false;
-        await context.Operations.RunAsync("Choose export plan", async watch =>
+        await RunAsync("Choose export plan", async watch =>
         {
             string name = Plans.FirstOrDefault(p => p.Id == id)?.Name ?? "";
             int count = Selected.Count();
             if (IsPlanModified)
             {
                 string current = Plans.First(p => p.Id == PlanId).Name;
-                if (!await context.Dialogs.ConfirmAsync("Discard changes", $"The plan {current} has unsaved changes. Discard them and {(id == 0 ? "start without a plan" : "open " + name)}?", "Discard",
+                if (!await Dialogs.ConfirmAsync("Discard changes", $"The plan {current} has unsaved changes. Discard them and {(id == 0 ? "start without a plan" : "open " + name)}?", "Discard",
                     "放弃修改", $"方案“{current}”有未保存的修改。要放弃修改并{(id == 0 ? "切换到“不使用方案”" : $"打开“{name}”")}吗？", "放弃修改", danger: true)) return;
             }
-            else if (id != 0 && PlanId == 0 && count > 0 && !await context.Dialogs.ConfirmAsync("Replace selection", $"Opening {name} replaces the {Plural.Of(count, "selected object")} and their export settings.", "Open plan",
+            else if (id != 0 && PlanId == 0 && count > 0 && !await Dialogs.ConfirmAsync("Replace selection", $"Opening {name} replaces the {Plural.Of(count, "selected object")} and their export settings.", "Open plan",
                 "替换已选对象", $"打开“{name}”会替换当前已选的 {count} 个对象及其导出设置。", "打开方案")) return;
             watch.Start();
             SelectPlan(id); chosen = true;
@@ -333,7 +331,7 @@ public sealed class ExportService(WorkspaceContext context)
     {
         var saved = Plans.FirstOrDefault(p => p.Id == id);
         Clear();
-        if (saved == null) { context.Notify(); return; }
+        if (saved == null) { Context.Notify(); return; }
         PlanId = saved.Id;
         var missing = new List<string>();
         foreach (var entry in saved.Plan.Items)
@@ -343,7 +341,7 @@ public sealed class ExportService(WorkspaceContext context)
         }
         Missing = missing;
         Output = saved.Plan.Output.Copy();
-        context.Notify();
+        Context.Notify();
     }
 
     private static ExportSettings Copy(ExportSettings source) => new()
@@ -353,29 +351,29 @@ public sealed class ExportService(WorkspaceContext context)
     public async Task<bool> SavePlanAsync(string name)
     {
         bool done = false;
-        await context.Operations.RunAsync("Save export plan", async watch =>
+        await RunAsync("Save export plan", async watch =>
         {
             name = name.Trim();
             if (name.Length == 0) throw new ExportException("Enter a plan name.", "请输入方案名称。");
             var items = SelectedItems();
             if (items.Length == 0) throw new ExportException("Select the tables or views to export.", "请选择要导出的表或视图。");
             if (Plans.Any(p => p.Id != PlanId && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                && !await context.Dialogs.ConfirmAsync("Replace export plan", $"A plan named {name} already exists.", "Replace", "替换导出方案", $"已有名为“{name}”的方案，要替换吗？", "替换")) return;
+                && !await Dialogs.ConfirmAsync("Replace export plan", $"A plan named {name} already exists.", "Replace", "替换导出方案", $"已有名为“{name}”的方案，要替换吗？", "替换")) return;
             watch.Start();
             string database = Connection.Key;
             var plan = new ExportPlan(items, Output.Copy());
             PlanId = await Task.Run(() => Store.Save(database, name, plan));
             await LoadPlansAsync();
             Missing = []; done = true;
-            context.State.SetStatus("Export plan saved: " + name, "已保存导出方案：" + name);
+            State.SetStatus("Export plan saved: " + name, "已保存导出方案：" + name);
         });
         return done;
     }
 
-    public Task DeletePlanAsync() => context.Operations.RunAsync("Delete export plan", async watch =>
+    public Task DeletePlanAsync() => RunAsync("Delete export plan", async watch =>
     {
         if (Plans.FirstOrDefault(p => p.Id == PlanId) is not { } plan) return;
-        if (!await context.Dialogs.ConfirmAsync("Delete export plan", $"Delete the plan {plan.Name}? The selected objects and settings are cleared as well. Exported files are kept.", "Delete", "删除导出方案", $"将删除方案“{plan.Name}”，并清空已选对象和设置。已导出的文件不受影响。", "删除", danger: true)) return;
+        if (!await Dialogs.ConfirmAsync("Delete export plan", $"Delete the plan {plan.Name}? The selected objects and settings are cleared as well. Exported files are kept.", "Delete", "删除导出方案", $"将删除方案“{plan.Name}”，并清空已选对象和设置。已导出的文件不受影响。", "删除", danger: true)) return;
         watch.Start();
         await Task.Run(() => Store.Delete(plan.Id));
         Clear();

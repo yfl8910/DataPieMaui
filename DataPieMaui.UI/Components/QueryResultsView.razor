@@ -8,7 +8,7 @@
 <CascadingValue Name="UiLanguage" Value="CurrentLanguage">
 <div lang="@CurrentLanguage" style="display: contents">
 <main class="preview-page" inert="@searchDialogOpen">
-    @if (previewSnapshot is null)
+    @if (view.Snapshot is null)
     {
         <div class="empty">@L("Run a query in the main window to view results.", "请在主窗口执行查询以查看结果。")</div>
     }
@@ -37,30 +37,30 @@
                 <button disabled="@previewBusy" @onclick="() => ExportSnapshot(current, false)" title="@L("Export the complete snapshot", "导出完整查询快照")">Excel</button>
                 <button disabled="@previewBusy" @onclick="() => ExportSnapshot(current, true)" title="@L("Export the complete snapshot", "导出完整查询快照")">CSV</button>
             }
-            <button type="button" @onclick="OpenAdvancedSearch" title="@L("Search the complete query result", "搜索全部查询结果")" disabled="@(previewBusy || previewSnapshot.IsCapturing || !previewSnapshot.HasFullResult)">@L("Search", "搜索")</button>
+            <button type="button" @onclick="OpenAdvancedSearch" title="@L("Search the complete query result", "搜索全部查询结果")" disabled="@(previewBusy || view.Snapshot.IsCapturing || !view.Snapshot.HasFullResult)">@L("Search", "搜索")</button>
             <span role="status">@PreviewRowSummary</span>
-            @if (previewSnapshot.TotalColumns > previewSnapshot.ColumnCount)
+            @if (view.Snapshot.TotalColumns > view.Snapshot.ColumnCount)
             {
-                <span class="muted">@L($"Showing {previewSnapshot.ColumnCount:N0} of {previewSnapshot.TotalColumns:N0} columns", $"显示前 {previewSnapshot.ColumnCount:N0} 列，共 {previewSnapshot.TotalColumns:N0} 列")</span>
+                <span class="muted">@L($"Showing {view.Snapshot.ColumnCount:N0} of {view.Snapshot.TotalColumns:N0} columns", $"显示前 {view.Snapshot.ColumnCount:N0} 列，共 {view.Snapshot.TotalColumns:N0} 列")</span>
             }
-            @if (previewSnapshot.ValuesShortened)
+            @if (view.Snapshot.ValuesShortened)
             {
                 <span class="muted">@L("Long values shortened in preview", "预览已截短部分长值")</span>
             }
-            @if (PreviewHasFilter)
+            @if (view.HasFilter)
             {
                 <button type="button" @onclick="ClearAdvancedSearch" disabled="@previewBusy">@L("Clear", "清除")</button>
             }
-            @if (previewSnapshot.IsCapturing)
+            @if (view.Snapshot.IsCapturing)
             {
                 <span role="status">@L("Saving…", "保存中…")</span>
-                <button type="button" @onclick="previewSnapshot.CancelCapture">@L("Cancel", "取消")</button>
+                <button type="button" @onclick="view.Snapshot.CancelCapture">@L("Cancel", "取消")</button>
             }
             else if (Preview.Current is { HasFullResult: false, LoadFullResult: { } loadFullResult } snapshot)
             {
                 <button type="button" @onclick="() => loadFullResult(snapshot)">@L("Load full result", "加载完整结果")</button>
             }
-            else if (!previewSnapshot.HasFullResult) { <span role="status">@L("Run again to search", "重新查询后可搜索")</span> }
+            else if (!view.Snapshot.HasFullResult) { <span role="status">@L("Run again to search", "重新查询后可搜索")</span> }
             @if (!string.IsNullOrEmpty(dialogError)) { <span class="preview-error" role="alert" title="@dialogError">@dialogError</span> }
         </div>
         @if (Preview.Current?.Timing is { } timing)
@@ -73,11 +73,11 @@
         {
             <span class="muted">@L($"Search {elapsed.TotalSeconds:F2} s", $"搜索用时 {elapsed.TotalSeconds:F2} 秒")</span>
         }
-        <TableDataGrid TRow="int" Rows="@previewOrder.Take(PreviewPageSize)" ColumnCount="previewSnapshot.ColumnCount"
-                       CellText="previewSnapshot.FormatGridCell" CellIsNull="previewSnapshot.IsNull"
-                       SortState="PreviewSortState" EmptyText="@(PreviewHasFilter ? L("No matching records in the loaded preview.", "已加载的预览中没有匹配记录。") : L("The query returned no rows.", "查询未返回数据。"))">
+        <TableDataGrid TRow="int" Rows="@view.Order.Take(PreviewPageSize)" ColumnCount="view.Snapshot.ColumnCount"
+                       CellText="view.Snapshot.FormatGridCell" CellIsNull="view.Snapshot.IsNull"
+                       SortState="PreviewSortState" EmptyText="@(view.HasFilter ? L("No matching records in the loaded preview.", "已加载的预览中没有匹配记录。") : L("The query returned no rows.", "查询未返回数据。"))">
             <LeadingHeader>#</LeadingHeader>
-            <ColumnHeader Context="column"><button @onclick="() => Sort(column)" disabled="@(previewSnapshot.GetColumnType(column) == typeof(byte[]))">@previewSnapshot.GetColumnName(column) @(previewSortColumn == column ? (previewDescending ? "▼" : "▲") : "")</button></ColumnHeader>
+            <ColumnHeader Context="column"><button @onclick="() => Sort(column)" disabled="@(view.Snapshot.GetColumnType(column) == typeof(byte[]))">@view.Snapshot.GetColumnName(column) @(view.SortColumn == column ? (view.Descending ? "▼" : "▲") : "")</button></ColumnHeader>
             <LeadingCell Context="index">@(index + 1)</LeadingCell>
         </TableDataGrid>
     }
@@ -85,22 +85,19 @@
 
 @if (searchDialogOpen)
 {
-    <AdvancedSearch Fields="AdvancedFields" Filters="previewAdvanced" Validate="ValidateAdvanced" ExternalError="@dialogError" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
+    <AdvancedSearch Fields="AdvancedFields" Filters="view.Filters" Validate="ValidateAdvanced" ExternalError="@dialogError" OnApply="ApplyAdvancedAsync" OnCancel="CloseAdvancedSearch" />
 }
 </div>
 </CascadingValue>
 @code {
     private bool previewBusy;
-    private AnalysisFilterConfig? previewAdvanced;
-    private Func<Func<string, object>, bool>? previewMatcher;
     private static bool SupportedPreviewType(Type type) => type == typeof(string) || type == typeof(bool) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) || type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
-    private IReadOnlyList<AnalysisFilterField> AdvancedFields => previewSnapshot == null ? [] : Enumerable.Range(0, previewSnapshot.SearchColumnCount).Where(i => SupportedPreviewType(previewSnapshot.SearchColumnType(i)))
-        .Select(i => new AnalysisFilterField(i.ToString(CultureInfo.InvariantCulture), TableEditorSession.FilterKind(previewSnapshot.SearchColumnType(i)), previewSnapshot.SearchColumnName(i))).ToArray();
-    private bool PreviewHasFilter => previewAdvanced?.Groups.Any(g => g.Rules.Count > 0) ?? false;
+    private IReadOnlyList<AnalysisFilterField> AdvancedFields => view.Snapshot == null ? [] : Enumerable.Range(0, view.Snapshot.SearchColumnCount).Where(i => SupportedPreviewType(view.Snapshot.SearchColumnType(i)))
+        .Select(i => new AnalysisFilterField(i.ToString(CultureInfo.InvariantCulture), TableEditorSession.FilterKind(view.Snapshot.SearchColumnType(i)), view.Snapshot.SearchColumnName(i))).ToArray();
     private SearchColumn ResolvePreviewColumn(string name)
     {
-        if (previewSnapshot == null || !int.TryParse(name, out int index) || index < 0 || index >= previewSnapshot.SearchColumnCount || !SupportedPreviewType(previewSnapshot.SearchColumnType(index))) throw new ArgumentException("Select a supported preview column.");
-        return new SearchColumn(name, previewSnapshot.SearchColumnType(index), name, previewSnapshot.SearchColumnName(index), previewSnapshot.SearchIsTimeText(index));
+        if (view.Snapshot == null || !int.TryParse(name, out int index) || index < 0 || index >= view.Snapshot.SearchColumnCount || !SupportedPreviewType(view.Snapshot.SearchColumnType(index))) throw new ArgumentException("Select a supported preview column.");
+        return new SearchColumn(name, view.Snapshot.SearchColumnType(index), name, view.Snapshot.SearchColumnName(index), view.Snapshot.SearchIsTimeText(index));
     }
     private Func<Func<string, object>, bool> PreviewMatcher(AnalysisFilterConfig config, out IReadOnlyCollection<string> matchColumns) =>
         AnalysisFilters.CreatePreviewMatcher(config, ResolvePreviewColumn,
@@ -125,9 +122,9 @@
     {
         get
         {
-            int shown = Math.Min(previewOrder.Length, PreviewPageSize);
-            if (PreviewHasFilter)
-                return previewSnapshot?.Truncated == true
+            int shown = Math.Min(view.Order.Length, PreviewPageSize);
+            if (view.HasFilter)
+                return view.Snapshot?.Truncated == true
                     ? L($"First {shown:N0} matches", $"前 {shown:N0} 条匹配")
                     : L($"{shown:N0} matches", $"{shown:N0} 条匹配");
             if (Preview.Current is { HasArchive: true } result)
@@ -141,17 +138,13 @@
         string rows = item.TotalRows.ToString("N0") + (item.HasFullResult ? "" : "+");
         return L($"Result {number} · {rows} {(rows == "1" ? "row" : "rows")}", $"结果 {number} · {rows} 行");
     }
-    private protected QueryResultSnapshot? previewSnapshot;
     private QueryResultSnapshot? loadedResult;
+    private protected ResultView view = new(null);
     // Search and sorting of each result, kept while another one is shown.
-    private sealed record ResultView(QueryResultSnapshot? Snapshot, int[] Order, int SortColumn, bool Descending, AnalysisFilterConfig? Filters, Func<Func<string, object>, bool>? Matcher);
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<QueryResultSnapshot, ResultView> views = new();
     private CancellationTokenSource? archiveSearch;
     private TimeSpan? searchElapsed;
-    private protected int[] previewOrder = [];
     private const int PreviewPageSize = 100;
-    private int previewSortColumn = -1;
-    private bool previewDescending;
 
     protected override void OnInitialized()
     {
@@ -165,25 +158,17 @@
         if (loadedResult != null && ReferenceEquals(loadedResult, Preview.Current)) return;
         var left = loadedResult;
         loadedResult = Preview.Current;
-        if (previewSnapshot != null && Preview.Current is { } current && previewSnapshot.SharesPreviewWith(current))
+        if (Preview.Current is { } current && view.Snapshot?.SharesPreviewWith(current) == true)
         {
-            previewSnapshot = current;
+            view.Update(current);
             return;
         }
         archiveSearch?.Cancel();
         searchElapsed = null;
         searchDialogOpen = false;
-        if (left != null && Preview.Contains(left)) views.AddOrUpdate(left, new(previewSnapshot, previewOrder, previewSortColumn, previewDescending, previewAdvanced, previewMatcher));
+        if (left != null && Preview.Contains(left)) views.AddOrUpdate(left, view);
         dialogError = "";
-        if (Preview.Current != null && views.TryGetValue(Preview.Current, out var view))
-        {
-            (previewSnapshot, previewOrder, previewSortColumn, previewDescending, previewAdvanced, previewMatcher) = view;
-            return;
-        }
-        previewSnapshot = Preview.Current;
-        previewOrder = Enumerable.Range(0, previewSnapshot?.RowCount ?? 0).ToArray();
-        previewSortColumn = -1; previewDescending = false;
-        previewAdvanced = null; previewMatcher = null;
+        view = Preview.Current != null && views.TryGetValue(Preview.Current, out var kept) ? kept : new(Preview.Current);
     }
     private async Task SearchFullAsync(QueryResultSnapshot original, Func<Func<string, object>, bool> matcher,
         IEnumerable<string> columns, AnalysisFilterConfig filters)
@@ -197,10 +182,7 @@
                 ? await SearchArchiveAsync(original, matcher, columns.Select(c => int.Parse(c, CultureInfo.InvariantCulture)).ToArray())
                 : original;
             if (disposed || !ReferenceEquals(Preview.Current, original)) return;
-            previewSnapshot = snapshot;
-            previewMatcher = original.HasArchive ? null : matcher;
-            previewAdvanced = AnalysisFilters.Snapshot(filters);
-            RebuildOrder();
+            view.Search(snapshot, AnalysisFilters.Snapshot(filters), original.HasArchive ? null : matcher);
             searchElapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
             dialogError = "";
             CloseAdvancedSearch();
@@ -212,25 +194,12 @@
     }
     public void ClearSearch()
     {
-        previewSnapshot = Preview.Current;
         searchElapsed = null;
-        previewAdvanced = null; previewMatcher = null;
         dialogError = "";
-        RebuildOrder();
+        view.Search(Preview.Current, null, null);
     }
-    private void RebuildOrder()
-    {
-        if (previewSnapshot == null) return;
-        var indices = previewSortColumn >= 0 ? previewSnapshot.Sort(previewSortColumn, previewDescending) : Enumerable.Range(0, previewSnapshot.RowCount).ToArray();
-        previewOrder = previewMatcher == null ? indices : indices.Where(i => previewMatcher(name => previewSnapshot.GetValue(i, int.Parse(name, CultureInfo.InvariantCulture)))).ToArray();
-    }
-    public void Sort(int column)
-    {
-        previewDescending = previewSortColumn == column && !previewDescending;
-        previewSortColumn = column;
-        RebuildOrder();
-    }
-    private string PreviewSortState(int column) => previewSortColumn == column ? (previewDescending ? "descending" : "ascending") : "none";
+    public void Sort(int column) => view.Sort(column);
+    private string PreviewSortState(int column) => view.SortColumn == column ? (view.Descending ? "descending" : "ascending") : "none";
     private async Task<QueryResultSnapshot> SearchArchiveAsync(QueryResultSnapshot original,
         Func<Func<string, object>, bool> matcher, IReadOnlyCollection<int> columns)
     {

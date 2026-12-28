@@ -14,3 +14,10 @@ public interface IDesktopServices
     Task ShowTablePreviewAsync(QueryResultSession session);
     Task ShowTableEditorAsync(DataPieCore.TableEditorSession session, string connectionLabel);
 }
+
+internal static class DesktopFiles
+{
+    /// <summary>Opens a file written earlier, or explains that it is gone.</summary>
+    public static Task OpenWrittenAsync(this IDesktopServices desktop, string path, bool inFolder) => File.Exists(path) ? desktop.OpenFileAsync(path, inFolder)
+        : throw new Shared.UserException("The file was moved or deleted: " + path, "文件已被移动或删除：" + path);
+}

@@ -1,0 +1,64 @@
+@inherits LocalizedComponent
+@using System.Data
+@using DataPieCore
+@using DataPieMaui.Services.Shared
+@{ bool deleting = Draft == null; }
+<div class="modal-overlay">
+    <section @key="DialogKey" class="editor-dialog" data-wide="@(!deleting && Session.Data.Columns.Count > 10 ? "true" : "false")" data-movable="@(deleting ? "false" : "true")" data-busy="@(Session.IsBusy ? "true" : "false")" role="@(deleting ? "alertdialog" : "dialog")" aria-modal="true" aria-labelledby="editor-dialog-title" tabindex="-1">
+        <div class="dialog-header" data-dialog-drag tabindex="@(deleting ? -1 : 0)" aria-label="@(deleting ? null : L("Move dialog using arrow keys or drag the title bar", "使用方向键或拖动标题栏移动对话框"))">
+            <h2 id="editor-dialog-title">@(Draft == null ? L("Delete selected records", "删除选中记录") : Draft.Adding ? L("New record", "新增记录") : L("Edit record", "编辑记录"))</h2>
+            <div class="dialog-window-actions">
+                @if (!deleting) { <button type="button" aria-label="@L("Maximize dialog", "最大化对话框")" title="@L("Maximize dialog", "最大化对话框")" data-dialog-maximize disabled="@Session.IsBusy">□</button> }
+                <button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="OnClose" disabled="@Session.IsBusy">×</button>
+            </div>
+        </div>
+        <div class="dialog-body">
+            <p>@ConnectionLabel · @Session.TableName</p>
+            @if (Draft == null)
+            {
+                <p class="notice">@L($"Delete {Plural.Of(Selected.Count, "selected record")}? Database cascades and triggers may affect related data. This cannot be undone.", $"删除选中的 {Selected.Count} 条记录吗？数据库的级联操作和触发器可能影响相关数据。此操作无法撤销。")</p>
+                <p>@L("Selected record keys", "所选记录的键值")</p>
+                <ul>@foreach (var row in Selected.Take(20)) { <li>@RecordKey(row)</li> }</ul>
+                @if (Selected.Count > 20) { <p>@L($"And {Plural.Of(Selected.Count - 20, "more record")}.", $"另有 {Selected.Count - 20} 条记录。")</p> }
+            }
+            else
+            {
+                <RecordFields Session="Session" Draft="Draft" OnChange="OnKeepEditing" />
+            }
+        </div>
+        @* Outside the scrolling fields, so that a long record never hides them. *@
+        @if (!string.IsNullOrEmpty(Error)) { <div class="dialog-error" role="alert">@Error</div> }
+        @if (ConfirmDiscard) { <p class="notice" role="alert">@L("Discard your unsaved changes?", "放弃未保存的更改吗？")</p> }
+        <div class="dialog-actions">
+            @if (ConfirmDiscard)
+            {
+                <button @onclick="OnDiscard" disabled="@Session.IsBusy">@L("Discard changes", "放弃更改")</button>
+                <button @onclick="OnKeepEditing" disabled="@Session.IsBusy">@L("Keep editing", "继续编辑")</button>
+            }
+            else
+            {
+                @if (deleting) { <button class="danger" @onclick="OnAccept" disabled="@Session.IsBusy">@L("Confirm delete", "确认删除")</button> }
+                else { <button class="primary" @onclick="OnAccept" disabled="@Session.IsBusy">@L("Save", "保存")</button> }
+                <button @onclick="OnClose" disabled="@Session.IsBusy">@L("Cancel", "取消")</button>
+            }
+        </div>
+        @if (!deleting) { <button type="button" class="dialog-resize-handle" data-dialog-resize aria-label="@L("Resize dialog using arrow keys or drag", "使用方向键或拖动调整对话框大小")" title="@L("Drag to resize; arrow keys also adjust size", "拖动或使用方向键调整大小")" disabled="@Session.IsBusy">◢</button> }
+    </section>
+</div>
+@code {
+    [Parameter, EditorRequired] public TableEditorSession Session { get; set; } = default!;
+    /// <summary>The record being added or edited. Without one, the dialog asks before deleting the selected records.</summary>
+    [Parameter] public RecordDraft? Draft { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyCollection<DataRow> Selected { get; set; } = [];
+    [Parameter] public string ConnectionLabel { get; set; } = "";
+    [Parameter] public string Error { get; set; } = "";
+    /// <summary>Whether to ask before the changes are lost.</summary>
+    [Parameter] public bool ConfirmDiscard { get; set; }
+    /// <summary>Saves the record or deletes the selected ones.</summary>
+    [Parameter] public EventCallback OnAccept { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnDiscard { get; set; }
+    [Parameter] public EventCallback OnKeepEditing { get; set; }
+    private string DialogKey => Draft == null ? "delete" : Draft.Adding ? "new" : "edit";
+    private string RecordKey(DataRow row) => string.Join(", ", Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsPrimaryKey(c.ColumnName)).Select(c => c.ColumnName + "=" + RecordDraft.Text(row[c])));
+}

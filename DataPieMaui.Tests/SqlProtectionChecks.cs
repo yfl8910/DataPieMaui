@@ -353,6 +353,13 @@ internal static class SqlProtectionChecks
                 context.Form.Sql = "INSERT INTO C VALUES(9)"; run = page.ExecuteTextAsync(null);
                 for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
                 context.Dialogs.Complete(true); await run; Check(context.SqlWorkbench.Message.Contains("1") && !runner.CanCancel, "SQL did not run after a cancellation");
+                // Statements that were committed before the cancellation may have changed the list of objects.
+                context.Form.Sql = "CREATE TABLE BeforeStop(X INTEGER); " + slow; run = page.ExecuteTextAsync(null);
+                for (int i = 0; i < 500 && context.Dialogs.Current == null; i++) await Task.Delay(10);
+                context.Dialogs.Complete(true);
+                for (int i = 0; i < 500 && (!runner.CanCancel || Scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name='BeforeStop'") is 0L); i++) await Task.Delay(10);
+                runner.Cancel(); await run.WaitAsync(TimeSpan.FromSeconds(10));
+                Check(context.State.ChineseStatus == "SQL 执行已取消。" && context.Database.Schema!.Tables.Any(t => t.Name == "BeforeStop"), "A table created before the cancellation is not in the list");
             });
         });
         if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Read-only SQL Server connections read but cannot change anything", () => SqlServer(server));

@@ -202,15 +202,9 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
     private async Task ConnectAsync(Dbinfo record, bool save)
     {
         bool connecting = true;
-        var progress = new Progress<string>(value =>
+        var progress = new Progress<(string English, string Chinese)>(value =>
         {
-            if (connecting && State.Busy)
-                State.SetStatus(value, value switch
-                {
-                    "Connecting to database…" => "正在连接数据库…",
-                    "Reading database object list…" => "正在读取数据库对象列表…",
-                    _ => null
-                });
+            if (connecting && State.Busy) State.SetStatus(value.English, value.Chinese);
         });
         try { await Database.ConnectAsync(Info(record), progress); }
         catch (Exception) when (record.Dbtype == DatabaseTypes.SQLite)

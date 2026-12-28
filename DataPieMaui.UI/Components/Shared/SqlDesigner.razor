@@ -4,9 +4,10 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 @{
-    string? sql = null, validation = null;
+    string? sql = null;
+    Exception? validation = null;
     try { sql = SqlDesignBuilder.Build(Design, Provider); }
-    catch (InvalidOperationException ex) { validation = ex.Message; }
+    catch (InvalidOperationException ex) { validation = ex; }
     bool autoJoined = Design.Tables.Any(t => t.Joins.Any(j => j.Suggested));
 }
 <fieldset class="sql-designer" disabled="@Busy" @onkeydown='e => { if (e.Key == "Escape") ClosePanel(); }'>
@@ -30,7 +31,7 @@
         <svg class="sql-design-wires" aria-hidden="true"></svg>
         @foreach (var table in Design.Tables)
         {
-            var selected = SelectedFields(table);
+            var selected = Design.OutputFields(table);
             <article class="sql-design-card sql-design-node" data-node="@table.Id" style="@NodeStyle(table)" @key="table.Id">
                 <div class="sql-design-card-heading sql-design-node-header">
                     <button type="button" class="sql-design-grip" title="@L("Drag to move; arrow keys also move the table", "拖动移动表，或使用方向键移动")" aria-label="@(L("Move table", "移动表") + " " + TableLabel(table.Id))">⠿</button>
@@ -144,25 +145,10 @@
     }
     </aside>
     }
-    <details class="sql-design-section"><summary>@L("Generated SQL", "生成的 SQL")<span class="sql-design-hint" role="status">@(connecting != null ? L("Choose a field in another table to complete the join.", "请选择另一张表的字段，完成关联。") : validation != null && Design.Tables.Count > 0 ? ValidationText(validation) : null)</span></summary><pre>@sql</pre></details>
+    <details class="sql-design-section"><summary>@L("Generated SQL", "生成的 SQL")<span class="sql-design-hint" role="status">@(connecting != null ? L("Choose a field in another table to complete the join.", "请选择另一张表的字段，完成关联。") : validation != null && Design.Tables.Count > 0 ? L(validation) : null)</span></summary><pre>@sql</pre></details>
     </div>
 </fieldset>
 @code {
-    private string ValidationText(string message) => L(message, message switch
-    {
-        "Add a table and select output fields." => "请添加表并勾选输出字段。",
-        "Select valid fields for each join and condition." => "请为每个关联和筛选条件选择有效字段。",
-        "Output names must be unique. Enter aliases for repeated fields." => "输出名称不能重复，请为重名字段填写别名。",
-        "Join each added table to an earlier table." => "请将新增的表与前面的表建立关联。",
-        "Select a supported filter operator." => "请选择受支持的筛选运算符。",
-        "Enter a numeric filter value using a decimal point." => "请输入数字筛选值，小数使用点号。",
-        "Enter true, false, 1 or 0 for a boolean filter." => "布尔筛选值请输入 true、false、1 或 0。",
-        "Enter a date such as 2026-01-31 or 2026-01-31 08:30." => "请输入日期，例如 2026-01-31 或 2026-01-31 08:30。",
-        "Enter a time such as 08:30 or 08:30:00." => "请输入时间，例如 08:30 或 08:30:00。",
-        "Binary fields cannot be used in filters." => "二进制字段不能用于筛选。",
-        "Select an ascending or descending sort." => "请选择升序或降序。",
-        _ => message
-    });
     [Parameter, EditorRequired] public SqlQueryDesign Design { get; set; } = default!;
     [Parameter] public string Provider { get; set; } = DatabaseTypes.SQLite;
 
@@ -198,14 +184,10 @@
     }
     public void SetFieldSearch(Guid table, string value) { if (!Busy) fieldSearch[table] = value; }
     public void ToggleCompact(Guid table) { if (!Busy && !compactTables.Remove(table)) compactTables.Add(table); }
-    private HashSet<string> SelectedFields(SqlDesignTable table) =>
-        Design.Outputs.Where(o => o.Table == table.Id).Select(o => o.Field).ToHashSet(StringComparer.Ordinal);
-
-    public IEnumerable<SqlDesignColumn> VisibleColumns(SqlDesignTable table) => VisibleColumns(table, SelectedFields(table));
+    public IEnumerable<SqlDesignColumn> VisibleColumns(SqlDesignTable table) => VisibleColumns(table, Design.OutputFields(table));
     private IEnumerable<SqlDesignColumn> VisibleColumns(SqlDesignTable table, HashSet<string> selected)
     {
-        var joined = Design.Tables.SelectMany(t => t.Joins.Where(j => j.LeftTable == table.Id).Select(j => j.LeftField))
-            .Concat(table.Joins.Select(j => j.RightField)).ToHashSet(StringComparer.Ordinal);
+        var joined = Design.JoinedFields(table);
         string search = fieldSearch.GetValueOrDefault(table.Id, "");
         return table.Columns.Where(c => joined.Contains(c.Name) || (!compactTables.Contains(table.Id) || selected.Contains(c.Name))
             && c.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
@@ -217,7 +199,7 @@
     private ElementReference wirePanel;
     private (Guid Target, SqlDesignJoin Join, double X, double Y)? selectedWire;
     private (Guid Table, string Field)? connecting;
-    private IReadOnlyList<SqlDesignColumn> Columns(Guid id) => Design.Tables.FirstOrDefault(t => t.Id == id)?.Columns ?? [];
+    private IReadOnlyList<SqlDesignColumn> Columns(Guid id) => Design.Find(id)?.Columns ?? [];
     private string TableLabel(Guid id)
     {
         int index = Design.Tables.FindIndex(t => t.Id == id);
@@ -226,32 +208,14 @@
     private void ToggleOutput(SqlDesignTable table, SqlDesignColumn column, bool add)
     {
         if (Busy) return;
-        if (add) AddOutputs(table, new[] { column });
+        if (add) Design.AddOutputs(table, [column]);
         else Design.Outputs.RemoveAll(o => o.Table == table.Id && o.Field == column.Name);
     }
-    internal void AddOutputs(SqlDesignTable table, IReadOnlyList<SqlDesignColumn> columns)
-    {
-        if (Busy) return;
-        var selected = SelectedFields(table);
-        var used = Design.Outputs.Select(o => string.IsNullOrWhiteSpace(o.Alias) ? o.Field : o.Alias.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string prefix = "t" + (Design.Tables.IndexOf(table) + 1) + "_";
-        foreach (var column in columns)
-        {
-            if (!selected.Add(column.Name)) continue;
-            string stem = used.Contains(column.Name) ? prefix + column.Name : column.Name;
-            string alias = stem;
-            for (int suffix = 2; !used.Add(alias); suffix++) alias = stem + "_" + suffix;
-            Design.Outputs.Add(new() { Table = table.Id, Field = column.Name, Alias = alias == column.Name ? "" : alias });
-        }
-    }
+    internal void AddOutputs(SqlDesignTable table, IReadOnlyList<SqlDesignColumn> columns) { if (!Busy) Design.AddOutputs(table, columns); }
     private void RemoveTable(SqlDesignTable table)
     {
         if (Busy) return;
-        Design.Tables.Remove(table);
-        Design.Outputs.RemoveAll(o => o.Table == table.Id);
-        Design.Conditions.RemoveAll(c => c.Table == table.Id);
-        foreach (var other in Design.Tables) other.Joins.RemoveAll(j => j.LeftTable == table.Id);
-        if (Design.Tables.Count > 0) Design.Tables[0].Joins.Clear();
+        Design.Remove(table);
         connecting = null;
         selectedWire = null;
         fieldSearch.Remove(table.Id);
@@ -267,20 +231,9 @@
     [JSInvokable]
     public void ConnectFields(Guid fromTable, string fromField, Guid table, string field)
     {
-        if (Busy || disposed || fromTable == table || !Columns(fromTable).Any(c => c.Name == fromField) || !Columns(table).Any(c => c.Name == field)) return;
+        if (Busy || disposed || Design.Connect((fromTable, fromField), (table, field)) is not var (target, join)) return;
         connecting = null;
-        var from = (Table: fromTable, Field: fromField);
-        var earlier = Design.Tables.FindIndex(t => t.Id == from.Table) < Design.Tables.FindIndex(t => t.Id == table) ? from : (Table: table, Field: field);
-        var later = earlier.Table == from.Table ? (Table: table, Field: field) : from;
-        var target = Design.Tables.Single(t => t.Id == later.Table);
-        target.Joins.RemoveAll(j => j.LeftField.Length == 0 && j.RightField.Length == 0);
-        var pair = target.Joins.FirstOrDefault(j => j.LeftTable == earlier.Table && j.LeftField == earlier.Field && j.RightField == later.Field);
-        if (pair == null)
-        {
-            pair = new() { LeftTable = earlier.Table, LeftField = earlier.Field, RightField = later.Field };
-            target.Joins.Add(pair);
-        }
-        SelectWire(target.Id, pair.LeftTable, pair.LeftField, pair.RightField, (target.X ?? DefaultX(target)) + 20, (target.Y ?? 16) + 30);
+        SelectWire(target.Id, join.LeftTable, join.LeftField, join.RightField, (target.X ?? DefaultX(target)) + 20, (target.Y ?? 16) + 30);
     }
     private double DefaultX(SqlDesignTable table) => 16 + Design.Tables.IndexOf(table) * 320;
     private string NodeStyle(SqlDesignTable table) => FormattableString.Invariant($"left:{table.X ?? DefaultX(table)}px;top:{table.Y ?? 16}px");
@@ -297,7 +250,7 @@
     [JSInvokable]
     public void MoveTable(Guid id, double x, double y)
     {
-        if (!Busy && !disposed && Design.Tables.FirstOrDefault(t => t.Id == id) is { } table && SetPosition(table, x, y))
+        if (!Busy && !disposed && Design.Find(id) is { } table && SetPosition(table, x, y))
             StateHasChanged();
     }
     public sealed record TablePosition(Guid Id, double X, double Y);
@@ -316,7 +269,7 @@
     public void SelectWire(Guid target, Guid left, string leftField, string rightField, double x, double y)
     {
         if (Busy || disposed || !double.IsFinite(x) || !double.IsFinite(y)) return;
-        var pair = Design.Tables.FirstOrDefault(t => t.Id == target)?.Joins.FirstOrDefault(j => j.LeftTable == left && j.LeftField == leftField && j.RightField == rightField);
+        var pair = Design.Find(target)?.FindJoin(left, leftField, rightField);
         if (pair == null) return;
         selectedWire = (target, pair, Math.Max(0, x), Math.Max(0, y));
         panel = ""; focusSettings = false; returnToPanel = "";
@@ -380,10 +333,5 @@
     private void SetJoinTable(SqlDesignJoin join, object? value) { if (Guid.TryParse(value?.ToString(), out var id)) { join.LeftTable = id; join.LeftField = ""; join.Suggested = false; } }
     private void SetConditionTable(SqlDesignCondition condition, object? value) { if (Guid.TryParse(value?.ToString(), out var id)) { condition.Table = id; condition.Field = ""; } }
     private void AddCondition() { if (!Busy && Design.Tables.Count > 0) Design.Conditions.Add(new() { Table = Design.Tables[0].Id }); }
-    private void MoveOutput(SqlDesignOutput output)
-    {
-        int index = Design.Outputs.IndexOf(output);
-        if (Busy || index <= 0) return;
-        Design.Outputs.RemoveAt(index); Design.Outputs.Insert(index - 1, output);
-    }
+    private void MoveOutput(SqlDesignOutput output) { if (!Busy) Design.MoveUp(output); }
 }

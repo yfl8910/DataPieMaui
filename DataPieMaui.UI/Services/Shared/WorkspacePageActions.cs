@@ -16,5 +16,9 @@ public abstract class WorkspacePageActions(WorkspaceContext context)
     private protected static string Required(string? value, string message, string chineseMessage)
         => string.IsNullOrWhiteSpace(value) ? throw new UserException(message, chineseMessage) : value;
 
+    /// <summary>What a message adds about the backup that was made first, or nothing without one.</summary>
+    private protected static (string English, string Chinese) BackupNote(string? path, string english = " Backup: ", string chinese = "备份：")
+        => path == null ? ("", "") : (english + path, chinese + path);
+
     private protected Task RunAsync(string title, Func<Stopwatch, Task> action) => Context.Operations.RunAsync(title, action);
 }

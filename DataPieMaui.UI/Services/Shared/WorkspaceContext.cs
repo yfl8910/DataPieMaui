@@ -85,6 +85,18 @@ public sealed class WorkspaceContext
         Notify();
     }
 
+    /// <summary>Reads the objects again after a change that is already done. Explains a failure and returns false.</summary>
+    internal async Task<bool> RefreshAfterChangeAsync(string title, string done, string chineseDone)
+    {
+        try { await RefreshSchemaAsync(); return true; }
+        catch (Exception ex)
+        {
+            await Dialogs.AlertAsync(title, done + ", but refreshing the objects failed. Reconnect to reload them. " + ex.Message,
+                chineseDone, chineseDone + "，但刷新对象失败，请重新连接。" + ex.Chinese());
+            return false;
+        }
+    }
+
     internal void LoadExportObjects(bool preserveSelection)
     {
         var selected = Exports.Where(x => preserveSelection && x.Selected)

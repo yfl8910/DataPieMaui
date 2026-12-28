@@ -147,6 +147,7 @@ internal static class SqlEditorChecks
                 await ConnectAsync(broken.Context, connection);
                 await new QueryPage { Workspace = broken }.PreviewTextAsync("SELECT * FROM Orders");
                 Check(broken.Context.Results.Current!.RowCount == 2 && broken.Context.SqlWorkbench.Error == null && broken.Context.SqlHistory.Error != null && broken.Context.SqlHistory.Items.Count == 1, "History failure stopped a query");
+                Check(DataPieCore.DatabaseMessages.Chinese(broken.Context.SqlHistory.Error!).Any(c => c > '\u4e00'), "The history error is not explained in Chinese");
             });
             // An unexpected dialog would wait for ever.
             try { await checks.WaitAsync(TimeSpan.FromSeconds(60)); }

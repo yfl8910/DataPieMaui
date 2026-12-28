@@ -11,6 +11,64 @@ public sealed class SqlQueryDesign
     public List<SqlDesignTable> Tables { get; } = [];
     public List<SqlDesignOutput> Outputs { get; } = [];
     public List<SqlDesignCondition> Conditions { get; } = [];
+
+    public SqlDesignTable? Find(Guid table) => Tables.FirstOrDefault(t => t.Id == table);
+    public HashSet<string> OutputFields(SqlDesignTable table) => Outputs.Where(o => o.Table == table.Id).Select(o => o.Field).ToHashSet(StringComparer.Ordinal);
+    public HashSet<string> JoinedFields(SqlDesignTable table) => Tables.SelectMany(t => t.Joins).Where(j => j.LeftTable == table.Id).Select(j => j.LeftField)
+        .Concat(table.Joins.Select(j => j.RightField)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Adds a table and suggests how to join it.</summary>
+    public void Add(SqlDesignTable table)
+    {
+        Tables.Add(table);
+        if (Tables.Count > 1) table.Joins.Add(SqlDesignRelationships.Suggest(this, table) ?? new() { LeftTable = Tables[0].Id });
+    }
+
+    /// <summary>Removes a table and everything that refers to it.</summary>
+    public void Remove(SqlDesignTable table)
+    {
+        Tables.Remove(table);
+        Outputs.RemoveAll(o => o.Table == table.Id);
+        Conditions.RemoveAll(c => c.Table == table.Id);
+        foreach (var other in Tables) other.Joins.RemoveAll(j => j.LeftTable == table.Id);
+        if (Tables.Count > 0) Tables[0].Joins.Clear();
+    }
+
+    /// <summary>Adds the fields that are not selected yet. A name that is already used gets an alias.</summary>
+    public void AddOutputs(SqlDesignTable table, IReadOnlyList<SqlDesignColumn> columns)
+    {
+        var selected = OutputFields(table);
+        var used = Outputs.Select(o => o.OutputName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string prefix = "t" + (Tables.IndexOf(table) + 1) + "_";
+        foreach (var column in columns)
+        {
+            if (!selected.Add(column.Name)) continue;
+            string stem = used.Contains(column.Name) ? prefix + column.Name : column.Name;
+            string alias = stem;
+            for (int suffix = 2; !used.Add(alias); suffix++) alias = stem + "_" + suffix;
+            Outputs.Add(new() { Table = table.Id, Field = column.Name, Alias = alias == column.Name ? "" : alias });
+        }
+    }
+
+    public void MoveUp(SqlDesignOutput output)
+    {
+        int index = Outputs.IndexOf(output);
+        if (index <= 0) return;
+        Outputs.RemoveAt(index); Outputs.Insert(index - 1, output);
+    }
+
+    /// <summary>Joins two fields. The join belongs to the later table, whichever field comes first. Returns null when they cannot be joined.</summary>
+    public (SqlDesignTable Table, SqlDesignJoin Join)? Connect((Guid Table, string Field) from, (Guid Table, string Field) to)
+    {
+        if (from.Table == to.Table || !Has(from) || !Has(to)) return null;
+        var (earlier, later) = Tables.FindIndex(t => t.Id == from.Table) < Tables.FindIndex(t => t.Id == to.Table) ? (from, to) : (to, from);
+        var table = Find(later.Table)!;
+        table.Joins.RemoveAll(j => j.LeftField.Length == 0 && j.RightField.Length == 0);
+        var join = table.FindJoin(earlier.Table, earlier.Field, later.Field);
+        if (join == null) table.Joins.Add(join = new() { LeftTable = earlier.Table, LeftField = earlier.Field, RightField = later.Field });
+        return (table, join);
+    }
+    private bool Has((Guid Table, string Field) place) => Find(place.Table)?.Columns.Any(c => c.Name == place.Field) == true;
 }
 public sealed class SqlDesignTable
 {
@@ -23,6 +81,8 @@ public sealed class SqlDesignTable
     public double? X { get; set; }
     public double? Y { get; set; }
     public List<SqlDesignJoin> Joins { get; } = [];
+    public SqlDesignJoin? FindJoin(Guid leftTable, string leftField, string rightField)
+        => Joins.FirstOrDefault(j => j.LeftTable == leftTable && j.LeftField == leftField && j.RightField == rightField);
 }
 public sealed class SqlDesignJoin
 {
@@ -81,6 +141,7 @@ public sealed class SqlDesignOutput
     public Guid Table { get; init; }
     public string Field { get; init; } = "";
     public string Alias { get; set; } = "";
+    public string OutputName => string.IsNullOrWhiteSpace(Alias) ? Field : Alias.Trim();
     public string Sort { get; set; } = "";
 }
 public sealed class SqlDesignCondition
@@ -100,7 +161,7 @@ public static partial class SqlDesignBuilder
     private static string DateCondition(string field, string operation, string text, bool sqlServer)
     {
         if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.NoCurrentDateDefault, out var value) || value.Year < 1753 || value.Date == DateTime.MaxValue.Date)
-            throw new InvalidOperationException("Enter a date such as 2026-01-31 or 2026-01-31 08:30.");
+            throw new UserException("Enter a date such as 2026-01-31 or 2026-01-31 08:30.", "请输入日期，例如 2026-01-31 或 2026-01-31 08:30。");
         string Day(DateTime day) => "'" + day.ToString(sqlServer ? "yyyyMMdd" : "yyyy-MM-dd", CultureInfo.InvariantCulture) + "'";
         if (!text.Contains(':'))
         {
@@ -122,24 +183,23 @@ public static partial class SqlDesignBuilder
     public static string Build(SqlQueryDesign design, string provider)
     {
         if (design.Tables.Count == 0 || design.Outputs.Count == 0)
-            throw new InvalidOperationException("Add a table and select output fields.");
+            throw new UserException("Add a table and select output fields.", "请添加表并勾选输出字段。");
         var aliases = design.Tables.Select((t, i) => (t.Id, Alias: "t" + (i + 1))).ToDictionary(t => t.Id, t => t.Alias);
         string Quote(string name) => SqlQueryBuilder.QuoteIdentifier(name, provider);
-        SqlDesignColumn Column(Guid table, string field) => design.Tables.FirstOrDefault(t => t.Id == table)?.Columns.FirstOrDefault(c => c.Name == field)
-            ?? throw new InvalidOperationException("Select valid fields for each join and condition.");
+        SqlDesignColumn Column(Guid table, string field) => design.Find(table)?.Columns.FirstOrDefault(c => c.Name == field)
+            ?? throw new UserException("Select valid fields for each join and condition.", "请为每个关联和筛选条件选择有效字段。");
         string Field(Guid table, string field) { Column(table, field); return aliases[table] + "." + Quote(field); }
         string Table(SqlDesignTable table) => (provider == DatabaseTypes.SqlServer ? Quote(table.Schema) + "." : "") + Quote(table.Name) + " AS " + aliases[table.Id];
-        string OutputName(SqlDesignOutput output) => string.IsNullOrWhiteSpace(output.Alias) ? output.Field : output.Alias.Trim();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var output in design.Outputs)
-            if (!names.Add(OutputName(output))) throw new InvalidOperationException("Output names must be unique. Enter aliases for repeated fields.");
-        var lines = new List<string> { "SELECT " + string.Join(",\n       ", design.Outputs.Select(o => Field(o.Table, o.Field) + " AS " + Quote(OutputName(o)))),
+            if (!names.Add(output.OutputName)) throw new UserException("Output names must be unique. Enter aliases for repeated fields.", "输出名称不能重复，请为重名字段填写别名。");
+        var lines = new List<string> { "SELECT " + string.Join(",\n       ", design.Outputs.Select(o => Field(o.Table, o.Field) + " AS " + Quote(o.OutputName))),
             "FROM " + Table(design.Tables[0]) };
         var joined = new HashSet<Guid> { design.Tables[0].Id };
         foreach (var table in design.Tables.Skip(1))
         {
             if (table.Joins.Count == 0 || table.Joins.Any(j => !joined.Contains(j.LeftTable)))
-                throw new InvalidOperationException("Join each added table to an earlier table.");
+                throw new UserException("Join each added table to an earlier table.", "请将新增的表与前面的表建立关联。");
             var pairs = table.Joins.Select(j => Field(j.LeftTable, j.LeftField) + " = " + Field(table.Id, j.RightField));
             lines.Add((table.KeepLeftRows ? "LEFT" : "INNER") + " JOIN " + Table(table) + " ON " + string.Join(" AND ", pairs));
             joined.Add(table.Id);
@@ -147,7 +207,7 @@ public static partial class SqlDesignBuilder
         var conditions = new List<string>();
         foreach (var condition in design.Conditions)
         {
-            if (!Operators.Contains(condition.Operator)) throw new InvalidOperationException("Select a supported filter operator.");
+            if (!Operators.Contains(condition.Operator)) throw new UserException("Select a supported filter operator.", "请选择受支持的筛选运算符。");
             var column = Column(condition.Table, condition.Field);
             string left = Field(condition.Table, condition.Field) + " " + condition.Operator;
             if (condition.Operator is "IS NULL" or "IS NOT NULL") { conditions.Add(left); continue; }
@@ -160,22 +220,22 @@ public static partial class SqlDesignBuilder
             if (Type.GetTypeCode(column.Type) is TypeCode.Byte or TypeCode.SByte or TypeCode.Int16 or TypeCode.UInt16 or TypeCode.Int32 or TypeCode.UInt32 or TypeCode.Int64 or TypeCode.UInt64 or TypeCode.Single or TypeCode.Double or TypeCode.Decimal)
             {
                 value = value.Trim();
-                if (!NumberLiteral().IsMatch(value)) throw new InvalidOperationException("Enter a numeric filter value using a decimal point.");
+                if (!NumberLiteral().IsMatch(value)) throw new UserException("Enter a numeric filter value using a decimal point.", "请输入数字筛选值，小数使用点号。");
             }
             else if (column.Type == typeof(bool))
             {
-                value = value.Trim().ToLowerInvariant() switch { "true" or "1" => "1", "false" or "0" => "0", _ => throw new InvalidOperationException("Enter true, false, 1 or 0 for a boolean filter.") };
+                value = value.Trim().ToLowerInvariant() switch { "true" or "1" => "1", "false" or "0" => "0", _ => throw new UserException("Enter true, false, 1 or 0 for a boolean filter.", "布尔筛选值请输入 true、false、1 或 0。") };
             }
-            else if (column.Type == typeof(byte[])) throw new InvalidOperationException("Binary fields cannot be used in filters.");
+            else if (column.Type == typeof(byte[])) throw new UserException("Binary fields cannot be used in filters.", "二进制字段不能用于筛选。");
             else value = (provider == DatabaseTypes.SqlServer ? "N" : "") + SqlQueryBuilder.TextValue((column.TimeText || column.Type == typeof(TimeSpan)) && condition.Operator != "LIKE"
-                ? TimeFilter.Stored(value) ?? throw new InvalidOperationException("Enter a time such as 08:30 or 08:30:00.") : value);
+                ? TimeFilter.Stored(value) ?? throw new UserException("Enter a time such as 08:30 or 08:30:00.", "请输入时间，例如 08:30 或 08:30:00。") : value);
             conditions.Add(left + " " + value);
         }
         if (conditions.Count > 0) lines.Add("WHERE " + string.Join("\n  AND ", conditions));
         var sorts = design.Outputs.Where(o => o.Sort.Length > 0).Select(o =>
         {
-            if (o.Sort is not ("ASC" or "DESC")) throw new InvalidOperationException("Select an ascending or descending sort.");
-            return Quote(OutputName(o)) + " " + o.Sort;
+            if (o.Sort is not ("ASC" or "DESC")) throw new UserException("Select an ascending or descending sort.", "请选择升序或降序。");
+            return Quote(o.OutputName) + " " + o.Sort;
         }).ToArray();
         if (sorts.Length > 0) lines.Add("ORDER BY " + string.Join(", ", sorts));
         return string.Join("\n", lines);

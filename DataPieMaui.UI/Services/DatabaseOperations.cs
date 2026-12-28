@@ -17,16 +17,16 @@ internal sealed class DatabaseOperations
         ? DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType)
         : throw new Shared.UserException("Connect to a database first.", "请先连接数据库。");
 
-    public async Task ConnectAsync(DatabaseConnectionInfo connection, IProgress<string>? progress = null)
+    public async Task ConnectAsync(DatabaseConnectionInfo connection, IProgress<(string English, string Chinese)>? progress = null)
     {
         var result = await Task.Run(() =>
         {
             using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
             var watch = Stopwatch.StartNew();
-            progress?.Report("Connecting to database…");
+            progress?.Report(("Connecting to database…", "正在连接数据库…"));
             access.conn.Open();
             var opened = watch.Elapsed;
-            progress?.Report("Reading database object list…");
+            progress?.Report(("Reading database object list…", "正在读取数据库对象列表…"));
             var schema = access.ShowDbSchema();
             var metadata = watch.Elapsed - opened;
             // Every page lists the objects in this order.

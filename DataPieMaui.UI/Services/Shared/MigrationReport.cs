@@ -57,8 +57,7 @@ public sealed class MigrationReport(IDesktopServices desktop, string title, stri
         Error = null;
         try
         {
-            if (!File.Exists(Path)) throw new UserException("The file was moved or deleted: " + Path, "文件已被移动或删除：" + Path);
-            await desktop.OpenFileAsync(Path, inFolder: true);
+            await desktop.OpenWrittenAsync(Path, inFolder: true);
         }
         catch (Exception ex) { ErrorLog.Write("Open converted file failed", ex); Error = ex; }
     }

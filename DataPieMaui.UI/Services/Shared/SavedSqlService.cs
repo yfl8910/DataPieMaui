@@ -87,25 +87,25 @@ public sealed class SavedSqlEditForm(string databaseType, SavedSql? item, string
 }
 
 /// <summary>Named statements that are filled in and run again.</summary>
-public sealed class SavedSqlService(WorkspaceContext context)
+public sealed class SavedSqlService(WorkspaceContext context) : WorkspacePageActions(context)
 {
     private int? last;
-    private SavedSqlStore Store => new(context.StorePath);
+    private SavedSqlStore Store => new(Context.StorePath);
 
     /// <summary>Shows the saved statements. Returns the filled SQL and whether to run it, or null when nothing was chosen or it already ran in batches.</summary>
     public async Task<(string Sql, bool Run)?> ChooseAsync(string? editorSql, Func<string, string, string> text)
     {
         (string, bool)? chosen = null;
-        await context.Operations.RunAsync("Saved SQL", async watch =>
+        await RunAsync("Saved SQL", async watch =>
         {
-            var connection = context.Database.Connection!;
+            var connection = Database.Connection!;
             string key = connection.Key;
             var form = new SavedSqlForm(connection.DatabaseType, !string.IsNullOrWhiteSpace(editorSql));
             while (true)
             {
                 form.Load(await Task.Run(() => Store.Load(key)), last);
                 form.Action = SavedSqlAction.None;
-                if (!await context.Dialogs.ShowAsync(form)) return;
+                if (!await Dialogs.ShowAsync(form)) return;
                 last = form.Selected?.Id;
                 form.Notice = null;
                 switch (form.Action)
@@ -126,7 +126,7 @@ public sealed class SavedSqlService(WorkspaceContext context)
                         if (form.Action == SavedSqlAction.Batch)
                         {
                             // Going back shows the statement again with its values.
-                            if (await context.Batches.RunSavedAsync(sql, text)) return;
+                            if (await Context.Batches.RunSavedAsync(sql, text)) return;
                             break;
                         }
                         chosen = (sql, form.Action == SavedSqlAction.Run);
@@ -139,14 +139,14 @@ public sealed class SavedSqlService(WorkspaceContext context)
 
     private async Task EditAsync(string key, SavedSqlEditForm form)
     {
-        while (await context.Dialogs.ShowAsync(form))
+        while (await Dialogs.ShowAsync(form))
         {
             if (!form.Valid) continue;
             string name = form.Name.Trim();
             if (await Task.Run(() => Store.Save(key, form.Item?.Id, name, form.Sql, form.Shared)) is { } id)
             {
                 last = id;
-                context.State.SetStatus("SQL saved: " + name, "已保存常用 SQL：" + name);
+                State.SetStatus("SQL saved: " + name, "已保存常用 SQL：" + name);
                 return;
             }
             form.NameTaken = true;
@@ -166,9 +166,9 @@ public sealed class SavedSqlService(WorkspaceContext context)
     private async Task ExportAsync(string databaseType, SavedSqlForm list, Func<string, string, string> text)
     {
         var form = new SavedSqlExportForm(list.Items);
-        while (await context.Dialogs.ShowAsync(form))
+        while (await Dialogs.ShowAsync(form))
         {
-            if (form.Chosen.Count == 0 || await context.Desktop.SaveAsync(text("Saved SQL", "常用 SQL"), ".json") is not { } path) continue;
+            if (form.Chosen.Count == 0 || await Desktop.SaveAsync(text("Saved SQL", "常用 SQL"), ".json") is not { } path) continue;
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             await Task.Run(() => SavedSqlFile.Write(path, databaseType, form.Items.Where(item => form.Chosen.Contains(item.Id)), form.IncludeValues));
             double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds;
@@ -179,10 +179,10 @@ public sealed class SavedSqlService(WorkspaceContext context)
 
     private async Task ImportAsync(string key, string databaseType, SavedSqlForm list)
     {
-        if (await context.Desktop.OpenAsync(".json") is not { } path) return;
+        if (await Desktop.OpenAsync(".json") is not { } path) return;
         var file = await Task.Run(() => SavedSqlFile.Read(path));
         var form = new SavedSqlImportForm(Path.GetFileName(path), file, databaseType, list.Items);
-        if (!await context.Dialogs.ShowAsync(form) || form.Count == 0) return;
+        if (!await Dialogs.ShowAsync(form) || form.Count == 0) return;
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         var (added, replaced, select) = await Task.Run(() => Store.Import(key, file.Items, form.Conflict));
         double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds;
@@ -195,9 +195,9 @@ public sealed class SavedSqlService(WorkspaceContext context)
 
     private async Task DeleteAsync(SavedSql item)
     {
-        if (!await context.Dialogs.ConfirmAsync("Delete saved SQL", $"Delete “{item.Name}”?" + (item.Shared ? " It will no longer be offered for any database." : "") + " This cannot be undone.", "Delete",
+        if (!await Dialogs.ConfirmAsync("Delete saved SQL", $"Delete “{item.Name}”?" + (item.Shared ? " It will no longer be offered for any database." : "") + " This cannot be undone.", "Delete",
             "删除常用 SQL", $"删除“{item.Name}”吗？" + (item.Shared ? "所有同类数据库中都不再显示。" : "") + "删除后无法恢复。", "删除", danger: true)) return;
         await Task.Run(() => Store.Delete(item.Id));
-        context.State.SetStatus("Saved SQL deleted: " + item.Name, "已删除常用 SQL：" + item.Name);
+        State.SetStatus("Saved SQL deleted: " + item.Name, "已删除常用 SQL：" + item.Name);
     }
 }

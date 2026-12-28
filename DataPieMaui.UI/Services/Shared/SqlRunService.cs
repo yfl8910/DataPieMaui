@@ -64,14 +64,12 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         {
             query.Message = text("Query canceled.", "查询已取消。") + Kept();
             State.SetStatus("Query canceled.", "查询已取消。");
+            await RefreshObjectsAsync(sql);
         }
         catch (Exception ex)
         {
-            query.Error = ErrorText(ex, text); query.Tab = "messages"; query.Message = Kept().Trim();
-            query.ErrorPlace = SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start);
-            State.SetStatus("Query failed.", "查询失败，请查看消息。");
-            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
-            await RefreshObjectsAsync(sql, ex);
+            query.Tab = "messages"; query.Message = Kept().Trim();
+            await FailAsync(query, sql, watch, ex, text, SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start), "Query failed.", "查询失败，请查看消息。");
         }
     });
 
@@ -88,11 +86,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
             await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, query.Results.Current?.TotalRows ?? 0);
         }
         catch (OperationCanceledException) { State.SetStatus("Query canceled.", "查询已取消。"); }
-        catch (Exception ex)
-        {
-            query.Error = ErrorText(ex, text); State.SetStatus("Query failed.", "查询失败。");
-            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
-        }
+        catch (Exception ex) { await FailAsync(query, sql, watch, ex, text, null, "Query failed.", "查询失败。"); }
     });
 
     /// <summary>Shows how the database would run the SQL.</summary>
@@ -144,16 +138,15 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         {
             query.Error = null; query.Tab = "messages";
             query.Message = text("Execution canceled. Unfinished changes were rolled back; statements committed before that are kept.", "执行已取消。未完成的修改已回滚，之前已提交的语句不会撤销。");
-            State.SetStatus("SQL execution canceled." + (saved == null ? "" : " Backup: " + saved), "SQL 执行已取消。" + (saved == null ? "" : "备份：" + saved));
+            var (note, chineseNote) = BackupNote(saved);
+            State.SetStatus("SQL execution canceled." + note, "SQL 执行已取消。" + chineseNote);
+            await RefreshObjectsAsync(sql);
             return;
         }
         catch (Exception ex)
         {
-            query.Error = ErrorText(ex, text); query.Tab = "messages"; query.Message = "";
-            query.ErrorPlace = SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start);
-            State.SetStatus("SQL execution failed.", "SQL 执行失败，请查看消息。");
-            await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
-            await RefreshObjectsAsync(sql, ex);
+            query.Tab = "messages"; query.Message = "";
+            await FailAsync(query, sql, watch, ex, text, SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start), "SQL execution failed.", "SQL 执行失败，请查看消息。");
             return;
         }
         finally { query.Executing = false; }
@@ -162,12 +155,24 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         query.Message = text($"Affected rows: {count:N0}. Elapsed: {watch.Elapsed.TotalSeconds:F1} s.",
             $"受影响行数：{count:N0}。耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
         await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, Math.Max(count, 0), SqlHistoryEntry.Changed);
-        State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {Plural.Of(count, "row")} affected{(saved == null ? "" : ". Backup: " + saved)}",
-            $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{(saved == null ? "" : "备份：" + saved)}");
+        var (kept, chineseKept) = BackupNote(saved, ". Backup: ");
+        State.SetStatus($"SQL completed in {watch.Elapsed.TotalSeconds:F1} s: {Plural.Of(count, "row")} affected{kept}",
+            $"SQL 执行完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒，影响 {count:N0} 行。{chineseKept}");
         await RefreshObjectsAsync(sql);
     });
 
-    /// <summary>Shows new and removed objects on the other pages. After an error, statements that ran before it may have changed some.</summary>
+    /// <summary>Records SQL that failed.</summary>
+    private async Task FailAsync(SqlQueryTab query, string sql, System.Diagnostics.Stopwatch watch, Exception ex, Func<string, string, string> text,
+        SqlErrorPlace? place, string status, string chineseStatus)
+    {
+        query.Error = ErrorText(ex, text);
+        query.ErrorPlace = place;
+        State.SetStatus(status, chineseStatus);
+        await Context.SqlHistory.AddAsync(sql, watch.ElapsedMilliseconds, 0, SqlHistoryEntry.Failed);
+        await RefreshObjectsAsync(sql, ex);
+    }
+
+    /// <summary>Shows new and removed objects on the other pages. After an error or cancellation, statements that ran before it may have changed some.</summary>
     private async Task RefreshObjectsAsync(string sql, Exception? error = null)
     {
         // Reading the objects again would wait for a lost connection.

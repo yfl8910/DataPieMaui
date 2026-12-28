@@ -87,7 +87,7 @@ else
         if (Busy) return;
         browsing = true; error = "";
         try { if (OnBrowse.HasDelegate) await OnBrowse.InvokeAsync(); else await Form.BrowseAsync(); }
-        catch (Exception ex) { error = ex.ToString(); }
+        catch (Exception ex) { error = L(ex); }
         finally { browsing = false; }
     }
 }

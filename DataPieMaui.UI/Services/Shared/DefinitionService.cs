@@ -4,13 +4,13 @@ using DataPieMaui.ViewModels;
 
 namespace DataPieMaui.Services.Shared;
 
-public sealed class DefinitionService(WorkspaceContext context)
+public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageActions(context)
 {
-    public Task ShowAsync(SelectableObject item) => context.Operations.RunAsync("Load definition", async watch =>
+    public Task ShowAsync(SelectableObject item) => RunAsync("Load definition", async watch =>
     {
-        var current = context.Database.Connection;
+        var current = Database.Connection;
         if (current is null || item.DefinitionObject is not { } key ||
-            !(context.Exports.Contains(item) || context.Procedures.Contains(item))) return;
+            !(Context.Exports.Contains(item) || Context.Procedures.Contains(item))) return;
         watch.Start();
         var result = await Task.Run(() =>
         {
@@ -18,7 +18,7 @@ public sealed class DefinitionService(WorkspaceContext context)
             return access.ReadDefinition(key);
         });
         watch.Stop();
-        if (!ReferenceEquals(current, context.Database.Connection)) return;
+        if (!ReferenceEquals(current, Database.Connection)) return;
         DefinitionEditorSession? editor = null;
         if (current.DatabaseType == DatabaseTypes.SqlServer && !string.IsNullOrEmpty(result.Sql))
         {
@@ -35,11 +35,11 @@ public sealed class DefinitionService(WorkspaceContext context)
                 ChineseNotice = result.ChineseNotice + "保存只修改脚本文件，参数、变量初始值和转换说明保持不变。"
             };
         }
-        await context.Dialogs.ShowDefinitionAsync(TableSelection.Label(key, current.DatabaseType), result.Sql, result.Notice, editor, result.ChineseNotice);
+        await Dialogs.ShowDefinitionAsync(TableSelection.Label(key, current.DatabaseType), result.Sql, result.Notice, editor, result.ChineseNotice);
 
         async Task<ObjectDefinition> SaveAsync(ObjectDefinition original, string draft)
         {
-            if (!ReferenceEquals(current, context.Database.Connection)) throw new UserException("Connection changed. Reopen the definition.", "数据库连接已变化，请重新打开定义。");
+            if (!ReferenceEquals(current, Database.Connection)) throw new UserException("Connection changed. Reopen the definition.", "数据库连接已变化，请重新打开定义。");
             return await Task.Run(() =>
             {
                 using var access = DbAccessFactory.Create(current.ConnectionString, current.DatabaseType);

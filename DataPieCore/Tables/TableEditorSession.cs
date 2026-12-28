@@ -73,9 +73,14 @@ public sealed class TableEditorSession : IDisposable
     public bool CanInsert => !ConnectionReadOnly && Data.Columns.Count > 0;
     public string ReadOnlyReason => ConnectionReadOnly ? "This connection is read-only." : "No supported columns are available to identify this record safely.";
     public string ChineseReadOnlyReason => ConnectionReadOnly ? "此连接为只读。" : "没有可用于安全标识记录的受支持字段。";
+    /// <summary>Whether a key or rowid finds each record. Without one, only its original values do.</summary>
+    public bool HasStableIdentity => sqliteRowId != null || keys.Count > 0;
     public string IdentityNotice => sqliteRowId != null ? "Records are located using SQLite rowid and original values."
         : keys.Count > 0 ? "Records are located using their key and original values."
         : "No unique key: original comparable values identify each record. Changes matching zero or multiple rows are rolled back.";
+    public string ChineseIdentityNotice => sqliteRowId != null ? "使用 SQLite rowid 和原始值定位记录。"
+        : keys.Count > 0 ? "使用键和原始值定位记录。"
+        : "此表没有唯一键，将使用可比较的原始值定位记录。更改匹配零条或多条记录时将回滚。";
     private const string ClrType = "clr", WideDecimal = "wide decimal";
     private static bool Unsupported(string sqlType) => sqlType is "xml" or "sql_variant" or ClrType or WideDecimal;
     private bool CanCompare(DataColumn column) => Comparable(column.DataType)

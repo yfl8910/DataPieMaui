@@ -138,5 +138,27 @@ internal static partial class WorkspaceChecks
             catch (InvalidOperationException) { }
             return Task.CompletedTask;
         });
+        await test("SQL design rules join, alias, move and remove tables without a page", () =>
+        {
+            var design = new DataPieMaui.Services.Shared.SqlQueryDesign();
+            DataPieMaui.Services.Shared.SqlDesignTable Table(string name, params string[] fields) => new() { Name = name, Columns = fields.Select(field => new DataPieMaui.Services.Shared.SqlDesignColumn(field, typeof(long))).ToArray() };
+            var customers = Table("Customers", "Id", "Name"); var orders = Table("Orders", "Id", "CustomerId", "Name"); var other = Table("Other", "Code");
+            design.Add(customers); design.Add(orders); design.Add(other);
+            Check(customers.Joins.Count == 0 && orders.Joins is [{ Suggested: true, LeftField: "Id", RightField: "CustomerId" }] && other.Joins is [{ LeftField: "", RightField: "" }], "Added tables were joined wrongly");
+            Check(design.Connect((other.Id, "Code"), (orders.Id, "Id")) is var (table, join) && table == other && join.LeftTable == orders.Id && join.LeftField == "Id" && other.Joins.Count == 1, "The join does not belong to the later table, or the empty one stayed");
+            Check(design.Connect((orders.Id, "Id"), (other.Id, "Code"))?.Join == other.Joins[0] && other.Joins.Count == 1, "The same join was added twice");
+            Check(design.Connect((orders.Id, "Id"), (orders.Id, "Name")) == null && design.Connect((orders.Id, "Missing"), (other.Id, "Code")) == null && design.Connect((Guid.NewGuid(), "Id"), (other.Id, "Code")) == null, "Impossible fields were joined");
+            design.AddOutputs(customers, customers.Columns); design.AddOutputs(orders, orders.Columns); design.AddOutputs(orders, orders.Columns);
+            Check(design.Outputs.Select(o => o.OutputName).SequenceEqual(["Id", "Name", "t2_Id", "CustomerId", "t2_Name"]), "Output names are not unique");
+            design.MoveUp(design.Outputs[0]); design.MoveUp(design.Outputs[3]);
+            Check(design.Outputs.Select(o => o.OutputName).SequenceEqual(["Id", "Name", "CustomerId", "t2_Id", "t2_Name"]), "Moving a field up changed the wrong one");
+            design.Conditions.Add(new() { Table = customers.Id, Field = "Id" });
+            design.Remove(customers);
+            Check(design.Outputs.Count == 3 && design.Conditions.Count == 0 && orders.Joins.Count == 0 && other.Joins.Count == 1, "Removing a table left something that refers to it");
+            other.Joins.Clear();
+            try { DataPieMaui.Services.Shared.SqlDesignBuilder.Build(design, "SQLITE"); throw new Exception("Unjoined table accepted"); }
+            catch (DataPieMaui.Services.Shared.UserException ex) { Check(ex.Message.StartsWith("Join each") && ex.ChineseMessage.Contains("关联"), "The reason is not given in both languages"); }
+            return Task.CompletedTask;
+        });
     }
 }

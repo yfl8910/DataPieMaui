@@ -173,7 +173,7 @@
                     <label class="option-check" title="@L("Saves the history and the SQL in the editor as plain text, including any passwords or personal data.", "以明文保存历史和编辑器中的 SQL，包括其中的密码或个人信息。")"><input type="checkbox" data-save-history @key="historyChoice" checked="@Context.SqlHistory.IsSaved" disabled="@QueryBusy" @onchange="SaveHistoryAsync" /> @L("Save on this computer", "保存到本机")</label>
                     <button data-clear-history disabled="@(QueryBusy || history.Count == 0)" @onclick="Context.SqlHistory.ClearAsync">@L("Clear history", "清空历史")</button>
                 </div>
-                @if (Context.SqlHistory.Error is { } historyError) { <p class="callout danger">@L("The history could not be read or saved: ", "无法读取或保存历史：")@historyError</p> }
+                @if (Context.SqlHistory.Error is { } historyError) { <p class="callout danger">@L("The history could not be read or saved: ", "无法读取或保存历史：")@L(historyError)</p> }
                 @if (Queries.Active.Replaced is { } replaced && Form.Sql == replaced.Placed)
                 {
                     <div class="sql-history-restore" role="status"><span>@L("Placed in the editor.", "已放入编辑器。")</span><button data-restore-sql disabled="@QueryBusy" @onclick="RestoreSql">@L("Restore previous SQL", "恢复原来的 SQL")</button></div>

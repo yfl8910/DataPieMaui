@@ -3,16 +3,16 @@ using System.Data.SQLite;
 namespace DataPieMaui.Services.Shared;
 
 /// <summary>Query history of the connected database, kept beside the saved connections unless the user turns that off.</summary>
-public sealed class SqlHistoryService(WorkspaceContext context)
+public sealed class SqlHistoryService(WorkspaceContext context) : WorkspacePageActions(context)
 {
     private readonly HashSet<string> loaded = [];
     private readonly SemaphoreSlim gate = new(1, 1);
     public bool IsSaved { get; private set; } = true;
     /// <summary>Why the history could not be read or saved. Queries work without it.</summary>
-    public string? Error { get; private set; }
-    private SqlHistoryStore Store => new(context.StorePath);
-    private string Key => context.Database.Connection is { } connection ? connection.Key : "";
-    private List<SqlHistoryEntry> All => context.SqlWorkbench.History;
+    public Exception? Error { get; private set; }
+    private SqlHistoryStore Store => new(Context.StorePath);
+    private string Key => Database.Connection is { } connection ? connection.Key : "";
+    private List<SqlHistoryEntry> All => Context.SqlWorkbench.History;
     public IReadOnlyList<SqlHistoryEntry> Items { get { string key = Key; return All.Where(item => item.Connection == key).ToArray(); } }
 
     public Task LoadAsync() => UseAsync(Key, null);
@@ -22,7 +22,7 @@ public sealed class SqlHistoryService(WorkspaceContext context)
         string key = Key;
         return UseAsync(key, () =>
         {
-            context.SqlWorkbench.Remember(key, sql, elapsed, rows, outcome);
+            Context.SqlWorkbench.Remember(key, sql, elapsed, rows, outcome);
             return IsSaved && All.FirstOrDefault() is { } entry && entry.Connection == key && entry.Sql == sql ? store => store.Add(entry) : null;
         });
     }
@@ -51,33 +51,33 @@ public sealed class SqlHistoryService(WorkspaceContext context)
             {
                 System.Diagnostics.Trace.TraceError("Query history failed: {0}", ex);
                 if (!changed) change?.Invoke();
-                Error = ex.Message;
+                Error = ex;
             }
         }
         finally { gate.Release(); }
     }
 
-    public Task ClearAsync() => context.Operations.RunAsync("Clear history", async watch =>
+    public Task ClearAsync() => RunAsync("Clear history", async watch =>
     {
         string key = Key; int count = Items.Count;
-        if (count == 0 || !await context.Dialogs.ConfirmAsync("Clear history", $"Delete the {count} history entries of {context.State.Connection}? This cannot be undone.", "Clear",
-            "清空历史", $"将删除 {context.State.Connection} 的 {count} 条查询历史，无法恢复。", "清空", danger: true)) return;
+        if (count == 0 || !await Dialogs.ConfirmAsync("Clear history", $"Delete the {count} history entries of {State.Connection}? This cannot be undone.", "Clear",
+            "清空历史", $"将删除 {State.Connection} 的 {count} 条查询历史，无法恢复。", "清空", danger: true)) return;
         watch.Start();
         await Task.Run(() => Store.Clear(key));
         All.RemoveAll(item => item.Connection == key);
     });
 
-    public Task SetSavedAsync(bool saved) => context.Operations.RunAsync("Change history setting", async watch =>
+    public Task SetSavedAsync(bool saved) => RunAsync("Change history setting", async watch =>
     {
         if (saved == IsSaved) return;
-        if (!saved && !await context.Dialogs.ConfirmAsync("Stop saving history", "This deletes the saved query history and SQL drafts of all databases from this computer. The history and SQL shown now stay until you close the app.", "Stop and delete",
+        if (!saved && !await Dialogs.ConfirmAsync("Stop saving history", "This deletes the saved query history and SQL drafts of all databases from this computer. The history and SQL shown now stay until you close the app.", "Stop and delete",
             "不再保存历史", "将删除本机保存的所有数据库的查询历史和 SQL 草稿。当前的历史和 SQL 会保留到退出程序。", "停止并删除", danger: true)) return;
         watch.Start();
         // Oldest first, so the saved order matches the list.
         var entries = All.AsEnumerable().Reverse().ToArray();
         await Task.Run(() => Store.SetSaved(saved, entries));
         IsSaved = saved;
-        if (saved) await context.SqlDrafts.SaveCurrentAsync();
+        if (saved) await Context.SqlDrafts.SaveCurrentAsync();
     });
 }
 

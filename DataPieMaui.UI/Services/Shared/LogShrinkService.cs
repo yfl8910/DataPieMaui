@@ -19,24 +19,24 @@ public sealed class LogShrinkForm(SqlServerLogStatus status) : IDialogForm
     public string Sql => string.Join(Environment.NewLine, Statements);
 }
 
-public sealed class LogShrinkService(WorkspaceContext context)
+public sealed class LogShrinkService(WorkspaceContext context) : WorkspacePageActions(context)
 {
-    public Task RunAsync() => context.Operations.RunAsync("Shrink log", async watch =>
+    public Task RunAsync() => RunAsync("Shrink log", async watch =>
     {
-        if (context.Database.Connection is not { DatabaseType: DatabaseTypes.SqlServer } connection) return;
-        context.Database.EnsureWritable();
+        if (Database.Connection is not { DatabaseType: DatabaseTypes.SqlServer } connection) return;
+        Database.EnsureWritable();
         var before = await Task.Run(() => SqlServerLog.Read(connection.ConnectionString));
         if (!before.CanShrink && !before.CanSetSimple && !before.GrowthNeedsChange)
         {
-            await context.Dialogs.AlertAsync("Shrink log", $"The log file is only {Size(before.SizeMb)}. There is nothing to do.", "收缩日志", $"日志文件只有 {Size(before.SizeMb)}，不需要收缩。");
+            await Dialogs.AlertAsync("Shrink log", $"The log file is only {Size(before.SizeMb)}. There is nothing to do.", "收缩日志", $"日志文件只有 {Size(before.SizeMb)}，不需要收缩。");
             return;
         }
         var form = new LogShrinkForm(before);
-        if (!await context.Dialogs.ShowAsync(form) || !form.CanRun) return;
+        if (!await Dialogs.ShowAsync(form) || !form.CanRun) return;
         watch.Start();
         try
         {
-            await context.Operations.RunCancelableAsync(cancellation =>
+            await Context.Operations.RunCancelableAsync(cancellation =>
             {
                 SqlServerLog.Run(connection.ConnectionString, before, form.SetSimple, form.SetGrowth, form.Shrink ? form.TargetMb : null, cancellation);
                 return true;
@@ -48,7 +48,7 @@ public sealed class LogShrinkService(WorkspaceContext context)
             bool changed = form.SetSimple && await IsSimpleAsync(connection.ConnectionString);
             if (ex is OperationCanceledException)
             {
-                context.State.SetStatus("Shrinking the log was canceled." + (changed ? " The recovery model was already changed to simple." : ""),
+                State.SetStatus("Shrinking the log was canceled." + (changed ? " The recovery model was already changed to simple." : ""),
                     "已取消收缩日志。" + (changed ? "恢复模式已经改为“简单”。" : ""));
                 return;
             }
@@ -60,7 +60,7 @@ public sealed class LogShrinkService(WorkspaceContext context)
         if (form.Shrink) { done.Add($"Log file: {Size(before.SizeMb)} → {Size(after.SizeMb)}."); chineseDone.Add($"日志文件：{Size(before.SizeMb)} → {Size(after.SizeMb)}。"); }
         if (form.SetSimple) { done.Add("Changed to the simple recovery model."); chineseDone.Add("已改为“简单”恢复模式。"); }
         if (form.SetGrowth) { done.Add($"Grows by {SqlServerLog.GrowthMb} MB each time."); chineseDone.Add($"每次固定增长 {SqlServerLog.GrowthMb} MB。"); }
-        context.State.SetStatus(string.Join(" ", done), string.Concat(chineseDone));
+        State.SetStatus(string.Join(" ", done), string.Concat(chineseDone));
         bool missed = form.Shrink && Missed(after, form.TargetMb);
         if (missed)
         {
@@ -69,7 +69,7 @@ public sealed class LogShrinkService(WorkspaceContext context)
             chineseDone.Add($"\n没有收缩到目标大小 {Size(form.TargetMb)}。{chineseWhy}");
         }
         // The status bar alone is easy to miss after the dialog has closed.
-        await context.Dialogs.AlertAsync(missed ? "Log not fully shrunk" : "Log processed", string.Join("\n", done), missed ? "日志没有收缩到位" : "日志处理完成", string.Join("\n", chineseDone));
+        await Dialogs.AlertAsync(missed ? "Log not fully shrunk" : "Log processed", string.Join("\n", done), missed ? "日志没有收缩到位" : "日志处理完成", string.Join("\n", chineseDone));
     });
 
     /// <summary>The server removes whole blocks, so a file somewhat larger than the target is normal unless something holds the log.</summary>

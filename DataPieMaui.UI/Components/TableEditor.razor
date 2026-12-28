@@ -18,7 +18,7 @@
         <button @onclick="ExportExcelAsync" disabled="@(Session.IsBusy || DialogOpen)" title="@L("Export all matching rows", "导出全部匹配记录")">@L("Export Excel", "导出 Excel")</button>
         <button @onclick="() => LoadAsync(Session.Page)" disabled="@(Session.IsBusy || DialogOpen)">@L("Refresh", "刷新")</button>
         <span class="toolbar-status" role="status">@if (selected.Count > 0) { @L($"{selected.Count:N0} selected", $"已选 {selected.Count:N0} 行") }</span>
-        @if (Session.CanEdit && HasStableIdentity) { <span class="identity-note" role="img" title="@IdentityNotice" aria-label="@IdentityNotice"><Icon Name="About" /></span> }
+        @if (Session.CanEdit && Session.HasStableIdentity) { <span class="identity-note" role="img" title="@IdentityNotice" aria-label="@IdentityNotice"><Icon Name="About" /></span> }
     </div>
     <SimpleSearch Fields="EditorSearchFields" @bind-Value="editorConditions" OnSearch="ApplyEditorConditionsAsync" OnClear="ClearAdvancedSearchAsync" Disabled="@(Session.IsBusy || DialogOpen)">
         <Actions><button type="button" @onclick="OpenAdvancedSearch">@L("Advanced filters", "高级筛选")</button></Actions>
@@ -33,7 +33,7 @@
     @if (!string.IsNullOrEmpty(dialogError)) { <p class="notice" role="alert">@dialogError</p> }
     @if (Session.Conditions.Count > 0) { <p>@L("Active conditions:", "当前条件：") @string.Join(L(" AND ", " 且 "), Session.Conditions.Select(c => c.Column + ": " + c.Text))</p> }
     @if (!Session.CanEdit) { <p class="notice">@L(Session.ReadOnlyReason, Session.ChineseReadOnlyReason)</p> }
-    @if (Session.CanEdit && !HasStableIdentity) { <p class="notice">@IdentityNotice</p> }
+    @if (Session.CanEdit && !Session.HasStableIdentity) { <p class="notice">@IdentityNotice</p> }
     <TableDataGrid TRow="DataRow" Rows="@(Session.Data.Rows.Cast<DataRow>())" ColumnCount="Session.Data.Columns.Count"
                    CellText="EditorCellText" CellIsNull="EditorCellIsNull" IsSelected="selected.Contains" OnRowDoubleClick="EditRow"
                    EmptyText="@(Session.SearchColumn != null || Session.AdvancedFilters != null ? L("No matching records.", "没有匹配的记录。") : L("No records.", "没有记录。"))">
@@ -80,48 +80,8 @@
 }
 else if (DialogOpen)
 {
-    <div class="modal-overlay">
-        <section @key="DialogKey" class="editor-dialog" data-wide="@(!confirmDelete && Session.Data.Columns.Count > 10 ? "true" : "false")" data-movable="@(confirmDelete ? "false" : "true")" data-busy="@(Session.IsBusy ? "true" : "false")" role="@(confirmDelete ? "alertdialog" : "dialog")" aria-modal="true" aria-labelledby="editor-dialog-title" tabindex="-1">
-            <div class="dialog-header" data-dialog-drag tabindex="@(confirmDelete ? -1 : 0)" aria-label="@(confirmDelete ? null : L("Move dialog using arrow keys or drag the title bar", "使用方向键或拖动标题栏移动对话框"))">
-                <h2 id="editor-dialog-title">@(confirmDelete ? L("Delete selected records", "删除选中记录") : draft!.Adding ? L("New record", "新增记录") : L("Edit record", "编辑记录"))</h2>
-                <div class="dialog-window-actions">
-                    @if (!confirmDelete) { <button type="button" aria-label="@L("Maximize dialog", "最大化对话框")" title="@L("Maximize dialog", "最大化对话框")" data-dialog-maximize disabled="@Session.IsBusy">□</button> }
-                    <button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="RequestClose" disabled="@Session.IsBusy">×</button>
-                </div>
-            </div>
-            <div class="dialog-body">
-                <p>@ConnectionLabel · @Session.TableName</p>
-                @if (confirmDelete)
-                {
-                    <p class="notice">@L($"Delete {Plural.Of(selected.Count, "selected record")}? Database cascades and triggers may affect related data. This cannot be undone.", $"删除选中的 {selected.Count} 条记录吗？数据库的级联操作和触发器可能影响相关数据。此操作无法撤销。")</p>
-                    <p>@L("Selected record keys", "所选记录的键值")</p>
-                    <ul>@foreach (var row in selected.Take(20)) { <li>@RecordKey(row)</li> }</ul>
-                    @if (selected.Count > 20) { <p>@L($"And {Plural.Of(selected.Count - 20, "more record")}.", $"另有 {selected.Count - 20} 条记录。")</p> }
-                }
-                else if (draft != null)
-                {
-                    <RecordFields Session="Session" Draft="draft" OnChange="() => confirmDiscard = false" />
-                }
-            </div>
-            @* Outside the scrolling fields, so that a long record never hides them. *@
-            @if (!string.IsNullOrEmpty(dialogError)) { <div class="dialog-error" role="alert">@dialogError</div> }
-            @if (confirmDiscard) { <p class="notice" role="alert">@L("Discard your unsaved changes?", "放弃未保存的更改吗？")</p> }
-            <div class="dialog-actions">
-                @if (confirmDiscard)
-                {
-                    <button @onclick="DiscardDraft" disabled="@Session.IsBusy">@L("Discard changes", "放弃更改")</button>
-                    <button @onclick="() => confirmDiscard = false" disabled="@Session.IsBusy">@L("Keep editing", "继续编辑")</button>
-                }
-                else
-                {
-                    @if (confirmDelete) { <button class="danger" @onclick="DeleteAsync" disabled="@Session.IsBusy">@L("Confirm delete", "确认删除")</button> }
-                    else { <button class="primary" @onclick="SaveAsync" disabled="@Session.IsBusy">@L("Save", "保存")</button> }
-                    <button @onclick="RequestClose" disabled="@Session.IsBusy">@L("Cancel", "取消")</button>
-                }
-            </div>
-            @if (!confirmDelete) { <button type="button" class="dialog-resize-handle" data-dialog-resize aria-label="@L("Resize dialog using arrow keys or drag", "使用方向键或拖动调整对话框大小")" title="@L("Drag to resize; arrow keys also adjust size", "拖动或使用方向键调整大小")" disabled="@Session.IsBusy">◢</button> }
-        </section>
-    </div>
+    <RecordDialog Session="Session" Draft="@(confirmDelete ? null : draft)" Selected="selected" ConnectionLabel="@ConnectionLabel" Error="@dialogError" ConfirmDiscard="confirmDiscard"
+                  OnAccept="@(confirmDelete ? DeleteAsync : SaveAsync)" OnClose="RequestClose" OnDiscard="DiscardDraft" OnKeepEditing="() => confirmDiscard = false" />
 }
 
 @if (searchDialogOpen)
@@ -132,14 +92,7 @@ else if (DialogOpen)
 </CascadingValue>
 @code {
     // Key and rowid matching is the normal, safe case; only tables without either need a visible warning.
-    private bool HasStableIdentity => Session.IdentityNotice is "Records are located using SQLite rowid and original values."
-        or "Records are located using their key and original values.";
-    private string IdentityNotice => Session.IdentityNotice switch
-    {
-        "Records are located using SQLite rowid and original values." => L(Session.IdentityNotice, "使用 SQLite rowid 和原始值定位记录。"),
-        "Records are located using their key and original values." => L(Session.IdentityNotice, "使用键和原始值定位记录。"),
-        _ => L(Session.IdentityNotice, "此表没有唯一键，将使用可比较的原始值定位记录。更改匹配零条或多条记录时将回滚。")
-    };
+    private string IdentityNotice => L(Session.IdentityNotice, Session.ChineseIdentityNotice);
     [Parameter] public TableEditorSession Session { get; set; } = default!;
     [Parameter] public string ConnectionLabel { get; set; } = "";
     [Parameter] public ExcelStyle? ExportStyle { get; set; }
@@ -239,7 +192,6 @@ else if (DialogOpen)
             catch (Exception ex) { message = Text("Refresh failed after import. Refresh before editing again. ", "导入后刷新失败，请先刷新再继续编辑。", ex); }
         });
     }
-    private string DialogKey => confirmDelete ? "delete" : draft is { Adding: true } ? "new" : "edit";
     private IReadOnlyList<SearchCondition> editorConditions = [];
     private IReadOnlyList<SearchField> EditorSearchFields => Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsSearchable(c.ColumnName))
         .Select(c => new SearchField(c.ColumnName, c.ColumnName, c.DataType == typeof(string) ? "Contains text" : c.DataType == typeof(DateTime) ? "yyyy-MM-dd or exact date/time" : "Exact value")).ToArray();
@@ -286,9 +238,9 @@ else if (DialogOpen)
         if (exported is not { } file) return;
         try
         {
-            if (!File.Exists(file.Path)) { message = ("The file was moved or deleted: " + file.Path, "文件已被移动或删除：" + file.Path); return; }
-            await Desktop.OpenFileAsync(file.Path, folder);
+            await Desktop.OpenWrittenAsync(file.Path, folder);
         }
+        catch (UserException ex) { message = Text("", "", ex); }
         catch (Exception ex) { ErrorLog.Write("Open exported file failed", ex); message = Text("The file could not be opened: ", "无法打开文件：", ex); }
     }
     public async Task ExportExcelAsync()
@@ -327,7 +279,6 @@ else if (DialogOpen)
         if (value) foreach (DataRow row in Session.Data.Rows) selected.Add(row);
     }
     public void SetDraft(string name, string value) { if (Session.IsBusy || draft == null) return; draft[name] = value; confirmDiscard = false; }
-    private string RecordKey(DataRow row) => string.Join(", ", Session.Data.Columns.Cast<DataColumn>().Where(c => Session.IsPrimaryKey(c.ColumnName)).Select(c => c.ColumnName + "=" + RecordDraft.Text(row[c])));
     public void BeginEdit() { if (selected.Count == 1) EditRow(selected.Single()); }
     public void EditRow(DataRow row)
     {
