@@ -49,7 +49,7 @@ public partial class SQLiteDbAccess
         SQLiteForeignKeys.TurnOff(connection);
         using var transaction = connection.BeginTransaction();
         var all = ReadSchemaColumns(connection, tableName, transaction);
-        var targets = all.Where(column => column.IsComputed != true).ToDictionary(column => column.Name, StringComparer.OrdinalIgnoreCase);
+        var targets = all.Where(column => !column.IsComputed).ToDictionary(column => column.Name, StringComparer.OrdinalIgnoreCase);
         reader = DestinationNamesReader.Wrap(reader, targets.Keys);
         var columns = MatchColumns(reader, targets, connection, transaction, tableName);
         if (RefuseUnknownFields && columns.Count > 0 && columns.Count < reader.FieldCount)

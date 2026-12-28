@@ -25,7 +25,7 @@ internal static partial class SQLiteProcedureScripts
         var procedures = schema.Procedures ?? new List<Proc>();
         var counts = procedures.GroupBy(proc => proc.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
-        var objects = new HashSet<string>(schema.Tables.Select(table => table.TableSchemaName + "." + table.Name)
+        var objects = new HashSet<string>(schema.Tables.Select(table => table.FullName)
             .Concat(schema.ViewDefinitions.Select(view => view.SchemaName + "." + view.ViewName)), StringComparer.OrdinalIgnoreCase);
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var index = new ProcedureExportIndex { DatabaseFile = Path.GetFileName(sqlitePath), GeneratedUtc = DateTime.UtcNow };

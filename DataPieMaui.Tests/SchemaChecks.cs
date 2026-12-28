@@ -29,12 +29,12 @@ internal static class SchemaChecks
             string key = DataPieMaui.Services.Shared.TableSelection.Key(archive, "SQLSERVER");
             Check(key == "[arch]]ive].[Items]" && ReferenceEquals(DataPieMaui.Services.Shared.TableSelection.Resolve(candidates, key, "SQLSERVER"), archive), "Schema-qualified selection failed");
             Check(DataPieMaui.Services.Shared.TableSelection.SelectAll(archive, "SQLSERVER") == "SELECT * FROM [arch]]ive].[Items]", "Template query did not qualify the target");
-            archive.Columns.Add(new Column { Name = "Id", Type = "int", IsPrimaryKey = true });
-            archive.Columns.Add(new Column { Name = "Items", Type = "nvarchar", MaxLength = 100 });
+            archive.Columns = [.. archive.Columns, new Column { Name = "Id", Type = "int", IsPrimaryKey = true }];
+            archive.Columns = [.. archive.Columns, new Column { Name = "Items", Type = "nvarchar", MaxLength = 100 }];
             Check(SqlWriter.WriteSelect(archive, "SQLSERVER", 1000) == "SELECT TOP 1000 [Id], [Items] FROM [arch]]ive].[Items]", "SQL query generation lost schema or changed column names");
             Check(SqlWriter.WriteUpdate(archive, "SQLSERVER").StartsWith("UPDATE [arch]]ive].[Items]")
                 && SqlWriter.WriteDelete(archive, "SQLSERVER").StartsWith("DELETE FROM [arch]]ive].[Items]"), "Generated writes lost table schema");
-            archive.Columns.Add(new Column { Name = "Code", Type = "nvarchar", MaxLength = 20, IsPrimaryKey = true });
+            archive.Columns = [.. archive.Columns, new Column { Name = "Code", Type = "nvarchar", MaxLength = 20, IsPrimaryKey = true }];
             string where = "WHERE" + Environment.NewLine + "\t[Id] = {{Id}}" + Environment.NewLine + "\tAND [Code] = N'{{Code}}'";
             Check(SqlWriter.WriteDelete(archive, "SQLSERVER").EndsWith(where) && SqlWriter.WriteUpdate(archive, "SQLSERVER").EndsWith(where), "Key placeholders changed: " + SqlWriter.WriteDelete(archive, "SQLSERVER"));
             Check(SqlTemplate.Parameters(SqlWriter.WriteDelete(archive, "SQLSERVER")).SequenceEqual(["Id", "Code"]), "Saved SQL does not recognize the placeholders");
@@ -57,9 +57,9 @@ internal static class SchemaChecks
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(Connection(schemaPath), "SQLITE");
             access.ExecuteSql("CREATE TABLE Details(Id INTEGER PRIMARY KEY, Label TEXT DEFAULT 'hello', Amount NUMERIC(12,2), Computed TEXT GENERATED ALWAYS AS (upper(Label)) STORED)");
             var columns = access.ReadSchemaColumns("Details");
-            Check(columns.Count == 4 && columns.Single(c => c.Name == "Computed").IsComputed == true, "Generated column missing");
+            Check(columns.Count == 4 && columns.Single(c => c.Name == "Computed").IsComputed, "Generated column missing");
             Check(columns[0].IsIdentity && columns[0].IsPrimaryKey && !columns[0].IsNullable, "Rowid identity flags incorrect");
-            Check(columns[1].DefaultLoaded && columns[1].Default == "'hello'", "Default was not loaded");
+            Check(columns[1].Default == "'hello'", "Default was not loaded");
             Check(columns[2].DisplayType("SQLITE").Equals("NUMERIC(12,2)", StringComparison.OrdinalIgnoreCase), "Declared type lost precision");
             return Task.CompletedTask;
         });
@@ -82,7 +82,7 @@ internal static class SchemaChecks
                 && result[2].Columns.Count == 0 && result[1].TableSchemaName == "archive", "Table/schema grouping changed");
             var id = result[0].Columns[0]; var name = result[0].Columns[1];
             Check(id.Name == "Id" && id.IsIdentity && id.IsPrimaryKey && !id.IsNullable && id.Default == "", "Key metadata changed");
-            Check(id.Precision == 10 && id.Scale == 0 && id.DefaultLoaded && result[1].Columns[0].IsComputed == true, "Detailed column metadata not loaded");
+            Check(id.Precision == 10 && id.Scale == 0 && result[1].Columns[0].IsComputed, "Detailed column metadata not loaded");
             Check(name.Name == "Name" && name.Type == "nvarchar" && name.MaxLength == 100 && name.Default == "(N'')"
                 && name.IsNullable && !name.IsIdentity && !name.IsPrimaryKey && result[1].Columns[0].MaxLength == -1, "Column order, length or default changed");
             using var emptyTables = tables.Clone(); using var emptyColumns = columns.Clone();

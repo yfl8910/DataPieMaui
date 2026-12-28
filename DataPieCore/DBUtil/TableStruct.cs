@@ -1,121 +1,116 @@
 using DataPieCore;
+using System;
 using System.Collections.Generic;
 
-namespace DBUtil
+namespace DBUtil;
+
+/// <summary>What is known about a database. The definitions, triggers and case sensitivity are only loaded to convert it.</summary>
+public sealed class DbSchema
 {
-    /// <summary>
-    /// 数据库Schema信息
-    /// </summary>
-    ///
-    public class DbSchema
+    public string Name { get; set; }
+    public List<TableStruct> Tables { get; set; } = new();
+    /// <summary>The views and procedures without their definitions.</summary>
+    public IReadOnlyList<DefinitionObject> DefinitionObjects { get; set; } = [];
+
+    public List<ViewSchema> ViewDefinitions { get; set; } = new();
+    public List<Proc> Procedures { get; set; } = new();
+    /// <summary>Active triggers of the tables and views, to report that they are not converted.</summary>
+    public List<string> Triggers { get; set; } = new();
+    /// <summary>Whether SQL Server distinguishes upper and lower case in texts that do not come from a column.</summary>
+    public bool IsCaseSensitive { get; set; }
+}
+
+public sealed class TableStruct
+{
+    private IReadOnlyList<Column> columns;
+
+    /// <summary>The schema of SQL Server. SQLite has none.</summary>
+    public string TableSchemaName { get; init; }
+    public string Name { get; init; }
+    /// <summary>The name with its schema, for example dbo.Items.</summary>
+    public string FullName => string.IsNullOrEmpty(TableSchemaName) ? Name : TableSchemaName + "." + Name;
+
+    /// <summary>Connecting reads only the names of tables. The columns are empty until they are read.</summary>
+    public IReadOnlyList<Column> Columns
     {
-        public IReadOnlyList<DefinitionObject> DefinitionObjects { get; set; } = new List<DefinitionObject>();
-        public string Name { set; get; }
-
-        public List<TableStruct> Tables { get; set; } = new();
-
-        public List<ViewSchema> ViewDefinitions { get; set; } = new();
-
-        public List<Proc> Procedures { get; set; } = new();
-
-        /// <summary>Active triggers of the tables and views. Only loaded to report that they are not converted.</summary>
-        public List<string> Triggers { get; set; } = new();
-
-        /// <summary>Whether SQL Server distinguishes upper and lower case in texts that do not come from a column.</summary>
-        public bool IsCaseSensitive { get; set; }
-
+        get => columns ?? [];
+        set => columns = value ?? throw new ArgumentNullException(nameof(value));
     }
+    public bool ColumnsLoaded => columns != null;
 
-    public class TableStruct
+    /// <summary>Only loaded to convert a database.</summary>
+    public List<ForeignKeySchema> ForeignKeys { get; set; } = new();
+    /// <summary>Indexes and unique constraints other than the primary key. Only loaded to convert a database.</summary>
+    public List<IndexSchema> Indexes { get; set; } = new();
+}
+
+public sealed class Column
+{
+    public string Name { get; set; }
+    public string Type { get; set; }
+    /// <summary>In bytes, or -1 without a limit. SQLite declares the length as part of the type.</summary>
+    public int MaxLength { get; set; }
+    public int? Precision { get; set; }
+    public int? Scale { get; set; }
+    public bool IsPrimaryKey { get; set; }
+    public bool IsNullable { get; set; }
+    public bool IsIdentity { get; set; }
+    public bool IsComputed { get; set; }
+    /// <summary>Whether SQL Server distinguishes upper and lower case in this column, which it usually does not.</summary>
+    public bool IsCaseSensitive { get; set; }
+    /// <summary>The SQL of the default value, or empty.</summary>
+    public string Default { get; set; }
+
+    /// <summary>The type as it is written in SQL, for example nvarchar(50).</summary>
+    public string DisplayType(string databaseType)
     {
-        public string TableSchemaName { set; get; }
-        public string Name { set; get; }
-
-        public List<Column> Columns { get; set; } = new();
-        public bool ColumnsLoaded { get; set; } = true;
-
-
-        public List<ForeignKeySchema> ForeignKeys { get; set; } = new();
-        /// <summary>Indexes and unique constraints other than the primary key. Only loaded to convert a database.</summary>
-        public List<IndexSchema> Indexes { get; set; } = new();
-    }
-
-    public class IndexSchema
-    {
-        public string Name { get; set; }
-        /// <summary>The kind of index as SQL Server names it, for example NONCLUSTERED.</summary>
-        public string Type { get; set; } = "NONCLUSTERED";
-        public bool IsUnique { get; set; }
-        /// <summary>The condition of a filtered index.</summary>
-        public string Filter { get; set; }
-        public List<(string Name, bool Descending)> Columns { get; set; } = new();
-    }
-
-    public class Column
-    {
-        public int? Precision { get; set; }
-        public int? Scale { get; set; }
-        public bool? IsComputed { get; set; }
-        /// <summary>Whether SQL Server distinguishes upper and lower case in this column, which it usually does not.</summary>
-        public bool IsCaseSensitive { get; set; }
-        public bool DefaultLoaded { get; set; }
-        public string DisplayType(string databaseType)
+        if (databaseType != DatabaseTypes.SqlServer || string.IsNullOrEmpty(Type) || Type.Contains('(')) return Type ?? "";
+        return Type.ToLowerInvariant() switch
         {
-            if (databaseType != DatabaseTypes.SqlServer || string.IsNullOrEmpty(Type) || Type.Contains("(")) return Type ?? "";
-            string type = Type.ToLowerInvariant();
-            if (type is "nvarchar" or "nchar" or "varchar" or "char" or "varbinary" or "binary")
-                return Type + "(" + (MaxLength == -1 ? "max" : (type is "nvarchar" or "nchar" ? MaxLength / 2 : MaxLength).ToString()) + ")";
-            if (type is "decimal" or "numeric" && Precision.HasValue && Scale.HasValue) return $"{Type}({Precision},{Scale})";
-            if (type is "datetime2" or "datetimeoffset" or "time" && Scale.HasValue) return $"{Type}({Scale})";
-            return Type;
-        }
-        public string Name { set; get; }
-        public string Type { set; get; }
-
-
-        public bool IsIdentity { set; get; }
-
-        public bool IsNullable { set; get; }
-
-        public bool IsPrimaryKey { set; get; }
-
-        public string Default { set; get; }
-
-        public int MaxLength { set; get; }
+            "nvarchar" or "nchar" => $"{Type}({(MaxLength == -1 ? "max" : MaxLength / 2)})",
+            "varchar" or "char" or "varbinary" or "binary" => $"{Type}({(MaxLength == -1 ? "max" : MaxLength)})",
+            "decimal" or "numeric" when Precision.HasValue && Scale.HasValue => $"{Type}({Precision},{Scale})",
+            "datetime2" or "datetimeoffset" or "time" when Scale.HasValue => $"{Type}({Scale})",
+            _ => Type
+        };
     }
+}
 
-    public class Proc
-    {
-        public string ScriptWarning { get; set; }
-        public bool HasParameters { get; set; }
-        public string SchemaName { get; set; }
-        public string Name { set; get; }
-        public string CreateSql { set; get; }
+public sealed class IndexSchema
+{
+    public string Name { get; init; }
+    /// <summary>The kind of index as SQL Server names it, for example NONCLUSTERED.</summary>
+    public string Type { get; init; } = "NONCLUSTERED";
+    public bool IsUnique { get; init; }
+    /// <summary>The condition of a filtered index.</summary>
+    public string Filter { get; init; }
+    public List<(string Name, bool Descending)> Columns { get; init; } = new();
+}
 
-    }
+public sealed class ForeignKeySchema
+{
+    public List<string> ColumnNames { get; init; } = new();
+    public string ReferencedTableName { get; init; }
+    public List<string> ReferencedColumnNames { get; init; } = new();
+    public string OnDelete { get; init; } = "NO ACTION";
+    public string OnUpdate { get; init; } = "NO ACTION";
+}
 
-    public class ForeignKeySchema
-    {
+public sealed class ViewSchema
+{
+    public string SchemaName { get; init; }
+    public string ViewName { get; init; }
+    public string ViewSQL { get; init; }
+    /// <summary>The names and types of the columns.</summary>
+    public List<Column> Columns { get; init; } = new();
+}
 
-        public List<string> ColumnNames { get; set; } = new();
-
-        public string ReferencedTableName { get; set; }
-
-        public List<string> ReferencedColumnNames { get; set; } = new();
-        public string OnDelete { get; set; } = "NO ACTION";
-        public string OnUpdate { get; set; } = "NO ACTION";
-
-    }
-
-    public class ViewSchema
-    {
-        public string SchemaName;
-        public string ViewName;
-
-        public string ViewSQL;
-        /// <summary>The names and types of the columns. Only loaded to convert a database.</summary>
-        public List<Column> Columns = new();
-    }
-
-
+/// <summary>A procedure of SQL Server with its definition, or the script of a converted one beside a SQLite file.</summary>
+public sealed class Proc
+{
+    public string SchemaName { get; init; }
+    public string Name { get; init; }
+    public string CreateSql { get; init; }
+    public bool HasParameters { get; init; }
+    public string ScriptWarning { get; init; }
 }

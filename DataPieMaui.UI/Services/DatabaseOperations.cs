@@ -75,7 +75,7 @@ internal sealed class DatabaseOperations
                 : ((SQLiteDbAccess)access).ReadSchemaColumns(table.Name);
         });
         if (!ReferenceEquals(owner, Schema) || owner == null || !owner.Tables.Contains(table)) throw new Shared.UserException("The database schema changed. Refresh and select the table again.", "数据库结构已变化，请刷新后重新选择表。");
-        table.Columns = columns; table.ColumnsLoaded = true;
+        table.Columns = columns;
         Trace.TraceInformation("Loaded table columns in {0:F2}s; {1} columns.", watch.Elapsed.TotalSeconds, columns.Count);
     }
 

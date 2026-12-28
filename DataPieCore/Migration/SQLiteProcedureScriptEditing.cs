@@ -54,12 +54,8 @@ internal static partial class SQLiteProcedureScripts
                 connection.Open();
                 foreach (string sql in ReadSteps(draft).Select(step => step.Sql).Where(sql => sql != null))
                 {
-                    using var command = connection.Command("EXPLAIN " + sql);
+                    using var command = connection.Command("EXPLAIN " + sql, null, parameters.Select(parameter => (parameter, (object)null)).ToArray());
                     command.CommandTimeout = 30;
-                    foreach (string parameterName in parameters)
-                    {
-                        var parameter = command.CreateParameter(); parameter.ParameterName = parameterName; parameter.Value = DBNull.Value; command.Parameters.Add(parameter);
-                    }
                     using var reader = command.ExecuteReader();
                     while (reader.Read()) { }
                 }

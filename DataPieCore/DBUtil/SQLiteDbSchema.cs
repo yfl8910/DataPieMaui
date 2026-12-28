@@ -67,7 +67,7 @@ namespace DBUtil
             var objects = new List<DefinitionObject>();
             foreach (var (name, type) in conn.Rows("SELECT name, type FROM main.sqlite_master WHERE type IN ('table','view') AND name NOT GLOB 'sqlite_*'", row => (row.GetString(0), row.GetString(1))))
             {
-                if (type == "table") tables.Add(new TableStruct { Name = name, ColumnsLoaded = false });
+                if (type == "table") tables.Add(new TableStruct { Name = name });
                 else objects.Add(new("View", "main", name));
             }
             objects.AddRange(GetProcs().Select(procedure => new DefinitionObject("Procedure", "", procedure.Name) { HasParameters = procedure.HasParameters }));
@@ -91,14 +91,14 @@ namespace DBUtil
             return ReadSchemaColumns(connection, tableName);
         }
 
-        private static List<Column> ReadSchemaColumns(IDbConnection connection, string tableName, IDbTransaction transaction = null)
+        internal static List<Column> ReadSchemaColumns(IDbConnection connection, string tableName, IDbTransaction transaction = null)
         {
             // Hidden columns of virtual tables cannot be queried like fields.
             var columns = connection.Rows("PRAGMA main.table_xinfo(" + SQLiteName(tableName) + ")", row => (Hidden: Convert.ToInt32(row[6]), Column: new Column
             {
                 Name = row.GetString(1), Type = row.GetString(2),
                 IsNullable = Convert.ToInt32(row[3]) == 0,
-                Default = row.IsDBNull(4) ? "" : row[4].ToString(), DefaultLoaded = true,
+                Default = row.IsDBNull(4) ? "" : row[4].ToString(),
                 IsPrimaryKey = Convert.ToInt32(row[5]) > 0,
                 IsComputed = Convert.ToInt32(row[6]) is 2 or 3
             }), transaction).Where(found => found.Hidden != 1).Select(found => found.Column).ToList();

@@ -11,21 +11,21 @@ namespace DataPieCore
             ArgumentNullException.ThrowIfNull(columns);
             if (rowLimit < 0) throw new ArgumentOutOfRangeException(nameof(rowLimit));
             string columnList = string.Join(", ", columns.Select(column => QuoteIdentifier(column, databaseType)));
-            return BuildSelect(columnList, tableName, databaseType, rowLimit);
+            return BuildSelect(columnList, QuoteIdentifier(tableName, databaseType), databaseType, rowLimit);
         }
 
         public static string BuildDropTable(string tableName, string databaseType)
             => "DROP TABLE " + (IsSqlServer(databaseType) ? QuoteSqlServerTableName(tableName) : QuoteIdentifier(tableName, databaseType));
 
         public static string BuildSelectAll(string tableName, string databaseType)
-            => BuildSelect("*", tableName, databaseType, null);
+            => BuildSelect("*", QuoteIdentifier(tableName, databaseType), databaseType, null);
 
-        private static string BuildSelect(string columns, string tableName, string databaseType, int? rowLimit)
+        internal static string BuildSelect(string columns, string quotedTable, string databaseType, int? rowLimit)
         {
             bool isSqlServer = IsSqlServer(databaseType);
             string top = isSqlServer && rowLimit.HasValue ? $"TOP {rowLimit.Value} " : "";
             string limit = !isSqlServer && rowLimit.HasValue ? $" LIMIT {rowLimit.Value}" : "";
-            return $"SELECT {top}{columns} FROM {QuoteIdentifier(tableName, databaseType)}{limit}";
+            return $"SELECT {top}{columns} FROM {quotedTable}{limit}";
         }
 
         public static string QuoteIdentifier(string name, string databaseType)
@@ -35,6 +35,10 @@ namespace DataPieCore
                 ? SqlServerName(name)
                 : "`" + name.Replace("`", "``") + "`";
         }
+
+        /// <summary>The quoted name of a table with its schema. SQLite has no schema.</summary>
+        public static string QuoteTable(string schema, string name, string databaseType)
+            => IsSqlServer(databaseType) && !string.IsNullOrEmpty(schema) ? SqlServerName(schema) + "." + SqlServerName(name) : QuoteIdentifier(name, databaseType);
 
         internal static string SqlServerName(string name) => "[" + name.Replace("]", "]]") + "]";
         internal static string SQLiteName(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";

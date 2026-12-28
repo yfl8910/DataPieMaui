@@ -23,7 +23,7 @@ internal static class SQLiteIndexMigration
             foreach (var index in table.Indexes)
             {
                 cancellation.ThrowIfCancellationRequested();
-                string source = $"{table.TableSchemaName}.{table.Name}.{index.Name}";
+                string source = $"{table.FullName}.{index.Name}";
                 if (index.Type is not ("CLUSTERED" or "NONCLUSTERED" or "NONCLUSTERED HASH"))
                 {
                     issues.Add(new(MigrationKind.Index, source, MigrationOutcome.Skipped, $"{index.Type} indexes are not supported by SQLite."));

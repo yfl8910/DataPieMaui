@@ -48,9 +48,9 @@
     private string StructureCell(Column column, int index) => index switch
     {
         0 => column.Name, 1 => column.DisplayType(DatabaseType), 2 => YesNo(column.IsNullable),
-        3 => column.DefaultLoaded ? column.Default ?? "" : L("Not loaded", "未加载"),
+        3 => column.Default ?? "",
         _ => Notes(column.IsPrimaryKey ? L("Primary key", "主键") : "", column.IsIdentity ? L("Auto-generated ID", "自动生成 ID") : "",
-            column.IsComputed == true ? L("Computed", "计算列") : "")
+            column.IsComputed ? L("Computed", "计算列") : "")
     };
 
     private static readonly (string English, string Chinese)[] IndexHeaders = [("Index", "索引"), ("Columns", "字段"), ("Unique", "唯一"), ("Notes", "说明")];

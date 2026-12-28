@@ -88,7 +88,7 @@ internal static class WorkflowChecks
             var schema = new DbSchema
             {
                 Name = "Source",
-                Tables = new() { new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true }, new Column { Name = "S", Type = "nvarchar", Default = "", MaxLength = 50, IsNullable = true } } } },
+                Tables = new() { new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = new List<Column> { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true }, new Column { Name = "S", Type = "nvarchar", Default = "", MaxLength = 50, IsNullable = true } } } },
                 Procedures = new()
                 {
                     new Proc { Name = "Add", SchemaName = "dbo", CreateSql = "CREATE PROCEDURE dbo.[Add] @id int, @s nvarchar(20) = N'已完成', @n int = NULL AS INSERT INTO dbo.T (Id, S) VALUES (@id, @s); INSERT INTO dbo.T (Id, S) SELECT @n, 'n' WHERE @n > 0" },

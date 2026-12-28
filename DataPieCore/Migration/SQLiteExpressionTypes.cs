@@ -14,8 +14,8 @@ internal sealed class SQLiteExpressionTypes
 {
     private readonly Dictionary<string, Column> variables;
     // The tables by their name or alias. Null if the columns are not known.
-    private readonly Dictionary<string, List<Column>> sources = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, List<Column>> commonTables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<Column>> sources = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<Column>> commonTables = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> dateColumns;
     private readonly HashSet<Column> tableColumns;
     private readonly DbSchema schema;
@@ -76,7 +76,7 @@ internal sealed class SQLiteExpressionTypes
     }
 
     /// <summary>The columns of one table, or of all if there is no name. Returns null if they are not known.</summary>
-    internal List<Column> All(string name)
+    internal IReadOnlyList<Column> All(string name)
         => name != null ? sources.GetValueOrDefault(name) : sources.Count == 0 || sources.Values.Contains(null) ? null : sources.Values.SelectMany(columns => columns).ToList();
 
     /// <summary>Whether this is the column of a table, which has its own collation, and not that of a view or subquery.</summary>
@@ -89,7 +89,7 @@ internal sealed class SQLiteExpressionTypes
     /// <summary>Whether a column of this name, whose table is not known, could be a date.</summary>
     internal bool MayBeDate(string name) => dateColumns.Contains(name);
 
-    private static Column Find(List<Column> columns, string name)
+    private static Column Find(IReadOnlyList<Column> columns, string name)
         => columns.FirstOrDefault(column => column.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     internal static ValueKind KindOf(string type) => type?.Split('(')[0].Trim().ToLowerInvariant() switch
@@ -140,7 +140,7 @@ internal sealed class SQLiteExpressionTypes
         throw new NotSupportedException("Unbalanced function parentheses.");
     }
 
-    private List<Column> ColumnsOf(List<string> parts)
+    private IReadOnlyList<Column> ColumnsOf(List<string> parts)
     {
         if (parts.Count == 1)
             for (var query = this; query != null; query = query.outer)
@@ -170,7 +170,7 @@ internal sealed class SQLiteExpressionTypes
             if (!list && !At(i, "JOIN") && !At(i, "INTO") && !At(i, "APPLY") && !(i == 0 && At(i, "UPDATE"))) continue;
             for (int position = i + 1; position < tokens.Count;)
             {
-                List<Column> columns;
+                IReadOnlyList<Column> columns;
                 TableStruct table = null;
                 string name = "";
                 if (tokens[position] == "(") columns = SQLiteExpressionConversion.Describe(ReadGroup(tokens, ref position), this);

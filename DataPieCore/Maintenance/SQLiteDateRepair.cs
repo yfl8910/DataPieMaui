@@ -121,19 +121,9 @@ public static partial class SQLiteDateRepair
     private static string Store(DateTime value, bool withTime) => value.ToString(withTime ? "yyyy-MM-dd HH:mm:ss.FFFFFFF" : "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static List<(string Name, bool Time, bool Nullable)> DateColumns(DbConnection connection, string table)
-    {
-        var columns = new List<(string, bool, bool)>();
-        using var command = connection.Command("PRAGMA table_xinfo(" + SQLiteName(table) + ")");
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            // Generated columns follow the columns they are calculated from.
-            if (System.Convert.ToInt32(reader[6]) != 0) continue;
-            if (SQLiteDbAccess.DateColumn(System.Convert.ToString(reader[2]) ?? "") is { } time)
-                columns.Add((System.Convert.ToString(reader[1])!, time, System.Convert.ToInt32(reader[3]) == 0 && System.Convert.ToInt32(reader[5]) == 0));
-        }
-        return columns;
-    }
+        // Generated columns follow the columns they are calculated from.
+        => SQLiteDbAccess.ReadSchemaColumns(connection, table).Where(column => !column.IsComputed && SQLiteDbAccess.DateColumn(column.Type) != null)
+            .Select(column => (column.Name, SQLiteDbAccess.DateColumn(column.Type)!.Value, column.IsNullable && !column.IsPrimaryKey)).ToList();
 
     // Read as text, because the driver would refuse the values. Binary values are left alone.
     internal static string AsText(string column) => $"CASE WHEN typeof({SQLiteName(column)})<>'blob' THEN CAST({SQLiteName(column)} AS TEXT) END";

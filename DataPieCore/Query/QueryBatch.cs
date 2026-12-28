@@ -101,10 +101,8 @@ internal static class QueryBatch
     private static long? TotalChanges(IDbConnection connection)
     {
         if (connection is Microsoft.Data.SqlClient.SqlConnection) return null;
-        if (connection.State != ConnectionState.Open) connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT total_changes()";
-        return Convert.ToInt64(command.ExecuteScalar());
+        connection.EnsureOpen();
+        return Convert.ToInt64(connection.Scalar("SELECT total_changes()"));
     }
 
     /// <summary>Splits SQL that contains nothing but independent queries. Returns null for anything else.</summary>

@@ -57,7 +57,7 @@ internal sealed partial class SQLiteExpressionConversion
         if (types.Target is not { } target || !statement[0].Equals("INSERT", StringComparison.OrdinalIgnoreCase)) return ReadAll(statement).Sql;
         int start = statement.FindIndex(token => token.Equals("INTO", StringComparison.OrdinalIgnoreCase)) + 2;
         if (start >= statement.Count || statement[start] != "(")
-            return ReadAll(statement, target.Columns.Where(column => !column.IsIdentity && column.IsComputed != true).ToList()).Sql;
+            return ReadAll(statement, target.Columns.Where(column => !column.IsIdentity && !column.IsComputed).ToList()).Sql;
         int end = statement.IndexOf(")", start);
         return ReadAll(statement, statement.Skip(start + 1).Take(end - start - 1).Where(token => token != ",").Select(types.TargetColumn).ToList()).Sql;
     }

@@ -99,7 +99,7 @@ WHERE o.type IN ('V','P','PC') AND o.is_ms_shipped=0 ORDER BY s.name,o.name";
         }
         internal static DbSchema ReadSchemaSummary(IDataReader reader, string database)
         {
-            var tables = reader.ReadAll(row => new TableStruct { Name = row.GetString(0), TableSchemaName = row.GetString(1), ColumnsLoaded = false });
+            var tables = reader.ReadAll(row => new TableStruct { Name = row.GetString(0), TableSchemaName = row.GetString(1) });
             if (!reader.NextResult()) throw new InvalidOperationException("The definition object result set is missing.");
             var objects = reader.ReadAll(row => new DefinitionObject(row.GetString(0), row.GetString(1), row.GetString(2), row.GetInt32(3)) { HasParameters = row.GetInt32(4) == 1 });
             return new DbSchema { Name = database, Tables = tables, DefinitionObjects = objects };
@@ -143,30 +143,24 @@ WHERE o.type IN ('V','P','PC') AND o.is_ms_shipped=0 ORDER BY s.name,o.name";
 
         internal static List<TableStruct> ReadTableSchema(IDataReader reader)
         {
-            var tables = reader.ReadAll(row => (Id: row.GetInt32(2), Table: new TableStruct { Name = row.GetString(0), TableSchemaName = row.GetValue(1).ToString() }));
-            var tablesById = tables.ToDictionary(item => item.Id, item => item.Table);
+            var tables = reader.ReadAll(row => (Id: row.GetInt32(2), Schema: row.GetString(1), Name: row.GetString(0)));
             if (!reader.NextResult())
                 throw new InvalidOperationException("The column metadata result set is missing.");
-            while (reader.Read())
+            var columns = reader.ReadAll(row => (Table: row.GetInt32(0), Column: new Column
             {
-                if (!tablesById.TryGetValue(reader.GetInt32(0), out var table)) continue;
-                table.Columns.Add(new Column
-                {
-                    Name = reader.GetString(1),
-                    Type = reader.GetString(2),
-                    MaxLength = Convert.ToInt32(reader.GetValue(3)),
-                    Default = reader.TextOrNull(4) ?? "",
-                    IsNullable = reader.GetBoolean(5),
-                    IsIdentity = reader.GetBoolean(6),
-                    IsPrimaryKey = reader.GetInt32(7) == 1,
-                    DefaultLoaded = true,
-                    Precision = Convert.ToInt32(reader.GetValue(8)),
-                    Scale = Convert.ToInt32(reader.GetValue(9)),
-                    IsComputed = reader.GetBoolean(10),
-                    IsCaseSensitive = IsCaseSensitive(reader.GetValue(11))
-                });
-            }
-            return tables.Select(item => item.Table).ToList();
+                Name = row.GetString(1),
+                Type = row.GetString(2),
+                MaxLength = Convert.ToInt32(row.GetValue(3)),
+                Default = row.TextOrNull(4) ?? "",
+                IsNullable = row.GetBoolean(5),
+                IsIdentity = row.GetBoolean(6),
+                IsPrimaryKey = row.GetInt32(7) == 1,
+                Precision = Convert.ToInt32(row.GetValue(8)),
+                Scale = Convert.ToInt32(row.GetValue(9)),
+                IsComputed = row.GetBoolean(10),
+                IsCaseSensitive = IsCaseSensitive(row.GetValue(11))
+            })).ToLookup(item => item.Table, item => item.Column);
+            return tables.Select(table => new TableStruct { Name = table.Name, TableSchemaName = table.Schema, Columns = columns[table.Id].ToList() }).ToList();
         }
 
         // Foreign keys are only needed when exporting the schema to SQLite.

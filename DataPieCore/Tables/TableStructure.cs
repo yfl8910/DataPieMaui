@@ -44,34 +44,9 @@ public sealed class TableStructure(string connectionString, string databaseType,
 
     private DbConnection Open()
     {
-        var connection = SqlServer ? new Microsoft.Data.SqlClient.SqlConnection(connectionString) : SQLiteConnections.Create(connectionString);
+        var connection = SqlServer ? new Microsoft.Data.SqlClient.SqlConnection(new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connectionString) { CommandTimeout = 1000 }.ConnectionString) : SQLiteConnections.Create(connectionString);
         try { connection.Open(); return connection; }
         catch { connection.Dispose(); throw; }
-    }
-
-    private static DbCommand Command(DbConnection connection, DbTransaction? transaction, string sql, params (string Name, object Value)[] parameters)
-    {
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        command.CommandTimeout = 1000;
-        foreach (var (name, value) in parameters)
-        {
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = name; parameter.Value = value;
-            command.Parameters.Add(parameter);
-        }
-        return command;
-    }
-    private static object? Scalar(DbConnection connection, DbTransaction? transaction, string sql, params (string Name, object Value)[] parameters)
-    {
-        using var command = Command(connection, transaction, sql, parameters);
-        return command.ExecuteScalar() is { } value and not DBNull ? value : null;
-    }
-    private static int Run(DbConnection connection, DbTransaction? transaction, string sql)
-    {
-        using var command = Command(connection, transaction, sql);
-        return command.ExecuteNonQuery();
     }
 
     public IReadOnlyList<TableIndex> ReadIndexes()
@@ -82,15 +57,12 @@ public sealed class TableStructure(string connectionString, string databaseType,
 
     private List<TableIndex> ReadSQLiteIndexes(DbConnection connection)
     {
-        var found = new List<(string Name, bool Unique, string Origin, bool Partial)>();
-        using (var command = Command(connection, null, "PRAGMA main.index_list(" + Target + ")"))
-        using (var reader = command.ExecuteReader())
-            while (reader.Read()) found.Add((reader.GetString(1), Convert.ToInt32(reader.GetValue(2)) == 1, reader.GetString(3), Convert.ToInt32(reader.GetValue(4)) == 1));
+        var found = connection.Rows("PRAGMA main.index_list(" + Target + ")", row => (Name: row.GetString(1), Unique: Convert.ToInt32(row.GetValue(2)) == 1, Origin: row.GetString(3), Partial: Convert.ToInt32(row.GetValue(4)) == 1));
         var result = new List<TableIndex>();
         foreach (var index in found.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase))
         {
             var columns = new List<IndexColumn>();
-            using var command = Command(connection, null, "PRAGMA main.index_xinfo(" + SQLiteName(index.Name) + ")");
+            using var command = connection.Command("PRAGMA main.index_xinfo(" + SQLiteName(index.Name) + ")");
             using var reader = command.ExecuteReader();
             while (reader.Read())
                 if (Convert.ToInt32(reader.GetValue(5)) == 1)
@@ -112,7 +84,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
             WHERE SCHEMA_NAME(t.schema_id)=@schema AND t.name=@table AND i.index_id>0 AND i.is_hypothetical=0
             ORDER BY i.name, ic.is_included_column, ic.key_ordinal, ic.index_column_id
             """;
-        using var command = Command(connection, null, sql, ("@schema", schema!), ("@table", table));
+        using var command = connection.Command(sql, null, ("@schema", schema!), ("@table", table));
         using var reader = command.ExecuteReader();
         var rows = new List<(string Name, bool Unique, string Constraint, string Details, string? Column, bool Descending, bool Included)>();
         while (reader.Read())
@@ -221,7 +193,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
             throw new StructureChangeException("Primary key, auto-generated ID and computed columns can only be renamed.", "主键、自动生成 ID 和计算列只能改名。");
         return SqlServer ? EditSqlServerColumn(original, name, type, nullable, value) : EditSQLiteColumn(original, name, type, nullable, value);
     }
-    public static bool CanRedefine(Column column) => !column.IsPrimaryKey && !column.IsIdentity && column.IsComputed != true;
+    public static bool CanRedefine(Column column) => !column.IsPrimaryKey && !column.IsIdentity && !column.IsComputed;
 
     private sealed record SqlServerColumn(string? DefaultName, string? Collation, string? UserType);
     private SqlServerColumn ReadSqlServerColumn(string column)
@@ -233,7 +205,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
             WHERE SCHEMA_NAME(t.schema_id)=@schema AND t.name=@table AND c.name=@column
             """;
         using var connection = Open();
-        using var command = Command(connection, null, sql, ("@schema", schema!), ("@table", table), ("@column", column));
+        using var command = connection.Command(sql, null, ("@schema", schema!), ("@table", table), ("@column", column));
         using var reader = command.ExecuteReader();
         if (!reader.Read()) throw Changed();
         string? Text(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
@@ -270,7 +242,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
 
     private void RejectNulls(DbConnection connection, DbTransaction transaction, string column)
     {
-        long count = Convert.ToInt64(Scalar(connection, transaction, "SELECT COUNT(*) FROM " + Target + " WHERE " + Quote(column) + " IS NULL"));
+        long count = Convert.ToInt64(connection.Scalar("SELECT COUNT(*) FROM " + Target + " WHERE " + Quote(column) + " IS NULL", transaction));
         if (count > 0) throw new StructureChangeException($"{Plural.Of(count, "row has", "rows have")} no value in {column}. Fill them before disallowing empty values.", $"字段 {column} 有 {count:N0} 行为空值，请先填写，再设为不允许空值。");
     }
 
@@ -281,7 +253,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
 
         // SQLite cannot alter a column definition. Rebuild the table as described at https://www.sqlite.org/lang_altertable.html
         using var connection = Open();
-        string sql = Scalar(connection, null, "SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=@name", ("@name", table)) as string ?? throw Changed();
+        string sql = connection.Scalar("SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=@name", null, ("@name", table)) as string ?? throw Changed();
         string temporary = "datapie_new_" + Guid.NewGuid().ToString("N")[..8];
         string create;
         try { create = SQLiteTableSql.Rewrite(sql, temporary, original.Name, type, nullable, value); }
@@ -295,10 +267,10 @@ public sealed class TableStructure(string connectionString, string databaseType,
             foreach (var column in access.ReadSchemaColumns(table))
             {
                 rowIdAlias |= column.IsIdentity;
-                if (column.IsComputed != true) columns.Add(column.Name);
+                if (!column.IsComputed) columns.Add(column.Name);
             }
         string list = string.Join(", ", columns.Select(SQLiteName));
-        bool withoutRowId = Convert.ToInt32(Scalar(connection, null, "SELECT wr FROM pragma_table_list WHERE schema='main' AND name=@name", ("@name", table))) == 1;
+        bool withoutRowId = Convert.ToInt32(connection.Scalar("SELECT wr FROM pragma_table_list WHERE schema='main' AND name=@name", null, ("@name", table))) == 1;
         // Keep row identifiers, because external-content search tables may refer to them.
         if (!withoutRowId && !rowIdAlias && new[] { "rowid", "_rowid_", "oid" }.FirstOrDefault(id => !columns.Contains(id, StringComparer.OrdinalIgnoreCase)) is { } rowId) list = rowId + ", " + list;
         var statements = new List<string>
@@ -308,9 +280,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
             "DROP TABLE " + Target,
             "ALTER TABLE " + SQLiteName(temporary) + " RENAME TO " + Target
         };
-        using (var command = Command(connection, null, "SELECT sql FROM main.sqlite_schema WHERE type IN ('index','trigger') AND tbl_name=@name COLLATE NOCASE AND sql IS NOT NULL ORDER BY type, rowid", ("@name", table)))
-        using (var reader = command.ExecuteReader())
-            while (reader.Read()) statements.Add(reader.GetString(0));
+        statements.AddRange(connection.Rows("SELECT sql FROM main.sqlite_schema WHERE type IN ('index','trigger') AND tbl_name=@name COLLATE NOCASE AND sql IS NOT NULL ORDER BY type, rowid", row => row.GetString(0), null, ("@name", table)));
         if (name != original.Name) statements.Add(rename);
 
         object? sequence = null;
@@ -322,21 +292,19 @@ public sealed class TableStructure(string connectionString, string databaseType,
             {
                 if (nullable == false) RejectNulls(db, transaction, original.Name);
                 if (type != null) RejectLossyConversion(db, transaction, original.Name, type);
-                violations = Convert.ToInt64(Scalar(db, transaction, "SELECT COUNT(*) FROM pragma_foreign_key_check"));
-                if (Scalar(db, transaction, "SELECT 1 FROM main.sqlite_schema WHERE name='sqlite_sequence'") != null)
-                    sequence = Scalar(db, transaction, "SELECT seq FROM main.sqlite_sequence WHERE name=@name", ("@name", table));
+                violations = Convert.ToInt64(db.Scalar("SELECT COUNT(*) FROM pragma_foreign_key_check", transaction));
+                if (db.Scalar("SELECT 1 FROM main.sqlite_schema WHERE name='sqlite_sequence'", transaction) != null)
+                    sequence = db.Scalar("SELECT seq FROM main.sqlite_sequence WHERE name=@name", transaction, ("@name", table));
             },
             After = (db, transaction) =>
             {
                 // Without this, deleted automatic IDs could be reused.
                 if (sequence != null)
                 {
-                    using var delete = Command(db, transaction, "DELETE FROM main.sqlite_sequence WHERE name=@name", ("@name", table));
-                    delete.ExecuteNonQuery();
-                    using var insert = Command(db, transaction, "INSERT INTO main.sqlite_sequence(name,seq) VALUES(@name,@seq)", ("@name", table), ("@seq", sequence));
-                    insert.ExecuteNonQuery();
+                    db.Execute("DELETE FROM main.sqlite_sequence WHERE name=@name", transaction, ("@name", table));
+                    db.Execute("INSERT INTO main.sqlite_sequence(name,seq) VALUES(@name,@seq)", transaction, ("@name", table), ("@seq", sequence));
                 }
-                if (Convert.ToInt64(Scalar(db, transaction, "SELECT COUNT(*) FROM pragma_foreign_key_check")) > violations)
+                if (Convert.ToInt64(db.Scalar("SELECT COUNT(*) FROM pragma_foreign_key_check", transaction)) > violations)
                     throw new StructureChangeException("The change would break a foreign key relationship.", "此修改会破坏外键关系，已撤销。");
             }
         };
@@ -351,16 +319,16 @@ public sealed class TableStructure(string connectionString, string databaseType,
         if (affinity is "TEXT" or "BLOB") return;
         string name = Quote(column), text = "typeof(" + name + ")='text'";
         // Numbers such as 00123 or long card numbers would lose digits.
-        long changed = Convert.ToInt64(Scalar(connection, transaction, $"""
+        long changed = Convert.ToInt64(connection.Scalar($"""
             SELECT COUNT(*) FROM {Target} WHERE {text} AND {name} NOT GLOB '*[^0-9.+-]*' AND
               ({name} GLOB '0[0-9]*' OR {name} GLOB '[+-]0[0-9]*' OR {name} GLOB '+*' OR length(replace({name},'.',''))>15)
               AND {name} NOT GLOB '*[0-9]-*'
-            """)) + (affinity == "REAL" ? Convert.ToInt64(Scalar(connection, transaction, $"SELECT COUNT(*) FROM {Target} WHERE typeof({name})='integer' AND abs({name}/2)>4503599627370496")) : 0);
+            """, transaction)) + (affinity == "REAL" ? Convert.ToInt64(connection.Scalar($"SELECT COUNT(*) FROM {Target} WHERE typeof({name})='integer' AND abs({name}/2)>4503599627370496", transaction)) : 0);
         if (changed > 0) throw new StructureChangeException($"{Plural.Of(changed, "value")}, such as numbers with leading zeros or more than 15 digits, would change if stored as {type}.",
             $"有 {changed:N0} 个值（例如带前导 0 或超过 15 位的编号）改为 {type} 后会变样，已取消修改。");
         if (SQLiteDbAccess.DateColumn(type) != null) { RejectUnreadableDates(connection, transaction, column, type); return; }
         if (upper.Contains("BOOL")) return;
-        long mixed = Convert.ToInt64(Scalar(connection, transaction, $"SELECT COUNT(*) FROM {Target} WHERE {text} AND (trim({name})='' OR {name} GLOB '*[^0-9.eE+-]*' OR {name} GLOB '*[0-9]-*' OR {name} NOT GLOB '*[0-9]*')"));
+        long mixed = Convert.ToInt64(connection.Scalar($"SELECT COUNT(*) FROM {Target} WHERE {text} AND (trim({name})='' OR {name} GLOB '*[^0-9.eE+-]*' OR {name} GLOB '*[0-9]-*' OR {name} NOT GLOB '*[0-9]*')", transaction));
         if (mixed > 0) throw new StructureChangeException($"{Plural.Of(mixed, "value is not a number", "values are not numbers")} and cannot be stored as {type}.", $"有 {mixed:N0} 个值不是数字，不能改为 {type}。");
     }
 
@@ -369,7 +337,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
     {
         string text = SQLiteDateRepair.AsText(column), example = "";
         long count = 0;
-        using (var command = Command(connection, transaction, $"SELECT {text}, COUNT(*) FROM {Target} WHERE {Quote(column)} IS NOT NULL GROUP BY 1"))
+        using (var command = connection.Command($"SELECT {text}, COUNT(*) FROM {Target} WHERE {Quote(column)} IS NOT NULL GROUP BY 1", transaction))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
             {
@@ -388,19 +356,19 @@ public sealed class TableStructure(string connectionString, string databaseType,
         if (!SqlServer)
         {
             // These settings cannot be changed inside a transaction and end with this connection.
-            Run(connection, null, "PRAGMA foreign_keys=" + (plan.Rebuild ? "OFF" : "ON"));
-            if (plan.Rebuild) Run(connection, null, "PRAGMA legacy_alter_table=ON");
+            connection.Execute("PRAGMA foreign_keys=" + (plan.Rebuild ? "OFF" : "ON"));
+            if (plan.Rebuild) connection.Execute("PRAGMA legacy_alter_table=ON");
         }
         using var transaction = connection.BeginTransaction();
         try
         {
-            if (plan.OriginalSql != null && plan.OriginalSql != Scalar(connection, transaction, "SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=@name", ("@name", table)) as string) throw Changed();
+            if (plan.OriginalSql != null && plan.OriginalSql != connection.Scalar("SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=@name", transaction, ("@name", table)) as string) throw Changed();
             plan.Before?.Invoke(connection, transaction);
             for (int i = 0; i < plan.Statements.Count; i++)
             {
                 // Rename columns with the modern rules, so that indexes, triggers and views follow.
-                if (plan.Rebuild && i == plan.Statements.Count - 1 && plan.Statements[i].Contains(" RENAME COLUMN ", StringComparison.Ordinal)) Run(connection, transaction, "PRAGMA legacy_alter_table=OFF");
-                Run(connection, transaction, plan.Statements[i]);
+                if (plan.Rebuild && i == plan.Statements.Count - 1 && plan.Statements[i].Contains(" RENAME COLUMN ", StringComparison.Ordinal)) connection.Execute("PRAGMA legacy_alter_table=OFF", transaction);
+                connection.Execute(plan.Statements[i], transaction);
             }
             plan.After?.Invoke(connection, transaction);
             transaction.Commit();

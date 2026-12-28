@@ -5,7 +5,6 @@ using MiniExcelLibs.OpenXml;
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -97,7 +96,7 @@ namespace DataPieCore
         };
 
         /// <summary>MiniExcel returns the errors of a workbook as text, and the days before March 1900 one day early, because Excel counts a February 29, 1900.</summary>
-        private sealed class ErrorCellReader(IDataReader reader) : ForwardingDataReader
+        private sealed class ErrorCellReader(IDataReader reader) : ConvertingDataReader
         {
             private static readonly HashSet<string> Errors = Enum.GetValues<CellError>().Select(ErrorText).ToHashSet();
             // A time without a date is on the day before.
@@ -105,8 +104,6 @@ namespace DataPieCore
             protected override IDataReader Reader => reader;
             public override object GetValue(int i) => reader.GetValue(i) is var value && value is string text && text.StartsWith('#') && Errors.Contains(text) ? throw ErrorCell(text)
                 : value is DateTime date && date >= FirstDay && date < LastDay ? date.AddDays(1) : value;
-            public override object this[int i] => GetValue(i);
-            public override object this[string name] => GetValue(GetOrdinal(name));
             public override void Dispose() { }
         }
 
@@ -135,13 +132,11 @@ namespace DataPieCore
             finally { file.ReadExportedTexts = false; }
         }
 
-        public static int ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default, Action<int> reportSheet = null)
+        public static void ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default, Action<int> reportSheet = null)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (sources is null || sources.Count == 0) throw new ArgumentException("A sheet source is required.", nameof(sources));
             if (dbAccess is null) throw new ArgumentNullException(nameof(dbAccess));
-
-            var watch = Stopwatch.StartNew();
 
             var sheets = new Dictionary<string, object>();
 
@@ -167,9 +162,6 @@ namespace DataPieCore
                     reader.Dispose();
                 }
             }
-
-            watch.Stop();
-            return (int)watch.Elapsed.TotalSeconds;
         }
 
         /// <summary>Saves one table, either ready to read or as a plain workbook.</summary>
@@ -179,17 +171,12 @@ namespace DataPieCore
             else SaveMiniExcel(filePath, reader, sheetName);
         }
 
-        public static int SaveMiniExcel(string filePath, IDataReader reader, string sheetName)
+        public static void SaveMiniExcel(string filePath, IDataReader reader, string sheetName)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (reader is null) throw new ArgumentNullException(nameof(reader));
 
-            var watch = Stopwatch.StartNew();
-
             OutputFile.Write(filePath, path => MiniExcel.SaveAs(path, new ExactValueReader(reader), printHeader: true, sheetName: sheetName, configuration: CreateExportConfiguration()));
-
-            watch.Stop();
-            return (int)watch.Elapsed.TotalSeconds;
         }
 
         private static OpenXmlConfiguration CreateExportConfiguration()
@@ -238,11 +225,12 @@ namespace DataPieCore
         }
 
         /// <summary>Gives MiniExcel text for values that Excel cannot hold: early dates, long numbers, bytes and time zones.</summary>
-        private sealed class ExactValueReader(IDataReader reader) : ForwardingDataReader
+        private sealed class ExactValueReader(IDataReader reader) : ConvertingDataReader
         {
             protected override IDataReader Reader => reader;
-            private object Convert(object value, int column)
+            public override object GetValue(int column)
             {
+                object value = reader.GetValue(column);
                 switch (value)
                 {
                     case DateTime date:
@@ -259,19 +247,10 @@ namespace DataPieCore
                 if (value is string { Length: > ExcelExporter.MostCharacters }) throw ExcelExporter.TooLong(reader.GetName(column));
                 return value;
             }
-            public override object GetValue(int i) => Convert(reader.GetValue(i), i);
-            public override object this[int i] => GetValue(i);
-            public override object this[string name] => GetValue(GetOrdinal(name));
-            public override int GetValues(object[] values)
-            {
-                int count = reader.GetValues(values);
-                for (int i = 0; i < count; i++) values[i] = Convert(values[i], i);
-                return count;
-            }
             public override void Dispose() => reader.Dispose();
         }
 
-        private sealed class HeaderRowDataReader : ForwardingDataReader
+        private sealed class HeaderRowDataReader : ConvertingDataReader
         {
             protected override IDataReader Reader { get; }
             private readonly string[] fieldNames;
@@ -296,8 +275,6 @@ namespace DataPieCore
             }
 
             public override object GetValue(int i) => read(i);
-            public override object this[int i] => GetValue(i);
-            public override object this[string name] => GetValue(GetOrdinal(name));
             public override void Dispose() => Reader.Dispose();
             public override string GetName(int i) => fieldNames[i];
             public override int GetOrdinal(string name) => Array.FindIndex(fieldNames, fieldName => string.Equals(fieldName, name, StringComparison.OrdinalIgnoreCase));

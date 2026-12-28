@@ -83,7 +83,7 @@ internal static class ProcedureExecutionChecks
             SqlServerToSQLite.CreateSQLiteDatabase(new DbSchema
             {
                 Name = "Converted", Procedures = new() { Procedure("First"), Procedure("Second"), Procedure("Third") },
-                Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo", Columns = new() { new Column { Name = "Id", Type = "int", Default = "" } } } }
+                Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo", Columns = new List<Column> { new Column { Name = "Id", Type = "int", Default = "" } } } }
             }, database, null, true);
             string connection = new DBConfig { ProviderName = "SQLITE", DataBase = database }.GetConstring();
             using (var access = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE"))

@@ -14,7 +14,7 @@ internal static class ConversionChecks
     internal static SQLiteMigrationResult CreateConverted(string path) => SqlServerToSQLite.CreateSQLiteDatabase(new DbSchema
     {
         Name = "Converted",
-        Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo", Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true }, new Column { Name = "Name", Type = "nvarchar", Default = "", MaxLength = 100, IsNullable = true } } } },
+        Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo", Columns = new List<Column> { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true }, new Column { Name = "Name", Type = "nvarchar", Default = "", MaxLength = 100, IsNullable = true } } } },
         Procedures = new() { new Proc { Name = "AddItem", SchemaName = "dbo", CreateSql = "CREATE PROCEDURE dbo.AddItem AS BEGIN INSERT INTO dbo.Items (Id, Name) VALUES (1, N'created'); END" } }
     }, path, null, true);
 
@@ -251,13 +251,13 @@ internal static class ConversionChecks
             IndexSchema Index(string name, bool unique, string? filter, params string[] columns) => new()
                 { Name = name, IsUnique = unique, Filter = filter, Columns = columns.Select(c => (c.TrimStart('-'), c.StartsWith('-'))).ToList() };
             Column Field(string name, string type, bool key = false) => new() { Name = name, Type = type, Default = "", IsPrimaryKey = key, IsNullable = !key };
-            var parent = new TableStruct { Name = "Parent", TableSchemaName = "dbo", Columns = new() { Field("Id", "int", true), Field("Code]\"x", "nvarchar"), Field("Price", "decimal"), Field("Active", "bit") }, Indexes = new()
+            var parent = new TableStruct { Name = "Parent", TableSchemaName = "dbo", Columns = new List<Column> { Field("Id", "int", true), Field("Code]\"x", "nvarchar"), Field("Price", "decimal"), Field("Active", "bit") }, Indexes = new()
             {
                 Index("UQ_Code", true, null, "Code]\"x"), Index("IX_Same", false, null, "Price", "-Id"), Index("Child", false, null, "Price"), Index("sqlite_x", false, null, "Id"),
                 Index("UQ_Price", true, null, "Price"), Index("UX_Active", true, "([Active]=(1) AND [Code]]\"x] IS NOT NULL)", "Active"), Index("UX_Text", true, "([Code]]\"x]=N'a')", "Active"),
                 new IndexSchema { Name = "CS", Type = "NONCLUSTERED COLUMNSTORE" }
             } };
-            var child = new TableStruct { Name = "Child", TableSchemaName = "dbo", Columns = new() { Field("Id", "int", true), Field("Code", "nvarchar") }, Indexes = new() { Index("ix_same", false, null, "Code") },
+            var child = new TableStruct { Name = "Child", TableSchemaName = "dbo", Columns = new List<Column> { Field("Id", "int", true), Field("Code", "nvarchar") }, Indexes = new() { Index("ix_same", false, null, "Code") },
                 ForeignKeys = new() { new ForeignKeySchema { ReferencedTableName = "Parent", ColumnNames = new() { "Code" }, ReferencedColumnNames = new() { "Code]\"x" }, OnDelete = "NO ACTION", OnUpdate = "NO ACTION" } } };
             var schema = new DbSchema { Name = "Indexes", Tables = new() { parent, child } };
             SqlServerToSQLite.CreateSQLiteDatabase(schema, path, null, true);
@@ -303,7 +303,7 @@ internal static class ConversionChecks
             var schema = new DbSchema
             {
                 Name = "Set",
-                Tables = new() { new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = new()
+                Tables = new() { new TableStruct { Name = "T", TableSchemaName = "dbo", Columns = new List<Column>
                 {
                     Field("Id", "int", ""), Field("A", "nvarchar", "(N'待审核')"), Field("B", "nvarchar", "(N'it''s (5) ok')"), Field("C", "varchar", "('GETDATE')"), Field("D", "int", "((-1))"),
                     Field("E", "datetime", "(getdate())"), Field("F", "nvarchar", "(NULL)"), Field("G", "uniqueidentifier", "(newid())"), Field("H", "int", "((1)+(2))"), Field("I", "nvarchar", "(N'5')"),
@@ -791,7 +791,7 @@ internal static class ConversionChecks
             DbSchema Schema(string name) => new()
             {
                 Tables = new() { new TableStruct { Name = name, TableSchemaName = "dbo",
-                    Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true } } } }
+                    Columns = new List<Column> { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true } } } }
             };
             string FileIn(string folder) => Path.Combine(Directory.CreateDirectory(Path.Combine(root, folder)).FullName, "output.db");
             string first = FileIn("migration-one"), second = FileIn("migration-two"), canceled = FileIn("migration-canceled");
@@ -824,7 +824,7 @@ internal static class ConversionChecks
             DbSchema Schema(int value) => new()
             {
                 Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo",
-                    Columns = new() { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true } } } },
+                    Columns = new List<Column> { new Column { Name = "Id", Type = "int", Default = "", IsPrimaryKey = true } } } },
                 Procedures = new() { new Proc { Name = "AddItem", SchemaName = "dbo",
                     CreateSql = $"CREATE PROCEDURE dbo.AddItem AS BEGIN INSERT INTO dbo.Items (Id) VALUES ({value}); END" } }
             };

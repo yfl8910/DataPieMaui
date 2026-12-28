@@ -1,4 +1,5 @@
 using System;
+using DBUtil;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
@@ -71,11 +72,7 @@ public static class SearchConditions
     }
     public static void Bind(IDbCommand command, IEnumerable<SearchParameter> parameters)
     {
-        foreach (var value in parameters)
-        {
-            var parameter = command.CreateParameter(); parameter.ParameterName = value.Name; parameter.Value = value.Value;
-            command.Parameters.Add(parameter);
-        }
+        foreach (var value in parameters) command.AddParameter(value.Name, value.Value);
     }
 
     /// <summary>Reads a typed value. SQL Server shows bit fields as 1 and 0, so both forms are accepted.</summary>
