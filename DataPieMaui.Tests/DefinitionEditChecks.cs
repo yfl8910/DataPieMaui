@@ -24,9 +24,15 @@ internal static class DefinitionEditChecks
             Check(System.Text.RegularExpressions.Regex.IsMatch(DefinitionSqlValidator.PrepareAlter(view, "CREATE OR ALTER VIEW [dbo].[Report] AS SELECT 1 AS Id"), @"^ALTER\s+VIEW"), "CREATE OR ALTER not converted");
             var escaped = new DefinitionObject("View", "a.b", "a]b");
             Check(DefinitionSqlValidator.PrepareAlter(escaped, "CREATE VIEW [a.b].[a]]b] AS SELECT 1 AS Id").StartsWith("ALTER"), "Escaped identifier rejected");
+            foreach (var (written, expected) in new[] {
+                ("CREATE VIEW Report AS SELECT 1 AS Id", "ALTER VIEW [dbo].Report AS SELECT 1 AS Id"),
+                ("ALTER VIEW [Report](Id) AS SELECT 1", "ALTER VIEW [dbo].[Report](Id) AS SELECT 1"),
+                ("-- note\nCREATE OR ALTER VIEW /* name */ Report AS SELECT 1 AS Id", "-- note\nALTER          VIEW /* name */ [dbo].Report AS SELECT 1 AS Id") })
+                Check(DefinitionSqlValidator.PrepareAlter(view, written) == expected, "Schema not filled in: " + DefinitionSqlValidator.PrepareAlter(view, written));
+            Reject(procedure, "CREATE PROCEDURE UpdateItem;2 AS SELECT 1");
             foreach (string invalid in new[] {
                 "CREATE VIEW dbo.Other AS SELECT 1 AS Id", "CREATE VIEW other.Report AS SELECT 1 AS Id",
-                "CREATE VIEW Report AS SELECT 1 AS Id", "CREATE VIEW dbo.report AS SELECT 1 AS Id",
+                "CREATE VIEW report AS SELECT 1 AS Id", "CREATE VIEW Report.Other AS SELECT 1 AS Id", "CREATE VIEW Report. AS SELECT 1 AS Id", "CREATE VIEW", "CREATE VIEW dbo.report AS SELECT 1 AS Id",
                 "CREATE VIEW dbo.Report AS SELECT 1 AS Id; DROP TABLE dbo.Items;",
                 "CREATE VIEW dbo.Report AS SELECT 1 AS Id\nGO\nDELETE FROM Items;",
                 "CREATE VIEW dbo.Report AS SELECT 1 AS Id\nGO", "SELECT 1", "CREATE VIEW dbo.Report AS SELECT",

@@ -226,7 +226,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         Context.ClearResults();
         Form.ExportTab = "Table";
         Form.ExportSearch = "";
-        Form.ProcedureTab = "WithoutParameters";
+        Form.ProcedureTab = null;
         Form.ProcedureSearch = "";
         Context.LoadExportObjects(preserveSelection: false);
         Context.Procedures.Clear();

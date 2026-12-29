@@ -68,6 +68,7 @@ internal static partial class WorkspaceChecks
                 var pending = browser.Browser.ShowDefinitionAsync();
                 for (int i = 0; i < 200 && workspace.Context.Dialogs.Current == null; i++) await Task.Delay(10);
                 Check(!string.IsNullOrEmpty(workspace.Context.Dialogs.Current?.Sql), "Definition not read on demand");
+                Check(workspace.Context.Dialogs.Current?.Form is DataPieMaui.Services.Shared.DefinitionEditorSession { Original.CanEdit: true }, "The object page cannot edit the definition");
                 workspace.Context.Dialogs.Complete(true); await pending;
                 await browser.Browser.RefreshAsync(); browser.Render();
                 Check(component.ToHtmlString().Contains("Select a table, view or procedure"), "Refresh retained stale selection");

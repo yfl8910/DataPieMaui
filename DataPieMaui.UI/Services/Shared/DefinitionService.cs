@@ -6,11 +6,13 @@ namespace DataPieMaui.Services.Shared;
 
 public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageActions(context)
 {
-    public Task ShowAsync(SelectableObject item) => RunAsync("Load definition", async watch =>
+    public Task ShowAsync(SelectableObject item) => item.DefinitionObject is { } key ? ShowAsync(key) : Task.CompletedTask;
+
+    /// <summary>Shows the definition of a view or procedure. It can be edited there when the database allows it.</summary>
+    public Task ShowAsync(DefinitionObject key) => RunAsync("Load definition", async watch =>
     {
         var current = Database.Connection;
-        if (current is null || item.DefinitionObject is not { } key ||
-            !(Context.Exports.Contains(item) || Context.Procedures.Contains(item))) return;
+        if (current is null || key.Kind is not ("View" or "Procedure") || Database.Schema?.DefinitionObjects.Contains(key) != true) return;
         watch.Start();
         var result = await Task.Run(() =>
         {

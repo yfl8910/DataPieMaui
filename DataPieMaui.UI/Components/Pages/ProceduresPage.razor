@@ -5,9 +5,10 @@
 <section class="card">
     @if (ShowTabs)
     {
+        int plainCount = Procedures.Count(p => !HasParameters(p));
         <div class="tabs" aria-label="@L("Procedure types", "存储过程类型")">
-            <button class="@(!ParameterizedTab ? "active" : "")" aria-pressed="@Aria(!ParameterizedTab)" @onclick='() => ChangeTab("WithoutParameters")'>@L("Without parameters", "无参数")</button>
-            <button class="@(ParameterizedTab ? "active" : "")" aria-pressed="@Aria(ParameterizedTab)" @onclick='() => ChangeTab("WithParameters")'>@L("With parameters", "有参数")</button>
+            <button class="@(!ParameterizedTab ? "active" : "")" aria-pressed="@Aria(!ParameterizedTab)" @onclick='() => ChangeTab("WithoutParameters")'>@L("Without parameters", "无参数") <span class="muted">@($"{plainCount:N0}")</span></button>
+            <button class="@(ParameterizedTab ? "active" : "")" aria-pressed="@Aria(ParameterizedTab)" @onclick='() => ChangeTab("WithParameters")'>@L("With parameters", "有参数") <span class="muted">@($"{Procedures.Count - plainCount:N0}")</span></button>
         </div>
     }
     @{
@@ -20,7 +21,7 @@
                @bind="Form.ProcedureSearch" @bind:event="oninput" />
         <span class="muted" role="status">@(searching ? L($"{items.Count:N0} of {count:N0}", $"匹配 {items.Count:N0} / {count:N0} 项") : L(Plural.Of(count, "procedure"), $"共 {count:N0} 项"))</span>
     </div>
-    <ObjectSelection Items="items" EmptyMessage="@(searching && count > 0 ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : null)" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
+    <ObjectSelection Items="items" EmptyMessage="@(searching && count > 0 ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : EmptyTabMessage)" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)
     {
         // Selected procedures run even when the search hides them.
@@ -52,7 +53,10 @@
     // SQLite only has converted procedures, and often none with parameters.
     private bool ShowTabs => Model.State.DatabaseType == DatabaseTypes.SqlServer || Procedures.Any(HasParameters);
     private static bool HasParameters(SelectableObject item) => item.DefinitionObject?.HasParameters == true;
-    private bool ParameterizedTab => ShowTabs && Form.ProcedureTab == "WithParameters";
+    // Until a tab is chosen, the page opens the one that has procedures.
+    private bool ParameterizedTab => ShowTabs && (Form.ProcedureTab ?? (Procedures.Count > 0 && Procedures.All(HasParameters) ? "WithParameters" : "")) == "WithParameters";
+    private string? EmptyTabMessage => Procedures.Count == 0 ? null : ParameterizedTab
+        ? L("No procedures with parameters.", "没有带参数的存储过程。") : L("No procedures without parameters.", "没有无参数的存储过程。");
     private IEnumerable<SelectableObject> TabProcedures => Procedures.Where(p => HasParameters(p) == ParameterizedTab);
     public List<SelectableObject> VisibleProcedures => TabProcedures.Where(p => p.DisplayName.Contains(Form.ProcedureSearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
     public void ChangeTab(string tab)

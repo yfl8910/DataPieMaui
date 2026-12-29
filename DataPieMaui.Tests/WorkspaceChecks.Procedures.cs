@@ -84,12 +84,18 @@ internal static partial class WorkspaceChecks
                 Check(recreated.VisibleProcedures.Single() == parameterized, "Tab was lost on page recreation");
                 await proceduresPage.RunProceduresAsync();
                 Check(workspace.Context.Dialogs.Current == null, "Parameter tab offered batch execution");
+                workspace.Context.Form.ProcedureTab = null;
+                Check(recreated.VisibleProcedures.Single() == plain, "The page did not start with the procedures without parameters");
+                workspace.Context.Procedures.Remove(plain);
+                Check(recreated.VisibleProcedures.Single() == parameterized, "The page opened the empty tab");
+                recreated.ChangeTab("WithoutParameters"); Check(recreated.VisibleProcedures.Count == 0, "The empty tab could not be opened");
+                workspace.Context.Procedures.Insert(0, plain);
                 proceduresPage.ChangeTab("WithoutParameters"); workspace.Context.Form.ProcedureSearch = "missing"; proceduresPage.ClearSelection(); Check(!plain.Selected, "Selection hidden by the search was not cleared"); workspace.Context.Form.ProcedureSearch = "";
             }
             finally
             {
                 workspace.Context.Procedures.Clear(); workspace.Context.Procedures.AddRange(previous);
-                workspace.Context.State.DatabaseType = "SQLITE"; workspace.Context.Form.ProcedureTab = "WithoutParameters";
+                workspace.Context.State.DatabaseType = "SQLITE"; workspace.Context.Form.ProcedureTab = null;
             }
         });
     }

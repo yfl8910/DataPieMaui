@@ -205,14 +205,7 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
     public Task QuerySelectedViewAsync() => Selected is { Kind: "View" } item ? Context.Preview.PreviewObjectAsync(item) : Task.CompletedTask;
     public Task RunSelectedProcedureAsync() => Selected is { Kind: "Procedure" } item ? Context.ProcedureActions.RunSingleAsync(item) : Task.CompletedTask;
 
-    public Task ShowDefinitionAsync() => RunAsync("Read definition", async watch =>
-    {
-        if (Selected is not { Kind: "View" or "Procedure" } item || Database.Schema?.DefinitionObjects.Contains(item) != true) return;
-        watch.Start();
-        var definition = await Task.Run(() => { using var access = Database.OpenAccess(); return access.ReadDefinition(item); });
-        watch.Stop();
-        await Dialogs.ShowDefinitionAsync(TableSelection.Label(item, Type), definition.Sql, definition.Notice, chineseNotice: definition.ChineseNotice);
-    });
+    public Task ShowDefinitionAsync() => Selected is { } item ? Context.Definitions.ShowAsync(item) : Task.CompletedTask;
 
     /// <summary>Shows a SELECT of the object on the query page.</summary>
     public void OpenSql()

@@ -16,7 +16,7 @@ public sealed class WorkspaceForm
     /// <summary>The worksheet to import when the table was created from it. Otherwise the worksheet named like the table is used.</summary>
     public string? ImportWorksheet => !ImportOptions.Batch && CreatedTable is { } created && created.IsFor(ImportPath, ImportTable) ? created.Sheet : null;
 
-    public string ProcedureTab { get; set; } = "WithoutParameters";
+    public string? ProcedureTab { get; set; }
     public string ProcedureSearch { get; set; } = "";
     public string ExportTab { get; set; } = "Table";
     /// <summary>The Excel writer: "standard", "formatted" or "mini". The application remembers it.</summary>

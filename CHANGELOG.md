@@ -10,7 +10,8 @@ Changes since 3.1.0, to be included in the next version.
 
 - Imports no longer start with the first table selected, to avoid importing into the wrong one. All pages sort tables by schema and name.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
-- **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched.
+- **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched, shows the number of procedures on each tab, and opens the tab that has any.
+- Definitions of views and procedures can be edited from the **Database objects** page. If a SQL Server definition has no schema name, saving adds it instead of refusing.
 - The window remembers its size, its place and whether it was maximized. The first time it opens in the middle of the screen, no longer partly hidden by the taskbar.
 - Hidden navigation, object and table lists and the height of the SQL editor are remembered. The buttons of the SQL page fit on one line at the default window size.
 - Simpler pages for the SQL designer, new connections, and database migration.

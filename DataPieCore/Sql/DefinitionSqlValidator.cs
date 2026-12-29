@@ -70,10 +70,13 @@ public static class DefinitionSqlValidator
             _ => false
         };
         if (!correctKind) throw new InvalidInputException("Only a definition of the selected object type can be saved.", "只能保存与所选对象类型相同的定义。");
-        if (position + 2 >= tokens.Count || !tokens[position].Identifier || !tokens[position + 1].Symbol(".") || !tokens[position + 2].Identifier ||
-            tokens[position].Text != target.Schema || tokens[position + 2].Text != target.Name)
-            throw new InvalidInputException($"The definition must target the selected object: {target.DisplayName}. Include its schema and preserve the exact name.", $"定义必须针对所选对象：{target.DisplayName}。请写上架构名，并保持名称完全一致。");
-        position += 3;
+        bool Named(int index, string name) => index < tokens.Count && tokens[index].Identifier && tokens[index].Text == name;
+        bool hasSchema = position + 1 < tokens.Count && tokens[position + 1].Symbol(".");
+        if (!(hasSchema ? Named(position, target.Schema) && Named(position + 2, target.Name) : Named(position, target.Name)))
+            throw new InvalidInputException($"The definition must target the selected object: {target.DisplayName}. Keep its schema and exact name.", $"定义必须针对所选对象：{target.DisplayName}。请保持架构名和名称完全一致。");
+        // Without a schema the server would use the default schema of the login, perhaps another object. The words changed below come before the name.
+        if (!hasSchema) sql = sql.Insert(tokens[position].Start, SqlQueryBuilder.QuoteIdentifier(target.Schema, DatabaseTypes.SqlServer) + ".");
+        position += hasSchema ? 3 : 1;
         if (position >= tokens.Count || tokens[position].Symbol(".") || tokens[position].Symbol(";"))
             throw new InvalidInputException("Multipart or numbered module names are not supported; include a definition body.", "不支持多段名称或带编号的名称，并且需要写出定义内容。");
         if (tokens.Any(t => t.Is("GO"))) throw new InvalidInputException("Remove GO batch separators before saving.", "保存前请删除 GO 分隔符。");

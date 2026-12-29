@@ -29,7 +29,8 @@ Open **Database objects**, enter an object name in the search box, and choose fr
 
 - Table: the action area offers import, export, and clear data. **More** contains **Query&Edit**, **Show structure** (view and change columns and indexes, see below), **Check dates…** (SQLite only, see below), and drop table.
 - View: query data or view its definition.
-- Procedure: run it or view its definition. The schema page's definition viewer is read-only; use the definition viewer in **Batch export** or **Stored procedures** to edit supported views or procedures.
+- Procedure: run it or view its definition.
+- In the definition window, **Edit** changes a view or procedure. Review the differences and confirm to save. **Batch export** and **Stored procedures** open the same window. If a SQL Server definition has no schema name, saving adds it.
 
 ### Back up a SQLite database
 
