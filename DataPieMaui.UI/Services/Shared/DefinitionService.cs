@@ -9,7 +9,8 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
     public Task ShowAsync(SelectableObject item) => item.DefinitionObject is { } key ? ShowAsync(key) : Task.CompletedTask;
 
     /// <summary>Shows the definition of a view or procedure. It can be edited there when the database allows it.</summary>
-    public Task ShowAsync(DefinitionObject key) => RunAsync("Load definition", async watch =>
+    /// <param name="saved">Called after each save, while the dialog is still open.</param>
+    public Task ShowAsync(DefinitionObject key, Action? saved = null) => RunAsync("Load definition", async watch =>
     {
         var current = Database.Connection;
         if (current is null || key.Kind is not ("View" or "Procedure") || Database.Schema?.DefinitionObjects.Contains(key) != true) return;
@@ -42,11 +43,16 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
         async Task<ObjectDefinition> SaveAsync(ObjectDefinition original, string draft)
         {
             if (!ReferenceEquals(current, Database.Connection)) throw new UserException("Connection changed. Reopen the definition.", "数据库连接已变化，请重新打开定义。");
-            return await Task.Run(() =>
+            var result = await Task.Run(() =>
             {
                 using var access = DbAccessFactory.Create(current.ConnectionString, current.DatabaseType);
                 return access.SaveDefinition(key, original, draft);
             });
+            // The columns of the view, and of views that use it, may have changed.
+            Context.SqlCompletion.ForgetColumns();
+            foreach (var item in Context.Exports.Where(x => x.Kind == "View")) item.Export.Available = null;
+            saved?.Invoke();
+            return result;
         }
     });
 }

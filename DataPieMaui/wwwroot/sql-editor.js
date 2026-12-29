@@ -302,11 +302,16 @@ dataPie.sqlEditor = (() => {
         .find(input => editors.has(input) && input.offsetParent && !input.closest("[inert]"));
     // Works anywhere on the page or dialog that shows an editor.
     document.addEventListener("keydown", event => {
-        if (!event.ctrlKey || event.shiftKey || event.altKey || !["KeyT", "KeyF", "KeyH"].includes(event.code)) return;
+        const run = event.key === "F5" && !event.ctrlKey;
+        if (event.shiftKey || event.altKey || !run && !(event.ctrlKey && ["KeyT", "KeyF", "KeyH"].includes(event.code))) return;
         const current = shown();
         if (!current) return;
         event.preventDefault();
         hide();
+        if (run) {
+            if (!event.repeat) editors.get(current).component.invokeMethodAsync("RunShortcut").catch(() => { });
+            return;
+        }
         if (event.code !== "KeyT") return find(current, event.code === "KeyH");
         editors.get(current).component.invokeMethodAsync("NewShortcut").catch(() => { });
     });

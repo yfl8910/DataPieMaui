@@ -11,6 +11,9 @@ public sealed class SqlCompletionService(WorkspaceContext context) : WorkspacePa
     private SqlObjectName[] objects = [];
     private readonly Dictionary<SqlObjectName, Task<IReadOnlyList<string>>> columns = [];
 
+    /// <summary>Reads the columns again when they are next needed.</summary>
+    public void ForgetColumns() => columns.Clear();
+
     public async Task<SqlSuggestions?> SuggestAsync(string sql, int caret, bool force)
     {
         if (sql.Length > 100_000 || Database is not { Schema: { } current, Connection: { } connection }) return null;

@@ -118,3 +118,30 @@ document.addEventListener("keydown", event => {
     list.scrollTop = down ? row.offsetTop + row.offsetHeight - list.clientHeight + row.offsetHeight
         : row.offsetTop - row.offsetHeight;
 });
+
+// Up and Down move through the lists of tables, views and procedures. The object is opened after a short rest.
+(() => {
+    const names = ".object-browser-item, .sql-object-name";
+    const rowOf = item => item.closest(".sql-object-row") ?? item;
+    // The empty space that stands for rows that are not drawn yet.
+    const undrawn = element => element?.tagName === "DIV" && element.offsetHeight > 0 && !element.matches(names) && !element.querySelector(names) ? element : null;
+    let opening;
+    document.addEventListener("keydown", event => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp" || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const item = event.target.closest?.(names);
+        if (!item) return;
+        event.preventDefault();
+        const down = event.key === "ArrowDown", next = down ? "nextElementSibling" : "previousElementSibling", back = down ? "previousElementSibling" : "nextElementSibling";
+        const row = rowOf(item), list = item.closest(".object-browser-list, .sql-object-list");
+        // Scrolling draws the missing rows, and the next key press moves on. A longer way could remove the focused row.
+        if (undrawn(row[next])) return list.scrollBy(0, down ? row.offsetHeight : -row.offsetHeight);
+        const items = [...list.querySelectorAll(names)].filter(other => other.offsetParent && !other.disabled);
+        const target = items[items.indexOf(item) + (down ? 1 : -1)];
+        if (!target) return;
+        const space = rowOf(target).parentElement !== row.parentElement || rowOf(target) !== row[next] ? undrawn(rowOf(target)[back]) : null;
+        if (space) return space.scrollIntoView({ block: down ? "start" : "end" });
+        target.focus();
+        clearTimeout(opening);
+        opening = setTimeout(() => { if (document.activeElement === target) target.click(); }, 150);
+    });
+})();

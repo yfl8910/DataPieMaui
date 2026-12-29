@@ -114,7 +114,7 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
 
     private async Task ReloadPreviewAsync()
     {
-        if (Selected is not { Kind: "Table" } item) return;
+        if (Selected is not { Kind: "Table" or "View" } item) return;
         string status = State.Status;
         string? chineseStatus = State.ChineseStatus;
         await SelectAsync(item, reload: true);
@@ -205,7 +205,13 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
     public Task QuerySelectedViewAsync() => Selected is { Kind: "View" } item ? Context.Preview.PreviewObjectAsync(item) : Task.CompletedTask;
     public Task RunSelectedProcedureAsync() => Selected is { Kind: "Procedure" } item ? Context.ProcedureActions.RunSingleAsync(item) : Task.CompletedTask;
 
-    public Task ShowDefinitionAsync() => Selected is { } item ? Context.Definitions.ShowAsync(item) : Task.CompletedTask;
+    public async Task ShowDefinitionAsync()
+    {
+        if (Selected is not { } item) return;
+        bool saved = false;
+        await Context.Definitions.ShowAsync(item, () => saved = true);
+        if (saved && !disposed && Selected == item) await ReloadPreviewAsync();
+    }
 
     /// <summary>Shows a SELECT of the object on the query page.</summary>
     public void OpenSql()

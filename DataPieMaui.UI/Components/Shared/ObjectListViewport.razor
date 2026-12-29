@@ -3,9 +3,8 @@
 
 @if (Items.Count > 100)
 {
-    <Virtualize Items="Items" ItemSize="ItemSize" OverscanCount="5" SpacerElement="@SpacerElement" Context="item">
-        @Row(item)
-    </Virtualize>
+    @* The template is passed as it is: wrapped in another one, the keys of the rows have no effect, and scrolling draws every row again and loses the focus. *@
+    <Virtualize Items="Items" ItemSize="ItemSize" OverscanCount="5" SpacerElement="@SpacerElement" ItemContent="Row" />
 }
 else
 {

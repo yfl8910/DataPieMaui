@@ -12,6 +12,7 @@ Changes since 3.1.0, to be included in the next version.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched, shows the number of procedures on each tab, and opens the tab that has any.
 - Definitions of views and procedures can be edited from the **Database objects** page. If a SQL Server definition has no schema name, saving adds it instead of refusing.
+- The Up and Down keys go through the object and table lists.
 - The window remembers its size, its place and whether it was maximized. The first time it opens in the middle of the screen, no longer partly hidden by the taskbar.
 - Hidden navigation, object and table lists and the height of the SQL editor are remembered. The buttons of the SQL page fit on one line at the default window size.
 - Simpler pages for the SQL designer, new connections, and database migration.
@@ -19,6 +20,8 @@ Changes since 3.1.0, to be included in the next version.
 
 ### SQL queries
 
+- F5 also runs the query, as in SSMS.
+- F5 also runs the query, as in SSMS.
 - Creating a table from Excel, editing saved SQL, and editing the definition of a view or procedure now have syntax colors, line numbers, and find and replace (Ctrl+F).
 - Typing in long SQL no longer lags: with 1,000 lines, each key takes about 0.15 s instead of about 2 s.
 - When the SQL in the editor cannot be saved on this computer, the page says so and it is tried again later. Very long SQL is saved as well.

@@ -135,7 +135,7 @@ Successful exports append the output file's full path to the bottom status messa
 
 The left side lists tables and views with a search box; double-click a name to generate SELECT. SQL Server names distinguish schemas. The [user guide](USER-GUIDE.md#3-query-search-and-export) explains each step.
 
-- **Editor:** line numbers, highlighting, **Format**, and suggestions while you type. Ctrl+Space opens the suggestions and Ctrl+Enter runs the query. When part of the SQL is selected, only that part runs.
+- **Editor:** line numbers, highlighting, **Format**, and suggestions while you type. Ctrl+Space opens the suggestions and F5 or Ctrl+Enter runs the query. When part of the SQL is selected, only that part runs.
 - **Queries:** **New query** or Ctrl+T keeps up to 10 queries open, each with its own SQL, results, and messages. One query runs at a time.
 - **Drafts and files:** the SQL of all queries is saved for each database and restored after reconnecting. Ctrl+O and Ctrl+S open and save `.sql` files.
 - **History:** the last 20 statements per database, including failed ones. Drafts and history are stored on this computer as plain text; clear **Save on this computer** to turn this off and delete them.

@@ -12,6 +12,7 @@
 .sql-workbench button[aria-pressed=true] { background:var(--green-soft); color:var(--green); }
 .sql-workbench-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; }
 .sql-toolbar-spacer { flex:1; }
+@media (max-width:1000px) { .sql-workbench-toolbar > button, .sql-workbench-toolbar > details > summary { padding-inline:6px; } }
 .sql-query-tabs { display:flex; flex:none; align-items:center; gap:2px; overflow-x:auto; border-bottom:1px solid var(--border); scrollbar-width:thin; scroll-padding-right:34px; }
 .sql-query-tabs > [data-new-query] { position:sticky; right:0; background:var(--bg); }
 .sql-query-tab { display:flex; flex:none; align-items:center; border-bottom:2px solid transparent; }

@@ -52,7 +52,7 @@
                                     @ondblclick="() => Browser.PreviewOnDoubleClickAsync(item)" title="@TableSelection.Label(item, Type)">@TableSelection.Label(item, Type)</button>
                             </Row>
                         </ObjectListViewport>
-                        @if (items.Length == 0) { <p class="muted">@L("No matching objects.", "没有匹配的对象。")</p> }
+                        @if (items.Length == 0) { <p class="muted">@(string.IsNullOrWhiteSpace(Context.ObjectBrowser.Search) ? L("None", "无") : L("No matching objects.", "没有匹配的对象。"))</p> }
                     </details>
                 }
             </nav>

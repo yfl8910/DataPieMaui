@@ -71,6 +71,8 @@
     /// <summary>Selects a part of the SQL and brings it into view.</summary>
     public async Task SelectAsync(int start, int length) => await JS.InvokeVoidAsync("dataPie.sqlEditor.select", input, start, start + length);
     [JSInvokable] public Task FileShortcut(bool save) => Busy ? Task.CompletedTask : InvokeAsync(() => OnFile.InvokeAsync(save));
+    /// <summary>F5, also outside the editor.</summary>
+    [JSInvokable] public Task RunShortcut() => Busy ? Task.CompletedTask : InvokeAsync(OnRun.InvokeAsync);
     [JSInvokable] public Task NewShortcut() => InvokeAsync(OnNew.InvokeAsync);
     /// <summary>Opens the find bar above the editor.</summary>
     public async Task FindAsync() => await JS.InvokeVoidAsync("dataPie.sqlEditor.find", input);
