@@ -113,6 +113,13 @@ internal static class SqlEditorChecks
                     && await Suggest("SELECT * FROM Customers c WHERE c.f") == "`Full Name`", "Names of the connected database were not suggested");
                 // Quoted names must run as suggested.
                 await page.PreviewTextAsync("SELECT o.`Order` FROM Orders o"); Check(context.SqlWorkbench.Error == null, "Suggested name does not run");
+                var shown = new List<string>(); void Record() => shown.Add(context.State.Status + context.State.ChineseStatus);
+                context.State.Changed += Record;
+                run = page.PreviewTextAsync("UPDATE Missing SET Amount=1 WHERE Id=1"); await Dialog(context); context.Dialogs.Complete(true); await run;
+                Check(shown.Contains("Running SQL…正在执行…") && context.State.Status == "SQL execution failed." && context.State.ChineseStatus!.StartsWith("执行失败"), "A change was reported as a query");
+                shown.Clear(); await page.PreviewTextAsync("SELECT Missing FROM Orders");
+                Check(!shown.Any(s => s.Contains("正在执行")) && context.State.Status == "Query failed.", "A query was reported as a change");
+                context.State.Changed -= Record;
 
                 for (int i = 0; i < 25; i++) await context.SqlHistory.AddAsync("SELECT " + i, i, i);
                 Check(context.SqlHistory.Items.Count == 20 && Saved() == 20, "History grew beyond 20 entries");

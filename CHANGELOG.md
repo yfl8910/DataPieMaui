@@ -21,6 +21,7 @@ Changes since 3.1.0, to be included in the next version.
 ### SQL queries
 
 - F5 also runs the query, as in SSMS.
+- While SQL that changes data runs, or when it fails, the status bar says so instead of calling it a query.
 - F5 also runs the query, as in SSMS.
 - Creating a table from Excel, editing saved SQL, and editing the definition of a view or procedure now have syntax colors, line numbers, and find and replace (Ctrl+F).
 - Typing in long SQL no longer lags: with 1,000 lines, each key takes about 0.15 s instead of about 2 s.

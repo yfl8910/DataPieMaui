@@ -25,7 +25,8 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         var warnings = Database.IsReadOnly ? [] : SqlRisk.Analyze(sql, Type);
         string? saved = null;
         // A read-only connection refuses changes by itself.
-        if (warnings.Count > 0 || !Database.IsReadOnly && SqlRisk.MayChange(sql, Type))
+        bool changes = warnings.Count > 0 || !Database.IsReadOnly && SqlRisk.MayChange(sql, Type);
+        if (changes)
         {
             if (Dialogs.Current != null) return;
             var backup = Context.Structure.OfferBackup();
@@ -33,6 +34,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
                 "运行修改语句", $"这段 SQL 可能修改 {State.Connection} 的数据或结构。要运行吗？", "运行")) return;
             if (query.Sql != before) return;
             saved = await Context.Structure.BackupAsync(backup);
+            State.SetStatus("Running SQL…", "正在执行…");
         }
         query.Error = null; query.Message = ""; query.Tab = "results";
         var results = query.Results;
@@ -62,14 +64,16 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
         }
         catch (OperationCanceledException)
         {
-            query.Message = text("Query canceled.", "查询已取消。") + Kept();
-            State.SetStatus("Query canceled.", "查询已取消。");
+            var (canceled, chineseCanceled) = changes ? ("Execution canceled.", "执行已取消。") : ("Query canceled.", "查询已取消。");
+            query.Message = text(canceled, chineseCanceled) + Kept();
+            State.SetStatus(canceled, chineseCanceled);
             await RefreshObjectsAsync(sql);
         }
         catch (Exception ex)
         {
             query.Tab = "messages"; query.Message = Kept().Trim();
-            await FailAsync(query, sql, watch, ex, text, SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start), "Query failed.", "查询失败，请查看消息。");
+            await FailAsync(query, sql, watch, ex, text, SqlErrorPlace.Find(ex, sql, before, selection == null ? 0 : start),
+                changes ? "SQL execution failed." : "Query failed.", changes ? "执行失败，请查看消息。" : "查询失败，请查看消息。");
         }
     });
 
