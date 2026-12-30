@@ -71,7 +71,7 @@
         }
     }
     private void ChoosePlan(object? value) { if (int.TryParse(value?.ToString(), out int id)) Plans.SelectPlan(id); }
-    // SQLite only has converted procedures, and often none with parameters.
+    // SQLite often has no procedures with parameters.
     private bool ShowTabs => Model.State.DatabaseType == DatabaseTypes.SqlServer || Procedures.Any(HasParameters);
     private static bool HasParameters(SelectableObject item) => item.DefinitionObject?.HasParameters == true;
     // Until a tab is chosen, the page opens the one that has procedures.

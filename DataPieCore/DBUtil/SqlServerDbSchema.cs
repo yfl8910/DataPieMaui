@@ -77,6 +77,51 @@ namespace DBUtil
             }
         }
 
+        /// <summary>The schemas in which objects can be created, and the one the login uses by default.</summary>
+        public (IReadOnlyList<string> Names, string Default) ReadSchemas()
+        {
+            conn.EnsureOpen();
+            // The fixed database roles own schemas that nobody uses.
+            var names = conn.Rows("SELECT name FROM sys.schemas WHERE schema_id<16384 AND name NOT IN ('sys','INFORMATION_SCHEMA','guest') ORDER BY name", row => row.GetString(0));
+            string own = conn.Scalar("SELECT SCHEMA_NAME()") as string ?? "dbo";
+            return (names, names.Contains(own) ? own : names.Contains("dbo") ? "dbo" : names.FirstOrDefault() ?? own);
+        }
+
+        public void CreateDefinition(DefinitionObject item, string body, CopiedDefinition? copied = null)
+        {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
+            string sql = NewDefinition.Prepare(item, DatabaseTypes.SqlServer, body, copied);
+            conn.EnsureOpen();
+            if (conn.Scalar("SELECT 1 FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id WHERE s.name=@schema AND o.name=@name", null, ("@schema", item.Schema), ("@name", item.Name)) != null)
+                throw new RefusedOperationException($"{item.DisplayName} already exists. Choose another name.", $"{item.DisplayName} 已存在，请换一个名称。");
+            // The server stores these settings with the object.
+            if (copied != null) conn.Execute($"SET QUOTED_IDENTIFIER {(copied.QuotedIdentifier ? "ON" : "OFF")}; SET ANSI_NULLS {(copied.AnsiNulls ? "ON" : "OFF")};");
+            conn.Execute(sql); // CREATE only; an object added meanwhile makes it fail.
+        }
+
+        public DefinitionUses ReadUses(DefinitionObject item)
+        {
+            conn.EnsureOpen();
+            // A procedure called without its schema has no id in the catalog.
+            var users = conn.Rows("""
+                SELECT DISTINCT s.name+'.'+o.name FROM sys.sql_expression_dependencies d
+                JOIN sys.objects o ON o.object_id=d.referencing_id JOIN sys.schemas s ON s.schema_id=o.schema_id
+                WHERE d.referencing_class=1 AND o.object_id<>@id AND o.parent_object_id<>@id AND (d.referenced_id=@id OR d.referenced_id IS NULL
+                  AND d.referenced_server_name IS NULL AND ISNULL(d.referenced_database_name,DB_NAME())=DB_NAME()
+                  AND d.referenced_entity_name=@name AND ISNULL(NULLIF(d.referenced_schema_name,N''),@schema)=@schema)
+                ORDER BY 1
+                """, row => row.GetString(0), null, ("@id", item.Id), ("@name", item.Name), ("@schema", item.Schema));
+            return new(users, conn.Rows("SELECT name FROM sys.triggers WHERE parent_id=@id ORDER BY name", row => row.GetString(0), null, ("@id", item.Id)));
+        }
+
+        public void DropDefinition(DefinitionObject item, string sql)
+        {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
+            // Also finds that another object took over the name.
+            if (ReadDefinition(item).Sql != sql) throw new RefusedOperationException("The definition changed meanwhile. Nothing was deleted; check it again first.", "定义刚刚被修改过，没有删除。请重新查看后再决定。");
+            conn.Execute($"DROP {(item.Kind == "View" ? "VIEW" : "PROCEDURE")} {SqlQueryBuilder.SqlServerName(item.Schema)}.{SqlQueryBuilder.SqlServerName(item.Name)}");
+        }
+
         internal static void EnsureUnchanged(ObjectDefinition original, ObjectDefinition current)
         {
             if (original.Sql != current.Sql || original.Version != current.Version ||

@@ -206,6 +206,27 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
     public Task QuerySelectedViewAsync() => Selected is { Kind: "View" } item ? Context.Preview.PreviewObjectAsync(item) : Task.CompletedTask;
     public Task RunSelectedProcedureAsync() => Selected is { Kind: "Procedure" } item ? Context.ProcedureActions.RunSingleAsync(item) : Task.CompletedTask;
 
+    public Task CreateAsync(string kind) => ShowNewAsync(() => Context.Definitions.CreateAsync(kind));
+
+    public Task CopySelectedAsync() => Selected is { Kind: "View" or "Procedure" } item ? ShowNewAsync(() => Context.Definitions.CopyAsync(item)) : Task.CompletedTask;
+
+    public async Task DropSelectedAsync()
+    {
+        if (State.Busy || disposed || Selected is not { Kind: "View" or "Procedure" } item) return;
+        await Context.Definitions.DropAsync(item);
+        if (!disposed && !ReferenceEquals(boundSchema, Database.Schema)) BindSchema();
+    }
+
+    private async Task ShowNewAsync(Func<Task<DefinitionObject?>> create)
+    {
+        if (State.Busy || disposed || await create() is not { } item || disposed) return;
+        if (!TableSelection.Label(item, Type).Contains(Context.ObjectBrowser.Search.Trim(), StringComparison.OrdinalIgnoreCase)) Context.ObjectBrowser.Search = "";
+        string status = State.Status;
+        string? chineseStatus = State.ChineseStatus;
+        await SelectAsync(item);
+        if (!disposed && Selected == item && PreviewError == null) State.SetStatus(status, chineseStatus);
+    }
+
     public async Task ShowDefinitionAsync()
     {
         if (Selected is not { } item) return;

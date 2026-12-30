@@ -32,6 +32,47 @@ Open **Database objects**, enter an object name in the search box, and choose fr
 - Procedure: run it or view its definition.
 - In the definition window, **Edit** changes a view or procedure. Review the differences and confirm to save. **Batch export** and **Stored procedures** open the same window. If a SQL Server definition has no schema name, saving adds it.
 
+### Create views and stored procedures
+
+Click **+ New** beside **Views** or **Stored procedures**, and enter a name and the content; for SQL Server, a schema can be chosen. The first line, `CREATE …`, is written for you: enter only the query of a view, or the parameters, `AS` and the statements of a procedure. Click **Review SQL**, then **Create**. If this fails, your text is kept and can be corrected.
+
+- On the SQL page, **More → Save as view…** creates a view from the current or selected query.
+- An existing object with the same name is never replaced. Creating a procedure does not run it.
+- A view contains one query, and its column names must differ. SQL Server also needs a name for each column and does not allow `ORDER BY` alone.
+- Read-only connections cannot create objects.
+
+#### SQLite procedures
+
+SQLite itself has no stored procedures. This program saves and runs them, and other programs cannot call them. They are written much like in SQL Server, with SQLite statements:
+
+```sql
+    @Id INTEGER,
+    @Price DECIMAL = 1.5
+AS
+DECLARE @Now DATETIME = GETDATE();
+
+IF @Price > 0;
+    UPDATE Products SET Price = @Price, Changed = @Now WHERE Id = @Id;
+ELSE;
+    DELETE FROM Products WHERE Id = @Id;
+END IF;
+SELECT * FROM Products;
+```
+
+- Parameters come before `AS`; without parameters, start with `AS`. Types are `INTEGER`, `REAL`, `DECIMAL`, `TEXT`, `DATETIME`, `BIT` and `BLOB`, or SQL Server types such as `nvarchar(50)`, which cut values to their size. Default values must be constants.
+- Variables are declared with `DECLARE`, after `AS` and before all other statements. Later, set them with `SET @name = …;` or `SET (@a, @b) = SELECT …;`.
+- `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `IF … ELSE … END IF` and `RETURN` can be used. Each statement ends with a semicolon, also `IF condition`, `ELSE` and `END IF`. Loops, output parameters, creating tables and calling other procedures are not supported.
+- A procedure runs in one transaction. If it fails or is canceled, nothing is changed.
+- The scripts are in the folder `StoredProcedures\<database file name>` beside the database. Take this folder along when you move, rename or back up the database; after renaming the database, its procedures are no longer listed. Converting SQL Server to the same file replaces both the database and this folder.
+
+### Copy and delete views and stored procedures
+
+Select a view or a stored procedure, then use the **More** menu:
+
+- **Copy as new view… / Copy as new procedure…** starts from the existing definition. The name gets `_copy`; the name, schema and text can be changed. The original stays as it is, and its permissions, indexes and triggers are not copied. If the text still contains the name of the original procedure, for example because it calls itself, a note asks you to check.
+- **Delete view… / Delete procedure…** first lists the objects that use it and the triggers that are deleted with it, and shows the definition: click **Copy SQL** to keep it. For SQLite, a backup can be made first. Deleting cannot be undone in the program. In SQLite, uses are found by searching the text, so a column with the same name may be listed too; SQL built from text and other programs are not found.
+- After deleting a SQLite procedure, its script file is kept in the same folder with the extension `.bak`. For a procedure converted from SQL Server, only the statements can be edited. To change its parameters, copy it as a new procedure, whose parameters can be edited directly.
+
 ### Back up a SQLite database
 
 Click **Back up** beside the data source name to create a timestamped copy in the same folder as the database, for example `shop.backup-20260102-030405.db`. The copy is checked before it is kept. The status bar shows the progress; **Cancel backup** stops it and removes the unfinished copy. When you clear or drop a table, change or delete a column, or execute SQL, the confirmation offers **Back up the database first**. It is not selected by default; select it when you need a backup. If the backup fails or is canceled, the action does not continue.

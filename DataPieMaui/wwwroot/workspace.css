@@ -282,6 +282,12 @@ dt { color: var(--muted); } dd { margin: 0; }
 .object-browser-list { max-height:64vh; overflow:auto; display:block; margin-top:10px; }
 .object-browser-list summary { cursor:pointer; padding:7px 4px; font-size:12px; line-height:18px; font-weight:600; color:var(--text-soft); }
 .object-browser-list summary span { margin-left:5px; font-size:11px; font-weight:400; color:var(--muted); }
+.object-browser-list summary .object-browser-new { float:right; min-height:20px; margin:-1px 2px 0 0; padding:0 7px; border-color:transparent; background:transparent; color:var(--green); font-size:12px; font-weight:500; line-height:18px; }
+.object-browser-list summary .object-browser-new:hover:not(:disabled) { background:var(--green-soft); }
+.new-definition-name { display:flex; gap:12px; margin-bottom:14px; }
+.app-dialog .new-definition-name label { flex:1; min-width:0; margin:0; }
+.app-dialog .new-definition-name label:has(select) { flex:0 0 160px; }
+.new-definition-header { overflow:hidden; font:13px/20px Consolas,monospace; color:var(--text-soft); text-overflow:ellipsis; white-space:nowrap; }
 .object-browser-list .object-browser-item, .sql-object-list .sql-object-name { display:block; width:100%; height:32px; min-height:32px; padding:7px 10px; margin:0; border:0; border-radius:7px; text-align:left; background:transparent; color:var(--text-soft); font-size:13px; line-height:18px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .object-browser-list .object-browser-item:hover:not(:disabled), .sql-object-list .sql-object-name:hover:not(:disabled) { background:var(--hover); color:var(--green); }
 .object-browser-list .object-browser-item[aria-current=page], .sql-object-list .sql-object-name[aria-pressed=true] { color:var(--green); background:var(--green-soft); font-weight:600; }

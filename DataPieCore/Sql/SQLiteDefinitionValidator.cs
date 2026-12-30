@@ -48,16 +48,44 @@ public static class SQLiteDefinitionValidator
         return result;
     }
 
-    public static string Prepare(DefinitionObject target, string sql)
+    internal static bool Mentions(string sql, string name)
+        => Statements(sql).Any(words => words.Any(word => word[0] != '\'' && SQLiteTableSql.Unquote(word).Equals(name, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Finds where CREATE starts, where the name of the view ends, and where its query starts.</summary>
+    internal static (int Start, int NameEnd, int BodyStart) FindViewParts(string sql)
+    {
+        var words = Statements(sql, out _, out var offsets)[0];
+        int End(int index) => offsets[0][index] + words[index].Length;
+        int name = words.FindIndex(word => word.Equals("VIEW", StringComparison.OrdinalIgnoreCase)) + 1;
+        if (name > 0 && name + 1 < words.Count && words[name + 1] == ".") name += 2;
+        int start = name <= 0 || name >= words.Count ? -1 : words.FindIndex(name + 1, word => word.Equals("AS", StringComparison.OrdinalIgnoreCase));
+        if (start < 0) throw new RefusedOperationException("This definition has an unusual form and cannot be copied.", "此定义的写法比较特殊，无法复制。");
+        return (offsets[0][0], End(name), End(start));
+    }
+
+    /// <summary>Allows only the statements that a script can contain.</summary>
+    internal static void CheckProcedureStatements(string sql)
     {
         var statements = Statements(sql);
+        // Before the steps are read, because these words would cause a less helpful message.
+        foreach (string word in statements.Select(statement => statement[0].ToUpperInvariant()))
+        {
+            if (word == "DECLARE") throw new InvalidInputException("Put all DECLARE statements directly after AS.", "请把 DECLARE 语句都放在 AS 后面、其他语句之前。");
+            if (word == "BEGIN") throw new InvalidInputException("BEGIN and END are not needed. Write IF condition; … ELSE; … END IF; instead.", "不需要 BEGIN 和 END。条件请写成 IF 条件; … ELSE; … END IF;。");
+        }
+        foreach (var (statement, step) in statements.Zip(SQLiteProcedureScripts.ReadSteps(sql)))
+            if (step.Kind == SQLiteProcedureScripts.StepKind.Sql && statement[0].ToUpperInvariant() is not ("SELECT" or "INSERT" or "UPDATE" or "DELETE" or "REPLACE" or "WITH"))
+                throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements, and SET, IF, ELSE, END IF and RETURN as written by the conversion. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，以及 SET、IF、ELSE、END IF 和 RETURN，不能包含修改结构、事务或连接的命令。");
+    }
+    public static string Prepare(DefinitionObject target, string sql)
+    {
         if (target.Kind == "Procedure")
         {
-            foreach (var (statement, step) in statements.Zip(SQLiteProcedureScripts.ReadSteps(sql)))
-                if (step.Kind == SQLiteProcedureScripts.StepKind.Sql && !new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH" }.Contains(statement[0].ToUpperInvariant()))
-                    throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements, and SET, IF, ELSE, END IF and RETURN as written by the conversion. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，以及转换时写入的 SET、IF、ELSE、END IF 和 RETURN，不能包含修改结构、事务或连接的命令。");
+            if (SQLiteProcedureScripts.HasDeclaration(sql)) SQLiteProcedureScripts.Parse(sql, "");
+            else CheckProcedureStatements(sql);
             return sql;
         }
+        var statements = Statements(sql);
         if (target.Kind != "View" || target.Schema != "main" || statements.Count != 1)
             throw new InvalidInputException("Provide one CREATE VIEW statement for the selected main view.", "请为所选视图提供一个 CREATE VIEW 语句。");
         var t = statements[0];

@@ -107,6 +107,37 @@ internal static partial class WorkspaceChecks
                 if (renderUi) SaveHtml("DefinitionEdit", editorHtml);
             }
             workspace.Context.Dialogs.Complete(false); await editDialog;
+            var newProcedure = new DataPieMaui.Services.Shared.NewDefinitionForm("Procedure", "SQLSERVER", "Test server / database", ["dbo", "sales"], "dbo", "AS\nBEGIN\n    SELECT 1;\nEND", (_, _) => throw new Exception("Rendering must not create"));
+            var newDialog = workspace.Context.Dialogs.ShowAsync(newProcedure);
+            Check(workspace.CanClose, "An empty form blocked closing"); newProcedure.Name = "<b>Run"; Check(!workspace.CanClose, "Closing would lose a new procedure");
+            workspace.NotifyCloseBlocked(); Check(newProcedure.ConfirmDiscard, "Window close did not prompt"); newProcedure.ConfirmDiscard = false;
+            await using (var newRenderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
+            {
+                string html = await newRenderer.Dispatcher.InvokeAsync(async () => (await newRenderer.RenderComponentAsync<DataPieMaui.Components.Shared.WorkspaceDialogView>(
+                    ParameterView.FromDictionary(new Dictionary<string, object?> { ["Dialogs"] = workspace.Context.Dialogs }))).ToHtmlString());
+                Check(html.Contains("CREATE PROCEDURE [dbo].[&lt;b&gt;Run]") && html.Contains("data-new-schema") && html.Contains("data-review"), "The form is incomplete: " + html);
+                if (renderUi) SaveHtml("NewDefinition", html);
+            }
+            workspace.Context.Dialogs.Complete(false); await newDialog;
+            var scriptDialog = workspace.Context.Dialogs.ShowAsync(new DataPieMaui.Services.Shared.NewDefinitionForm("Procedure", "SQLITE", "shop.db", [], "", "    @Id INTEGER,\n    @Price DECIMAL = 1.5\nAS\nDECLARE @Now DATETIME = GETDATE();\n\nUPDATE Products SET Price = @Price, Changed = @Now\nWHERE Id = @Id;", (_, _) => throw new Exception("Rendering must not create"), name: "Set price"));
+            await using (var scriptRenderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
+            {
+                string html = await scriptRenderer.Dispatcher.InvokeAsync(async () => (await scriptRenderer.RenderComponentAsync<DataPieMaui.Components.Shared.WorkspaceDialogView>(
+                    ParameterView.FromDictionary(new Dictionary<string, object?> { ["Dialogs"] = workspace.Context.Dialogs }))).ToHtmlString());
+                Check(html.Contains("data-script-help") && !html.Contains("data-new-schema"), "The form of a SQLite procedure is incomplete: " + html);
+                if (renderUi) SaveHtml("NewScript", html);
+            }
+            workspace.Context.Dialogs.Complete(false); await scriptDialog;
+            var copyDialog = workspace.Context.Dialogs.ShowAsync(new DataPieMaui.Services.Shared.NewDefinitionForm("Procedure", "SQLSERVER", "Test server / database", ["dbo", "sales"], "dbo", "AS EXEC dbo.Run", (_, _) => throw new Exception("Rendering must not create"), new("Procedure", "dbo", "Run"), "Run_copy", new("AS EXEC dbo.Run")));
+            Check(workspace.CanClose, "An unchanged copy blocked closing");
+            await using (var copyRenderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
+            {
+                string html = await copyRenderer.Dispatcher.InvokeAsync(async () => (await copyRenderer.RenderComponentAsync<DataPieMaui.Components.Shared.WorkspaceDialogView>(
+                    ParameterView.FromDictionary(new Dictionary<string, object?> { ["Dialogs"] = workspace.Context.Dialogs }))).ToHtmlString());
+                Check(html.Contains("Copied from:") && html.Contains("data-uses-original") && html.Contains("Run_copy"), "The copy form is incomplete: " + html);
+                if (renderUi) SaveHtml("CopyDefinition", html);
+            }
+            workspace.Context.Dialogs.Complete(false); await copyDialog;
             var procedureCompletion = new TaskCompletionSource<DBUtil.ProcedureExecutionResult>();
             var procedureSession = new DataPieMaui.Services.Shared.ProcedureExecutionSession("server / db", new("Procedure", "dbo", "Run"),
                 [new("@Text", System.Data.SqlDbType.NVarChar, 100, 0, 0, System.Data.ParameterDirection.Input)], (_, _) => procedureCompletion.Task);

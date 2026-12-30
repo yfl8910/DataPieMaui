@@ -16,7 +16,7 @@ using DBUtil;
 namespace DataPieCore;
 
 /// <summary>
-/// SQL Server procedures converted to SQLite. Each one is a text file next to the database, whose first line holds
+/// SQLite procedures, converted from SQL Server or written by the user. Each one is a text file next to the database, whose first line holds
 /// its parameters; an index lists the procedures of the current conversion. This part finds and reads these files.
 /// </summary>
 internal static partial class SQLiteProcedureScripts
@@ -58,6 +58,9 @@ internal static partial class SQLiteProcedureScripts
         public string DatabaseFile { get; set; } = null!;
         public string Source { get; set; } = null!;
         public string? Error { get; set; }
+        /// <summary>For a procedure written by the user, its text up to the first statement: parameters, AS and DECLARE.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Declaration { get; set; }
         public bool ReadOnly { get; set; }
         /// <summary>The number of statements that were left out. Only known during the conversion.</summary>
         [JsonIgnore]

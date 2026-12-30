@@ -44,7 +44,11 @@
                 {
                     var items = index.Find(Database.Schema, Type, category.Kind, Context.ObjectBrowser.Search);
                     <details open>
-                        <summary>@category.Label <span>@items.Length</span></summary>
+                        <summary>@category.Label <span>@items.Length</span>@if (category.Kind != "Table")
+                        {
+                            <button class="object-browser-new" data-new-object="@category.Kind" disabled="@(State.Busy || Database.Schema == null || Database.IsReadOnly)" @onclick="() => Browser.CreateAsync(category.Kind)"
+                                    title="@(category.Kind == "View" ? L("New view", "新建视图") : L("New stored procedure", "新建存储过程"))">+ @L("New", "新建")</button>
+                        }</summary>
                         <ObjectListViewport Items="items" Context="item">
                             <Row>
                             <button class="object-browser-item" @key="item" aria-current="@(selected == item ? "page" : null)"
@@ -97,6 +101,13 @@
                 @if (selected.Kind == "View") { <button @onclick="Browser.QuerySelectedViewAsync">@L("Query data", "查询数据")</button> }
                 @if (selected.Kind == "Procedure") { <button @onclick="Browser.RunSelectedProcedureAsync">@L("Run", "运行")</button> }
                 <button @onclick="Browser.ShowDefinitionAsync">@L("View definition", "查看定义")</button>
+                <details class="object-browser-more">
+                    <summary>@L("More", "更多")<span class="more-chevron" aria-hidden="true"></span></summary>
+                    <div>
+                        <button data-copy-object @onclick="Browser.CopySelectedAsync" disabled="@(State.Busy || Database.IsReadOnly)">@(selected.Kind == "View" ? L("Copy as new view…", "复制为新视图…") : L("Copy as new procedure…", "复制为新存储过程…"))</button>
+                        <button class="danger" data-drop-object @onclick="Browser.DropSelectedAsync" disabled="@(State.Busy || Database.IsReadOnly)">@(selected.Kind == "View" ? L("Delete view…", "删除视图…") : L("Delete procedure…", "删除存储过程…"))</button>
+                    </div>
+                </details>
             </div>
             @if (selected.Kind == "Procedure") { <p class="object-browser-note">@L("Has parameters:", "有参数：") @YesNo(selected.HasParameters)</p> }
         }

@@ -136,7 +136,7 @@ internal static partial class SQLiteProcedureScripts
             bool complete = reader.Take("(") && (now || reader.Take("GETDATE") && reader.Take("(") && reader.Take(")")) && reader.Take(")");
             if (!complete) throw new NotSupportedException("Only GETDATE() and YEAR/MONTH/DAY(GETDATE()) initializers are supported.");
             string type = local.SqlType!.ToUpperInvariant();
-            if (now ? type is not ("DATETIME" or "DATETIME2") : type is not ("INT" or "BIGINT"))
+            if (now ? type is not ("DATETIME" or "DATETIME2") : type is not ("INT" or "INTEGER" or "BIGINT"))
                 throw new NotSupportedException("Date initializers require datetime/datetime2; date parts require int/bigint.");
             local.Initializer = function;
         }
@@ -209,14 +209,14 @@ internal static partial class SQLiteProcedureScripts
 
     private static DbType ParameterType(string type) => type.ToLowerInvariant() switch
     {
-        "int" or "smallint" or "tinyint" or "bigint" => DbType.Int64,
+        "int" or "integer" or "smallint" or "tinyint" or "bigint" => DbType.Int64,
         "decimal" or "numeric" or "money" or "smallmoney" => DbType.Decimal,
-        "float" or "real" => DbType.Double,
-        "bit" => DbType.Boolean,
+        "float" or "real" or "double" => DbType.Double,
+        "bit" or "boolean" => DbType.Boolean,
         "varchar" or "nvarchar" or "char" or "nchar" or "text" or "ntext" => DbType.String,
         "date" or "datetime" or "datetime2" or "smalldatetime" => DbType.DateTime,
         "uniqueidentifier" => DbType.Guid,
-        "binary" or "varbinary" => DbType.Binary,
+        "binary" or "varbinary" or "blob" => DbType.Binary,
         _ => throw new NotSupportedException($"Unsupported parameter type: {type}")
     };
 

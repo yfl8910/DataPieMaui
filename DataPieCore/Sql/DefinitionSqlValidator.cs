@@ -45,6 +45,39 @@ public static class DefinitionSqlValidator
         public bool Symbol(string value) => !Word && !Identifier && Text == value;
     }
 
+    internal static string? FirstWord(string sql, bool quotedIdentifier) => Scan(sql, quotedIdentifier).FirstOrDefault()?.Text;
+
+    internal static bool Mentions(string sql, string name)
+        => Scan(sql, quotedIdentifier: true).Any(t => t.Identifier && t.Text.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Finds where CREATE starts, where the name ends, and where the body starts: after the name of a procedure, or after AS of a view.</summary>
+    internal static (int Start, int NameEnd, int BodyStart) FindParts(string kind, string sql, bool quotedIdentifier)
+    {
+        var tokens = Scan(sql, quotedIdentifier);
+        static int End(Token token) => token.Start + token.Length;
+        int name = tokens.FindIndex(t => kind == "View" ? t.Is("VIEW") : t.Is("PROC") || t.Is("PROCEDURE")) + 1;
+        if (name > 0 && name + 1 < tokens.Count && tokens[name + 1].Symbol(".")) name += 2;
+        int last = kind == "View" ? tokens.FindIndex(Math.Max(name, 0), t => t.Is("AS")) : name;
+        if (name <= 0 || name >= tokens.Count || last < 0) throw new RefusedOperationException("This definition has an unusual form and cannot be copied.", "此定义的写法比较特殊，无法复制。");
+        return (tokens[0].Start, End(tokens[name]), End(tokens[last]));
+    }
+
+    /// <summary>Whether the query ends with an ORDER BY that SQL Server refuses in a view, because nothing limits the rows.</summary>
+    internal static bool OnlySorts(string query, bool quotedIdentifier)
+    {
+        int depth = 0;
+        bool sorts = false, limits = false;
+        foreach (var token in Scan(query, quotedIdentifier))
+        {
+            if (token.Symbol("(")) depth++;
+            else if (token.Symbol(")")) depth--;
+            else if (depth > 0) continue;
+            else if (token.Is("ORDER")) sorts = true;
+            else if (token.Is("TOP") || token.Is("OFFSET") || token.Is("FOR")) limits = true;
+        }
+        return sorts && !limits;
+    }
+
     public static string PrepareAlter(DefinitionObject target, string sql, bool quotedIdentifier = true)
     {
         if (string.IsNullOrWhiteSpace(sql)) throw new InvalidInputException("Enter a definition.", "请输入定义。");

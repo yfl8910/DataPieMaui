@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace DBUtil;
 
 public sealed record DefinitionObject(string Kind, string Schema, string Name, int Id = 0)
@@ -5,6 +7,12 @@ public sealed record DefinitionObject(string Kind, string Schema, string Name, i
     public bool HasParameters { get; init; }
     public string DisplayName => string.IsNullOrEmpty(Schema) ? Name : Schema + "." + Name;
 }
+
+/// <summary>What is affected when a view or procedure is deleted.</summary>
+/// <param name="Users">Objects whose text uses it. They stay, but may stop working.</param>
+/// <param name="Triggers">Its own triggers, which are deleted with it.</param>
+public sealed record DefinitionUses(IReadOnlyList<string> Users, IReadOnlyList<string> Triggers);
+
 public sealed record ObjectDefinition(string Sql, string Notice = "")
 {
     public bool CanEdit { get; init; }

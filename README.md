@@ -37,6 +37,7 @@ A Windows desktop workspace for querying, importing, exporting, designing tables
 - Design tables from Excel worksheets, review CREATE TABLE SQL, and open a separate table data editor from SQL query, Import data or Database objects.
 - Add, edit, and delete table records in editor tabs, with full-table paging, current-page selection, modal dialogs, and conflict checks; drop entire tables through Database objects.
 - Run selected procedures without parameters, or run SQL Server procedures individually with typed parameter inputs, review, OUTPUT values, and RETURN codes.
+- Create, copy, and delete views and stored procedures in SQL Server and SQLite, and save a query as a view.
 - View and edit supported SQL Server and SQLite view/procedure definitions with diff review and explicit save confirmation.
 - Convert SQL Server databases to SQLite, with progress, cancellation, and warnings for unsupported view or procedure SQL.
 - Export SQL Server schemas, supported tables, primary keys, defaults, views and stored procedures to a creation script, with skipped-object and dependency warnings.

@@ -60,6 +60,7 @@
                 </div>
                 <div class="sql-menu-group" role="group" aria-label="@L("SQL files", "SQL 文件")">
                     <button data-open-sql disabled="@QueryBusy" title="Ctrl+O" @onclick="OpenFileAsync">@L("Open .sql file…", "打开 .sql 文件…")</button>
+                    <button data-save-view disabled="@(QueryBusy || Database.IsReadOnly || string.IsNullOrWhiteSpace(Form.Sql))" title="@L("Creates a view in the database from this query", "用这个查询在数据库中创建视图")" @onclick="SaveViewAsync">@(hasSelection ? L("Save selection as view…", "将选中内容保存为视图…") : L("Save as view…", "保存为视图…"))</button>
                     <button data-save-sql disabled="@(QueryBusy || string.IsNullOrWhiteSpace(Form.Sql))" title="Ctrl+S" @onclick="SaveFileAsync">@L("Save as .sql file…", "保存为 .sql 文件…")</button>
                 </div>
                 <div class="sql-menu-group">
@@ -243,6 +244,7 @@
     private async Task RunEditorAsync() { var selected = await SelectionAsync(); await PreviewTextAsync(selected?.Text, selected?.Start); }
     private async Task ExecuteEditorAsync() { var selected = await SelectionAsync(); await ExecuteTextAsync(selected?.Text, selected?.Start); }
     private async Task BatchEditorAsync() => await Context.Batches.RunAsync(await SelectedTextAsync() ?? Form.Sql, L);
+    private async Task SaveViewAsync() => await Context.Definitions.CreateAsync("View", await SelectedTextAsync() ?? Form.Sql);
     private async Task ExplainEditorAsync() => await ExplainTextAsync(await SelectedTextAsync());
     private async Task<SqlCodeEditor.Selection?> SelectionAsync()
     {

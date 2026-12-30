@@ -60,6 +60,12 @@ public sealed class WorkspaceController
             Context.Notify();
             return;
         }
+        if (Context.Dialogs.Current?.Form is NewDefinitionForm { Running: false } draft)
+        {
+            draft.RequestClose();
+            Context.Notify();
+            return;
+        }
         if (Context.State.Converting) _ = Conversion.CancelConversion();
         else Context.State.SetStatus("An operation is running. Please wait until it finishes before closing the window.",
             "操作正在运行，请等待完成后再关闭窗口。");

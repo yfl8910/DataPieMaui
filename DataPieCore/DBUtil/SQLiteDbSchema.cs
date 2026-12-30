@@ -60,6 +60,60 @@ namespace DBUtil
             return saved;
         }
 
+        public void CreateDefinition(DefinitionObject item, string body, CopiedDefinition? copied = null)
+        {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
+            string sql = NewDefinition.Prepare(item, DatabaseTypes.SQLite, body, copied);
+            if (item.Kind == "Procedure")
+            {
+                SQLiteProcedureScripts.Create(ConnectionString, item.Name, body);
+                return;
+            }
+            conn.EnsureOpen();
+            using var transaction = conn.BeginTransaction(IsolationLevel.Serializable);
+            if (conn.Scalar("SELECT 1 FROM main.sqlite_schema WHERE name=@name COLLATE NOCASE", transaction, ("@name", item.Name)) != null)
+                throw new RefusedOperationException($"{item.Name} already exists. Choose another name.", $"{item.Name} 已存在，请换一个名称。");
+            conn.Execute(sql, transaction);
+            // SQLite accepts missing tables and columns. EXPLAIN finds them without reading rows.
+            conn.Rows("EXPLAIN SELECT * FROM main." + SQLiteName(item.Name), _ => 0, transaction);
+            var columns = conn.Rows("PRAGMA main.table_info(" + SQLiteName(item.Name) + ")", row => row.GetString(1), transaction);
+            // It also renames the second of two equal columns to Name:1.
+            foreach (string column in columns)
+                if (column.LastIndexOf(':') is > 0 and var colon && int.TryParse(column[(colon + 1)..], out _) && columns.Contains(column[..colon], StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidInputException($"The query returns two columns named {column[..colon]}. Give one of them another name with AS.", $"查询中有两列都叫 {column[..colon]}，请用 AS 给其中一列改名。");
+            transaction.Commit();
+        }
+
+        /// <summary>The complete text of a procedure, with its parameters and variables. Used to copy it.</summary>
+        public string ReadProcedureText(string name) => SQLiteProcedureScripts.ReadText(ConnectionString, name);
+
+        public DefinitionUses ReadUses(DefinitionObject item)
+        {
+            // Procedures are files. Nothing can call them, and they have no triggers.
+            if (item.Kind == "Procedure") return new([], []);
+            conn.EnsureOpen();
+            // SQLite keeps no list of dependencies, so the text is searched.
+            var users = conn.Rows("SELECT name, sql FROM main.sqlite_schema WHERE type IN ('view','trigger') AND tbl_name<>@name COLLATE NOCASE ORDER BY name", row => (Name: row.GetString(0), Sql: row.GetString(1)), null, ("@name", item.Name))
+                .Concat(GetProcs().Select(procedure => (procedure.Name, Sql: SQLiteProcedureScripts.ReadDefinition(ConnectionString, procedure.Name).Sql)))
+                .Where(other => !string.IsNullOrWhiteSpace(other.Sql) && SQLiteDefinitionValidator.Mentions(other.Sql, item.Name)).Select(other => other.Name).ToList();
+            return new(users, conn.Rows("SELECT name FROM main.sqlite_schema WHERE type='trigger' AND tbl_name=@name COLLATE NOCASE ORDER BY name", row => row.GetString(0), null, ("@name", item.Name)));
+        }
+
+        public void DropDefinition(DefinitionObject item, string sql)
+        {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
+            if (item.Kind == "Procedure")
+            {
+                SQLiteProcedureScripts.Delete(ConnectionString, item.Name, sql);
+                return;
+            }
+            conn.EnsureOpen();
+            using var transaction = conn.BeginTransaction(IsolationLevel.Serializable);
+            if (ReadDefinition(item).Sql != sql) throw new RefusedOperationException("The definition changed meanwhile. Nothing was deleted; check it again first.", "定义刚刚被修改过，没有删除。请重新查看后再决定。");
+            conn.Execute("DROP VIEW main." + SQLiteName(item.Name), transaction);
+            transaction.Commit();
+        }
+
         public DbSchema ShowDbSchema()
         {
             conn.EnsureOpen();
@@ -81,7 +135,7 @@ namespace DBUtil
             return connection.Scalar("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = @name", null, ("@name", name)) == null ? null : new TableStruct { Name = name, Columns = ReadSchemaColumns(connection, name) };
         }
 
-        /// <summary>The scripts of converted procedures beside the file.</summary>
+        /// <summary>The procedures, which are scripts beside the file.</summary>
         public List<Proc> GetProcs() => SQLiteProcedureScripts.List(ConnectionString);
 
         public List<Column> ReadSchemaColumns(string tableName)

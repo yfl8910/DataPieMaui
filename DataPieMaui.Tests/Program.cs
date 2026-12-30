@@ -19,6 +19,7 @@ int passed = 0;
     ("Conversion", () => ConversionChecks.Run(root, Test)),
     ("SqlCipher", () => SqlCipherChecks.Run(root, Test)),
     ("DefinitionEdit", () => DefinitionEditChecks.Run(Test)),
+    ("NewDefinition", () => NewDefinitionChecks.Run(root, Test)),
     ("DialogLifecycle", () => DialogLifecycleChecks.Run(Test)),
     ("ProcedureExecution", () => ProcedureExecutionChecks.Run(root, Test)),
     ("SQLiteDefinitionEdit", () => SQLiteDefinitionEditChecks.Run(root, Test)),

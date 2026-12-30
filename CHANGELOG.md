@@ -18,6 +18,9 @@ Changes since 3.1.0, to be included in the next version.
 - On a Windows that is not in English, common SQL Server errors are recognized again, for example text that is too long during an import.
 - If the selection in the SQL editor cannot be read, nothing runs, instead of the risk of running the whole script.
 - Definitions of views and procedures can be edited from the **Database objects** page. If a SQL Server definition has no schema name, saving adds it instead of refusing.
+- Views and stored procedures can be created: click **New** beside the category on the **Database objects** page, or keep a query with **More → Save as view** on the SQL page. The complete SQL is shown first, and an existing object is never replaced.
+- Stored procedures can be written for SQLite too, with parameters, variables and `IF … ELSE`. They are script files beside the database, and a failed run changes nothing. A procedure converted from SQL Server can be copied to change its parameters.
+- Views and stored procedures can be copied as a new object or deleted, with **More** on the **Database objects** page. Before deleting, the objects that use it are listed and its definition is shown, so that it can be kept.
 - The Up and Down keys go through the object and table lists.
 - The window remembers its size, its place and whether it was maximized. The first time it opens in the middle of the screen, no longer partly hidden by the taskbar.
 - Hidden navigation, object and table lists and the height of the SQL editor are remembered. The buttons of the SQL page fit on one line at the default window size.

@@ -130,6 +130,7 @@ public static class MigrationMessages
         // Procedures
         ("Definition unavailable: permissions, encryption or CLR procedure", "读取不到定义：没有权限、过程已加密，或是 CLR 过程"),
         ("Control flow, declarations or assignments require manual conversion; remaining statements were skipped", "不支持这里的流程语句（例如循环、TRY 或事务），从此处到结尾都已跳过"),
+        ("Unsupported statements were skipped", "有不支持的语句已跳过"),
         ("Procedure has no supported SQL statements", "没有可以执行的语句"),
         ("No executable statements remain", "没有可以执行的语句"),
         ("Unsupported procedure block", "不支持此 BEGIN … END 写法"),

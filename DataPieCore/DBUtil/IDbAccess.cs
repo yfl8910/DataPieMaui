@@ -32,6 +32,14 @@ namespace DBUtil
 
         ObjectDefinition ReadDefinition(DefinitionObject item);
 
+        /// <summary>Creates a view or procedure from what follows its name. Never replaces an existing object.</summary>
+        void CreateDefinition(DefinitionObject item, string body, DataPieCore.CopiedDefinition? copied = null);
+
+        DefinitionUses ReadUses(DefinitionObject item);
+
+        /// <summary>Deletes a view or procedure if its definition is still the one the user saw.</summary>
+        void DropDefinition(DefinitionObject item, string sql);
+
         /// <summary>Saves an edited definition, unless it was changed in the database since <paramref name="original"/> was read.</summary>
         ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft);
     }
