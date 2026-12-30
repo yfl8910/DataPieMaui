@@ -74,9 +74,42 @@ public static class SQLiteDefinitionValidator
             if (word == "BEGIN") throw new InvalidInputException("BEGIN and END are not needed. Write IF condition; … ELSE; … END IF; instead.", "不需要 BEGIN 和 END。条件请写成 IF 条件; … ELSE; … END IF;。");
         }
         foreach (var (statement, step) in statements.Zip(SQLiteProcedureScripts.ReadSteps(sql)))
-            if (step.Kind == SQLiteProcedureScripts.StepKind.Sql && statement[0].ToUpperInvariant() is not ("SELECT" or "INSERT" or "UPDATE" or "DELETE" or "REPLACE" or "WITH"))
+        {
+            if (step.Kind != SQLiteProcedureScripts.StepKind.Sql) continue;
+            if (AssignedVariables(statement) is { Count: > 0 } names)
+            {
+                string list = string.Join(", ", names);
+                throw new InvalidInputException($"SELECT {names[0]} = … only compares values in SQLite. To set the variable, write SET ({list}) = SELECT …;", $"SQLite 会把 SELECT {names[0]} = … 当成比较，不会赋值。请改写为 SET ({list}) = SELECT …;");
+            }
+            if (statement[0].ToUpperInvariant() is not ("SELECT" or "INSERT" or "UPDATE" or "DELETE" or "REPLACE" or "WITH"))
                 throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements, and SET, IF, ELSE, END IF and RETURN as written by the conversion. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，以及 SET、IF、ELSE、END IF 和 RETURN，不能包含修改结构、事务或连接的命令。");
+        }
     }
+
+    /// <summary>The variables that a query would set in SQL Server: SELECT @a = …, @b = …. A comparison can be written in parentheses.</summary>
+    private static List<string> AssignedVariables(List<string> words)
+    {
+        var names = new List<string>();
+        if (!words[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase) && !words[0].Equals("WITH", StringComparison.OrdinalIgnoreCase)) return names;
+        int depth = 0;
+        bool list = false;
+        for (int i = 0; i < words.Count; i++)
+        {
+            if (words[i] == "(") depth++;
+            else if (words[i] == ")") depth--;
+            if (depth != 0) continue;
+            bool select = words[i].Equals("SELECT", StringComparison.OrdinalIgnoreCase);
+            if (select) list = true;
+            else if (words[i].Equals("FROM", StringComparison.OrdinalIgnoreCase)) list = false;
+            if (!list || !select && words[i] != ",") continue;
+            int item = i + 1;
+            if (select && item < words.Count && words[item].ToUpperInvariant() is "DISTINCT" or "ALL") item++;
+            if (item + 1 < words.Count && words[item][0] == '@' && words[item + 1] == "=") names.Add(words[item]);
+            else if (select) return names;
+        }
+        return names;
+    }
+
     public static string Prepare(DefinitionObject target, string sql)
     {
         if (target.Kind == "Procedure")

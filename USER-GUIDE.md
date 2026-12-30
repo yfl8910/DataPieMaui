@@ -60,7 +60,7 @@ SELECT * FROM Products;
 ```
 
 - Parameters come before `AS`; without parameters, start with `AS`. Types are `INTEGER`, `REAL`, `DECIMAL`, `TEXT`, `DATETIME`, `BIT` and `BLOB`, or SQL Server types such as `nvarchar(50)`, which cut values to their size. Default values must be constants.
-- Variables are declared with `DECLARE`, after `AS` and before all other statements. Later, set them with `SET @name = …;` or `SET (@a, @b) = SELECT …;`.
+- Variables are declared with `DECLARE`, after `AS` and before all other statements. Later, set them with `SET @name = …;` or `SET (@a, @b) = SELECT …;`. `SELECT @name = …`, as in SQL Server, is refused: SQLite would only compare the values.
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `IF … ELSE … END IF` and `RETURN` can be used. Each statement ends with a semicolon, also `IF condition`, `ELSE` and `END IF`. Loops, output parameters, creating tables and calling other procedures are not supported.
 - A procedure runs in one transaction. If it fails or is canceled, nothing is changed.
 - The scripts are in the folder `StoredProcedures\<database file name>` beside the database. Take this folder along when you move, rename or back up the database; after renaming the database, its procedures are no longer listed. Converting SQL Server to the same file replaces both the database and this folder.

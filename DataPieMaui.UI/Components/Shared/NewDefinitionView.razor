@@ -20,7 +20,7 @@ else
         {
             <label>@L("Schema", "架构")<select data-new-schema @bind="Form.Schema">@foreach (string schema in Form.Schemas) { <option value="@schema">@schema</option> }</select></label>
         }
-        <label>@L("Name", "名称")<input type="text" data-new-name spellcheck="false" autocomplete="off" maxlength="128" @bind="Form.Name" @bind:event="oninput" /></label>
+        <label>@L("Name", "名称")<input type="text" data-new-name data-autofocus spellcheck="false" autocomplete="off" maxlength="128" @bind="Form.Name" @bind:event="oninput" /></label>
     </div>
     <div class="sql-field definition-field @(Form.CopyOf != null || Form.IsScript ? "with-notes" : "")">
         <code class="new-definition-header" title="@Form.Header">@Form.Header</code>

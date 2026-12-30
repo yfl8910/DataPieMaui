@@ -47,6 +47,10 @@ internal static class NewDefinitionChecks
             NewDefinition.Prepare(procedure with { Schema = "" }, "SQLITE", "AS SELECT 1");
             Check(Script("SELECT 1").Contains("AS"), "Missing AS"); Check(Script("CREATE PROC X AS SELECT 1").Contains("自动加上"), "Complete statement"); Script("AS"); Script("AS DECLARE @a INTEGER = 1;");
             Check(Script("AS DECLARE @a INTEGER = 1 SELECT @a").Contains("分号"), "Missing semicolon"); Check(Script("AS SELECT 1; DECLARE @a INTEGER; SELECT @a").Contains("DECLARE"), "Late DECLARE"); Check(Script("AS BEGIN SELECT 1; END").Contains("BEGIN"), "Block");
+            foreach (string query in new[] { "SELECT @a = COUNT(*), @b = MAX(Id) FROM Items", "WITH x AS (SELECT 1 AS Id) SELECT @a = Id, @b = 2 FROM x", "IF @a = 0; select distinct @a = 1, @b = 2; END IF" })
+                Check(Script("@a INTEGER, @b INTEGER AS " + query).Contains("SET (@a, @b) = SELECT"), "Assignment: " + query);
+            foreach (string query in new[] { "SELECT (@a = 1)", "SELECT 1 WHERE @a = 1", "SELECT Id, @a = 1 FROM Items", "SELECT @a", "SET (@a) = SELECT COUNT(*) FROM Items; SELECT @a" })
+                NewDefinition.Prepare(procedure with { Schema = "" }, "SQLITE", "@a INTEGER AS " + query);
             Check(Script("@a INTEGER OUTPUT AS SELECT 1").Contains("输出参数"), "Output"); Check(Script("@a hierarchyid AS SELECT 1").Contains("hierarchyid"), "Type"); Script("@a INTEGER, @A TEXT AS SELECT 1"); Script("@a INTEGER = 'x' AS SELECT @a"); Script("AS DROP TABLE Items"); Script("AS IF 1 = 1; SELECT 1");
             foreach (string name in new[] { "a/b", "a:b", "CON", "a.", ".." }) Check(Script("AS SELECT 1", name).Contains("文件"), "File name: " + name);
             return Task.CompletedTask;
@@ -156,6 +160,9 @@ internal static class NewDefinitionChecks
             database.CreateDefinition(guide, "    @编号 INTEGER,\n    @单价 DECIMAL = 1.5\nAS\nDECLARE @今天 DATETIME = GETDATE();\n\nIF @单价 > 0;\n    UPDATE 产品 SET 单价 = @单价, 更新时间 = @今天 WHERE 编号 = @编号;\nELSE;\n    DELETE FROM 产品 WHERE 编号 = @编号;\nEND IF;\nSELECT * FROM 产品;");
             Run("指南", ("@编号", 1L)); Run("指南", ("@编号", 2L), ("@单价", 0m)); Check(Rows("SELECT 编号, 单价, 更新时间 IS NULL FROM 产品") == "1|1.5|0", "The guide example: " + Rows("SELECT 编号, 单价, 更新时间 IS NULL FROM 产品"));
             database.DropDefinition(guide, database.ReadDefinition(guide).Sql);
+            // What the message about SELECT @n = … recommends.
+            var count = new DefinitionObject("Procedure", "", "Count"); database.CreateDefinition(count, "AS DECLARE @n INTEGER = 0; SET (@n) = SELECT COUNT(*) FROM Items; UPDATE 产品 SET 单价 = @n + 100;"); Run("Count");
+            Check(Rows("SELECT 单价 FROM 产品") == (100 + int.Parse(Rows("SELECT COUNT(*) FROM Items"))).ToString(), "The variable was not set: " + Rows("SELECT 单价 FROM 产品")); database.DropDefinition(count, database.ReadDefinition(count).Sql);
             var plain = new DefinitionObject("Procedure", "", "Plain"); database.CreateDefinition(plain, "@Unit TEXT = 'kg' AS DECLARE @n INTEGER = 2; UPDATE Items SET Name = @Unit WHERE Id = @n;");
             var issues = new List<MigrationIssue>(); var server = SQLiteProcedureScripts.SqlServerDefinitions(connection, issues); Check(server.Count == 1 && server[0].Contains("@Unit NVARCHAR(MAX) = N'kg'") && server[0].Contains("DECLARE @n BIGINT = 2;"), "SQL Server script: " + string.Join(" / ", server.Concat(issues.Select(i => i.ToString()))));
             database.DropDefinition(plain, database.ReadDefinition(plain).Sql);
