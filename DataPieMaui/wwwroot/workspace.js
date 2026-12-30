@@ -119,6 +119,11 @@ document.addEventListener("keydown", event => {
         : row.offsetTop - row.offsetHeight;
 });
 
+// Up and Down move a procedure in the execution order. The list scrolls only to keep it in view.
+document.addEventListener("keydown", event => {
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && event.target.closest?.(".run-list")) event.preventDefault();
+});
+
 // Up and Down move through the lists of tables, views and procedures. The object is opened after a short rest.
 (() => {
     const names = ".object-browser-item, .sql-object-name";

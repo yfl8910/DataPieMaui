@@ -326,13 +326,25 @@ details[open] > summary > .more-chevron { transform:rotate(225deg) translate(-1p
 .selection-toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 18px; margin-top: 16px; }
 .selection-toolbar .actions { margin: 0; }
 .selection-details { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.selection-details ol { margin: 8px 0 0; padding-inline-start: 22px; }
-.selection-details summary { cursor: pointer; color: var(--text-soft); }
-.selection-details .run-order { max-height: 26vh; overflow: auto; padding-inline-start: 36px; }
-.run-order > li > div { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 0; }
-.run-order span { flex: 1; min-width: 0; margin-right: 12px; }
-.run-order button { flex: none; min-height: 28px; padding: 2px 9px; }
-.run-order-sort { min-height: 30px; margin-top: 6px; padding: 4px 12px; font-size: 13px; }
+.app-dialog.run-dialog { width: min(600px, 92vw); max-height: 88vh; }
+.run-dialog #dialog-message:empty { display: none; }
+.run-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; color: var(--muted); font-size: 13px; }
+.run-list-head button { flex: none; min-height: 30px; padding: 4px 12px; font-size: 13px; }
+.run-list { max-height: 46vh; margin: 0; padding: 6px; overflow: auto; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); user-select: none; }
+.run-list li { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: grab; }
+.run-list li + li { margin-top: 6px; }
+.run-list li:hover { border-color: var(--green-border); }
+.run-list li:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.run-list li.dragged { border-color: var(--focus); background: var(--green-soft); box-shadow: 0 4px 14px #152e3b2e; }
+.run-list-dragging li { cursor: grabbing; }
+.run-grip { flex: none; width: 10px; height: 16px; fill: none; stroke: var(--faint); stroke-width: 2.4; stroke-linecap: round; }
+.run-number { flex: none; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--green-soft); color: var(--green); font-size: 12px; font-weight: 650; }
+.dragged .run-number { background: var(--accent); color: white; }
+.run-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-moves { flex: none; display: flex; gap: 2px; }
+.run-moves button { display: grid; place-items: center; width: 30px; min-height: 30px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+.run-moves button:disabled { opacity: .25; }
+.run-moves .icon { width: 16px; height: 16px; }
 .import-workflow { max-width: 960px; }
 .import-target-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 20px; }
 .import-target-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }

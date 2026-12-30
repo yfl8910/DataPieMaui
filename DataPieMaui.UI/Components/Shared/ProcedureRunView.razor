@@ -1,0 +1,62 @@
+@inherits DialogFormView<ProcedureRunForm>
+@using DataPieMaui.Services.Shared
+@using DBUtil
+<div class="run-form" @onpointerup="EndDrag" @onpointercancel="EndDrag">
+    <p class="muted">@L("Database:", "数据库：") <strong>@Form.Database</strong><br />@L("The procedures run from top to bottom and may modify data. If one fails, the rest do not run.", "存储过程从上到下依次执行，可能修改数据；某个过程失败后，后面的不再执行。")</p>
+    <div class="run-list-head">
+        <span>@L("Drag the rows to change the order", "拖动可调整顺序")</span>
+        <button type="button" data-sort disabled="@Form.SortedByName" @onclick="Form.SortByName">@L("Sort by name", "按名称排序")</button>
+    </div>
+    <ol class="run-list @(dragged != null ? "run-list-dragging" : "")" aria-label="@L("Execution order", "执行顺序")">
+        @for (int i = 0; i < Form.Items.Count; i++)
+        {
+            int position = i;
+            var item = Form.Items[i];
+            <li @key="item" @ref="rows[item]" tabindex="0" data-procedure="@item.Name" class="@(ReferenceEquals(dragged, item) ? "dragged" : "")"
+                title="@L("Drag, or press the Up and Down keys", "可拖动，也可按上下键移动")"
+                @onpointerdown="e => StartDrag(e, item)" @onpointerenter="e => DragOver(e, position)" @onkeydown="e => KeyDown(e, item)">
+                <svg class="run-grip" viewBox="0 0 10 16" aria-hidden="true"><path d="M2.5 3v.01M7.5 3v.01M2.5 8v.01M7.5 8v.01M2.5 13v.01M7.5 13v.01" /></svg>
+                <span class="run-number">@(i + 1)</span>
+                <span class="run-name" title="@item.DisplayName">@item.DisplayName</span>
+                <span class="run-moves" @onpointerdown:stopPropagation>
+                    <button type="button" disabled="@(i == 0)" title="@L("Move to top", "移到最前")" aria-label="@L($"Move to top: {item.DisplayName}", $"移到最前：{item.DisplayName}")" @onclick="() => MoveTo(item, 0)"><Icon Name="MoveTop" /></button>
+                    <button type="button" disabled="@(i == 0)" title="@L("Move up", "上移")" aria-label="@L($"Move up: {item.DisplayName}", $"上移：{item.DisplayName}")" @onclick="() => MoveTo(item, position - 1)"><Icon Name="MoveUp" /></button>
+                    <button type="button" disabled="@(i == Form.Items.Count - 1)" title="@L("Move down", "下移")" aria-label="@L($"Move down: {item.DisplayName}", $"下移：{item.DisplayName}")" @onclick="() => MoveTo(item, position + 1)"><Icon Name="MoveDown" /></button>
+                </span>
+            </li>
+        }
+    </ol>
+    <div class="actions dialog-actions">
+        <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+        <button type="button" class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)">@L($"Run {Form.Items.Count} procedures", $"按此顺序运行 {Form.Items.Count} 项")</button>
+    </div>
+</div>
+@code {
+    private readonly Dictionary<DefinitionObject, ElementReference> rows = new(ReferenceEqualityComparer.Instance);
+    private DefinitionObject? dragged;
+    private DefinitionObject? focus;
+
+    private void StartDrag(PointerEventArgs e, DefinitionObject item) { if (e.Button == 0) dragged = item; }
+    private void EndDrag() => dragged = null;
+    private void DragOver(PointerEventArgs e, int position)
+    {
+        if (dragged == null) return;
+        // The button was released outside the window.
+        if ((e.Buttons & 1) == 0) dragged = null;
+        else MoveTo(dragged, position);
+    }
+    private void KeyDown(KeyboardEventArgs e, DefinitionObject item)
+    {
+        if (e.Key is "ArrowUp" or "ArrowDown" && Form.Move(item, e.Key == "ArrowUp" ? -1 : 1)) focus = item;
+    }
+    private void MoveTo(DefinitionObject item, int position) { if (Form.MoveTo(item, position)) focus = item; }
+
+    // A row that moves in the page loses the focus. Keeping it lets the arrow keys continue.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focus is not { } item) return;
+        focus = null;
+        try { await rows[item].FocusAsync(); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException or InvalidOperationException) { }
+    }
+}

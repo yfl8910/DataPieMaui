@@ -118,14 +118,16 @@ internal static partial class WorkspaceChecks
 
             foreach (string name in new[] { "C", "A", "D", "B" }) Item(name).Selected = true;
             Check(Order() == "CADB", "Not in the order of selection: " + Order());
-            page.Move(Item("C"), -1); page.Move(Item("B"), 1); page.MoveFirst(Item("C")); Check(Order() == "CADB", "Moved past the end: " + Order());
-            page.Move(Item("D"), -1); Check(Order() == "CDAB", "Not moved up: " + Order());
-            page.Move(Item("C"), 1); Check(Order() == "DCAB", "Not moved down: " + Order());
-            page.MoveFirst(Item("B")); Check(Order() == "BDCA", "Not moved to the top: " + Order());
-            Item("D").Selected = false; Item("D").Selected = true; Check(Order() == "BCAD", "Selecting again did not add at the end: " + Order());
-            await context.RefreshSchemaAsync(); Check(Order() == "BCAD", "Refreshing lost the order: " + Order());
-            page.SortByName(); Check(Order() == "ABCD", "Not sorted by name: " + Order());
-            page.MoveFirst(Item("C"));
+            Item("A").Selected = false; Item("A").Selected = true; Check(Order() == "CDBA", "Selecting again did not add at the end: " + Order());
+
+            var running = page.RunProceduresAsync();
+            var form = (DataPieMaui.Services.Shared.ProcedureRunForm)context.Dialogs.Current!.Form!;
+            string Shown() => string.Concat(form.Items.Select(p => p.Name));
+            DBUtil.DefinitionObject Row(string name) => form.Items.Single(p => p.Name == name);
+            Check(Shown() == "CDBA" && !form.SortedByName, "The dialog shows another order: " + Shown());
+            Check(!form.Move(Row("C"), -1) && !form.Move(Row("A"), 1) && Shown() == "CDBA", "Moved past the end: " + Shown());
+            form.MoveTo(Row("C"), 2); Check(Shown() == "DBCA", "Not moved down: " + Shown());
+            form.MoveTo(Row("A"), 0); Check(Shown() == "ADBC", "Not moved to the top: " + Shown());
 
             var services = new ServiceCollection().AddLogging();
             services.AddSingleton<IJSRuntime, NoopJs>(); services.AddSingleton<IErrorBoundaryLogger, BoundaryLogger>();
@@ -133,15 +135,28 @@ internal static partial class WorkspaceChecks
             using (var events = new ComponentEventRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
                 await events.Dispatcher.InvokeAsync(async () =>
                 {
-                    int id = await events.Mount(new ProceduresPage { Workspace = orderWorkspace }, []);
-                    await events.Fire(id, "aria-label", "Move up: D", "onclick", new MouseEventArgs());
+                    int id = await events.Mount(new DataPieMaui.Components.Shared.ProcedureRunView(), new() { ["Form"] = form });
+                    Task Fire(string name, string type, EventArgs args) => events.Fire(id, "data-procedure", name, type, args);
+                    await events.Fire(id, "aria-label", "Move up: C", "onclick", new MouseEventArgs()); Check(Shown() == "ADCB", "The button did not move the row: " + Shown());
+                    await Fire("A", "onkeydown", new KeyboardEventArgs { Key = "ArrowDown" }); Check(Shown() == "DACB", "The key did not move the row: " + Shown());
+                    await Fire("B", "onpointerenter", new PointerEventArgs { Buttons = 1 }); Check(Shown() == "DACB", "Moved without dragging: " + Shown());
+                    await Fire("D", "onpointerdown", new PointerEventArgs { Buttons = 1 });
+                    await Fire("A", "onpointerenter", new PointerEventArgs { Buttons = 1 }); await Fire("C", "onpointerenter", new PointerEventArgs { Buttons = 1 });
+                    Check(Shown() == "ACDB", "Dragging did not move the row: " + Shown());
+                    await Fire("B", "onpointerenter", new PointerEventArgs { Buttons = 0 }); await Fire("B", "onpointerenter", new PointerEventArgs { Buttons = 1 });
+                    Check(Shown() == "ACDB", "Dragging went on after the button was released: " + Shown());
+                    await events.Fire(id, "data-sort", "True", "onclick", new MouseEventArgs()); Check(Shown() == "ABCD" && form.SortedByName, "Not sorted by name: " + Shown());
                 });
-            Check(Order() == "CADB", "The button did not move the procedure: " + Order());
 
-            var running = page.RunProceduresAsync();
-            string message = context.Dialogs.Current?.Message ?? "";
-            Check(message.Split(Environment.NewLine).Skip(1).SequenceEqual(new[] { "1. C", "2. A", "3. D", "4. B" }.Select(line => line[..3] + Item(line[3..]).DefinitionObject!.DisplayName)), "The confirmation does not list the order: " + message);
+            form.MoveTo(Row("C"), 0); context.Dialogs.Complete(false); await running.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(Order() == "CABD", "Canceling lost the order: " + Order());
+            await context.RefreshSchemaAsync(); Check(Order() == "CABD", "Refreshing lost the order: " + Order());
+            running = page.RunProceduresAsync();
+            form = (DataPieMaui.Services.Shared.ProcedureRunForm)context.Dialogs.Current!.Form!;
+            Check(Shown() == "CABD", "The order was not offered again: " + Shown());
+            form.Move(Row("D"), -1);
             context.Dialogs.Complete(true); await running.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(Order() == "CADB", "Running lost the order: " + Order());
             using var db = new SQLiteConnection(orderConnection); db.Open();
             using var command = new SQLiteCommand("SELECT group_concat(Name, '') FROM (SELECT Name FROM Log ORDER BY rowid)", db);
             Check((string)command.ExecuteScalar() == "CADB", "Ran in another order: " + command.ExecuteScalar() + " " + context.State.Status);

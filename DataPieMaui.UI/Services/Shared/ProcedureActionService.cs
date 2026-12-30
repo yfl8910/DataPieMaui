@@ -64,20 +64,25 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         return builder.DataSource + " / " + builder.InitialCatalog;
     }
 
-    public Task RunProceduresAsync(IReadOnlyList<DefinitionObject> targets) => RunAsync("Run stored procedures", async watch =>
+    /// <summary>Runs procedures without parameters. For several, the user can change the order first; <paramref name="ordered"/> receives it.</summary>
+    public Task RunProceduresAsync(IReadOnlyList<DefinitionObject> targets, Action<IReadOnlyList<DefinitionObject>>? ordered = null) => RunAsync("Run stored procedures", async watch =>
     {
         Database.EnsureWritable();
         var selected = targets.Select(Resolve).ToArray();
         if (selected.Any(p => p.HasParameters)) throw new UserException("Use the parameter dialog for procedures with parameters.", "带参数的存储过程请使用“带参数运行”。");
+        if (selected.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");
+        if (selected.Length > 1)
+        {
+            var form = new ProcedureRunForm(State.Connection, selected);
+            bool accepted = await Dialogs.ShowAsync(form);
+            selected = form.Items.ToArray();
+            ordered?.Invoke(selected);
+            if (!accepted) return;
+        }
+        else if (!await Dialogs.ConfirmAsync("Run stored procedures", $"Run {selected[0].DisplayName} in {State.Connection}? It may modify data.", "Run",
+            "运行存储过程", $"在 {State.Connection} 中运行 {selected[0].DisplayName} 吗？此过程可能修改数据。", "运行")) return;
         var names = selected.Select(p => Type == DatabaseTypes.SqlServer ? SqlServerDbAccess.QualifiedProcedureName(p) : p.Name).ToArray();
-        if (names.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");
         string displayNames = string.Join(", ", selected.Select(p => p.DisplayName));
-        string steps = string.Concat(selected.Select((p, index) => $"{Environment.NewLine}{index + 1}. {p.DisplayName}"));
-        bool several = selected.Length > 1;
-        if (!await Dialogs.ConfirmAsync("Run stored procedures",
-            several ? $"Run these {selected.Length} procedures in {State.Connection} in this order? They may modify data. If one fails, the rest do not run.{steps}" : $"Run {displayNames} in {State.Connection}? They may modify data.", "Run",
-            "运行存储过程",
-            several ? $"在 {State.Connection} 中按以下顺序运行这 {selected.Length} 个存储过程吗？这些过程可能修改数据；如果某个过程失败，后面的不再执行。{steps}" : $"在 {State.Connection} 中运行 {displayNames} 吗？这些过程可能修改数据。", "运行")) return;
         watch.Start();
         bool sqlite = Type == DatabaseTypes.SQLite;
         // One procedure can be named in the message; several are listed in a window.
