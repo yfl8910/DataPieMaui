@@ -19,10 +19,12 @@
         <div id="object-browser-list-panel" hidden="@ListHidden">
             <div class="object-browser-source-row">
                 <div class="object-browser-source" title="@State.Connection">@State.Connection</div>
-                @if (Type == DatabaseTypes.SQLite) { <button @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up", "备份")</button>
+                @if (Type == DatabaseTypes.SQLite)
+                {
                     <details class="object-browser-more">
                         <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
                         <div>
+                            <button data-backup-database @onclick="Context.Structure.BackupDatabaseAsync" disabled="@State.Busy" title="@L("Create a timestamped copy beside the database file", "在数据库文件旁创建带时间的副本")">@L("Back up database", "备份数据库")</button>
                             <button data-restore-backup @onclick="Context.Structure.RestoreDatabaseAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Restore from backup…", "从备份恢复…")</button>
                             <button data-compact @onclick="Context.Structure.CompactDatabaseAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Compact database file…", "整理数据库文件…")</button>
                         </div>
@@ -30,11 +32,13 @@
                 }
                 else
                 {
-                    <button data-server-backup @onclick="Context.ServerTools.BackupAsync" disabled="@State.Busy" title="@L("Create a backup file on the database server", "在数据库服务器上创建备份文件")">@L("Back up", "备份")</button>
                     <details class="object-browser-more">
                         <summary aria-label="@L("More database actions", "更多数据库操作")" title="@L("More database actions", "更多数据库操作")">⋯</summary>
-                        <div><button data-table-space @onclick="Browser.ShowSpaceAsync" disabled="@State.Busy">@L("Table sizes…", "查看表空间…")</button>
-                            <button data-shrink-log @onclick="Context.LogShrink.RunAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Shrink log…", "收缩日志…")</button></div>
+                        <div>
+                            <button data-server-backup @onclick="Context.ServerTools.BackupAsync" disabled="@State.Busy" title="@L("Create a backup file on the database server", "在数据库服务器上创建备份文件")">@L("Back up database…", "备份数据库…")</button>
+                            <button data-table-space @onclick="Browser.ShowSpaceAsync" disabled="@State.Busy">@L("Table sizes…", "查看表空间…")</button>
+                            <button data-shrink-log @onclick="Context.LogShrink.RunAsync" disabled="@(State.Busy || Database.IsReadOnly)">@L("Shrink log…", "收缩日志…")</button>
+                        </div>
                     </details>
                 }
             </div>

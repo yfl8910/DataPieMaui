@@ -75,9 +75,9 @@ Select a view or a stored procedure, then use the **More** menu:
 
 ### Back up a SQLite database
 
-Click **Back up** beside the data source name to create a timestamped copy in the same folder as the database, for example `shop.backup-20260102-030405.db`. The copy is checked before it is kept. The status bar shows the progress; **Cancel backup** stops it and removes the unfinished copy. When you clear or drop a table, change or delete a column, or execute SQL, the confirmation offers **Back up the database first**. It is not selected by default; select it when you need a backup. If the backup fails or is canceled, the action does not continue.
+Click **⋯ → Back up database** beside the data source name to create a timestamped copy in the same folder as the database, for example `shop.backup-20260102-030405.db`. The copy is checked before it is kept. The status bar shows the progress; **Cancel backup** stops it and removes the unfinished copy. When you clear or drop a table, change or delete a column, or execute SQL, the confirmation offers **Back up the database first**. It is not selected by default; select it when you need a backup. If the backup fails or is canceled, the action does not continue.
 
-To restore, click **⋯ → Restore from backup** beside **Back up** and choose a backup in the same folder or another file. The content of the current database is replaced; **Back up the current database first** is selected by default. The backup is checked first, and the current database stays unchanged if restoring fails or is canceled. Close table editing tabs before restoring; a read-only connection cannot be restored. You can also open a backup from **Database connection** to look at it. A backup of an encrypted database uses the same password, which must match the current one when restoring. Old backups are not removed automatically. Stored procedure scripts are separate files and are not included. For SQL Server, use the server's own backup features.
+To restore, click **⋯ → Restore from backup** and choose a backup in the same folder or another file. The content of the current database is replaced; **Back up the current database first** is selected by default. The backup is checked first, and the current database stays unchanged if restoring fails or is canceled. Close table editing tabs before restoring; a read-only connection cannot be restored. You can also open a backup from **Database connection** to look at it. A backup of an encrypted database uses the same password, which must match the current one when restoring. Old backups are not removed automatically. Stored procedure scripts are separate files and are not included. For SQL Server, use the server's own backup features.
 
 ### Compact the database file
 
@@ -96,7 +96,7 @@ Only the selected dates are repaired, and you can back up the database first. Ei
 
 ### Back up a SQL Server database
 
-With SQL Server connected, click **Back up** beside the data source name, check the file path, and start. The file is saved on the **database server**, not on this computer, and the SQL Server service needs permission to write to the folder.
+With SQL Server connected, click **⋯ → Back up database** beside the data source name, check the file path, and start. The file is saved on the **database server**, not on this computer, and the SQL Server service needs permission to write to the folder.
 
 - Progress is shown, and the backup can be canceled. An incomplete file may then be left on the server; delete it there.
 - The finished backup is checked. If the account may not check backups, this is shown.

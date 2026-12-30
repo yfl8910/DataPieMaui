@@ -180,7 +180,7 @@ If opening a modal via JavaScript fails or times out, its controls remain availa
 
 ### Database objects
 
-**Database objects** is an independent sidebar page in the **Browse and query** navigation group. The searchable object list is on the left and the selected object's actions and data preview are on the right; **↻ Refresh objects** reloads the list. For SQLite, **Back up** creates a checked, timestamped copy beside the database file, shows its progress and can be canceled.
+**Database objects** is an independent sidebar page in the **Browse and query** navigation group. The searchable object list is on the left and the selected object's actions and data preview are on the right; **↻ Refresh objects** reloads the list. For SQLite, **⋯ → Back up database** creates a checked, timestamped copy beside the database file, shows its progress and can be canceled.
 
 Objects are grouped into **Tables**, **Views**, and **Stored procedures**, with a matching-object count for each category. Names include the schema where available and sort by schema and name within each category. Search matches object names and schemas.
 

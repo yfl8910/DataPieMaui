@@ -60,6 +60,7 @@ internal static partial class WorkspaceChecks
                         "SQL object list retained field expansion or insertion controls");
                 }
                 if (section == "Export") Check(html.Contains("Query data"), "Object query button missing in " + section);
+                if (section == "DatabaseSchema") Check(html.IndexOf("More database actions") is > 0 and var menu && html.IndexOf("data-backup-database") > menu && html.IndexOf("data-restore-backup") > html.IndexOf("data-backup-database"), "Backup is not in the database menu");
                 if (section == "Procedures") Check(!html.Contains("object-preview"), "Procedures incorrectly offer table preview");
                 if (section == "Export") Check(html.Contains("View definition") && !html.Contains("SQL definition"), "Definition action missing or SQL eagerly shown");
                 Check(!html.Contains("<script>alert(1)</script>"), "SQL rendered as markup");
