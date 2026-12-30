@@ -25,4 +25,5 @@ public sealed class ProcedureReportForm(string summary, string chineseSummary, I
     public string Summary { get; } = summary;
     public string ChineseSummary { get; } = chineseSummary;
     public IReadOnlyList<ProcedureOutcome> Outcomes { get; } = outcomes;
+    public ProcedureOutputFiles? Files { get; init; }
 }

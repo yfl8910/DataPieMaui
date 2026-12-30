@@ -12,8 +12,9 @@ Changes since 3.1.0, to be included in the next version.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched, shows the number of procedures on each tab, and opens the tab that has any.
 - The execution order of several selected procedures can be changed. They run in the order you select them; in the window shown before the run, drag them, use the buttons or the Up and Down keys, or sort them by name. The selection and its order can be saved as a plan.
-- After procedures run, a window shows what they printed or returned (up to 100 rows for each result), and which ones failed or did not run.
-- Procedures have the same time limit with and without parameters.
+- After procedures run, a window shows what they printed or returned (up to 100 rows for each result), and which ones failed or did not run. **Copy messages** copies the text, and **Export results to Excel** saves the complete results, each on its own sheet.
+- The **Stored procedures** page opens and responds faster when there are many procedures.
+- With SQL Server, running SQL and procedures, imports, exports, and migrations no longer have a total time limit that stops them halfway; cancel them when needed. An import waits up to 10 minutes for data that another connection locks.
 - On a Windows that is not in English, common SQL Server errors are recognized again, for example text that is too long during an import.
 - If the selection in the SQL editor cannot be read, nothing runs, instead of the risk of running the whole script.
 - Definitions of views and procedures can be edited from the **Database objects** page. If a SQL Server definition has no schema name, saving adds it instead of refusing.

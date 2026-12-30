@@ -7,11 +7,11 @@
         <section class="run-outcome" data-outcome="@outcome.Name">
             <div class="run-outcome-head"><strong>@outcome.Name</strong><span class="report-state @StateClass(outcome.State)">@L(outcome.StateText.English, outcome.StateText.Chinese)</span></div>
             @if (outcome.Details.Length > 0) { <p>@L(outcome.Details, outcome.ChineseDetails)</p> }
-            @if (outcome.Output is { } output) { <ProcedureOutputView Output="output" /> }
+            @if (outcome.Output is { } output) { <ProcedureOutputView Output="output" Name="@outcome.Name" Files="Form.Files" OnChanged="StateHasChanged" /> }
         </section>
     }
 </div>
-<div class="actions dialog-actions"><button type="button" class="primary" data-dismiss data-accept @onclick="() => OnComplete.InvokeAsync(true)">@L("OK", "确定")</button></div>
+<div class="actions dialog-actions"><button type="button" class="primary" data-dismiss data-accept disabled="@(Form.Files?.Exporting != null)" @onclick="() => OnComplete.InvokeAsync(true)">@L("OK", "确定")</button></div>
 @code {
     // The same colors as in the migration report.
     private static string StateClass(ProcedureState state) => state switch

@@ -3,13 +3,13 @@
 <p>@L("Database:", "数据库：") <strong>@Form.Database</strong><br />@L("Procedure:", "存储过程：") <strong>@Form.Target.DisplayName</strong></p>
 @if (Form.Skipped.Length > 0) { <p class="callout">@L("Some statements were left out when this procedure was converted: " + Form.Skipped, "转换时有部分语句没有保留：" + DataPieCore.MigrationMessages.ChineseList(Form.Skipped))</p> }
 @if (!string.IsNullOrEmpty(Form.Error)) { <p class="callout danger" role="alert">@L(Form.Error, Form.ChineseError)</p> }
-@if (!Form.Running && !Form.Output.IsEmpty && Form.Result == null) { <ProcedureOutputView Output="Form.Output" /> }
+@if (!Form.Running && !Form.Output.IsEmpty && Form.Result == null) { <ProcedureOutputView Output="Form.Output" Name="@Form.Target.DisplayName" Files="Form.Files" OnChanged="StateHasChanged" /> }
 @if (Form.Result is { } result)
 {
     <p role="status">@L($"Completed in {Form.ElapsedSeconds:F1} s.{(result.ReturnValue is { } code ? $" Return value: {code}." : "")} Rows affected:", $"执行完成，耗时 {Form.ElapsedSeconds:F1} 秒。{(result.ReturnValue is { } value ? $"返回值：{value}。" : "")}受影响的行数：") @(result.RowsAffected < 0 ? L("Not reported", "未报告") : result.RowsAffected.ToString()).</p>
     @foreach (var output in result.Outputs) { <p><strong>@output.Key:</strong> @(output.Value is null or DBNull ? "NULL" : Convert.ToString(output.Value, System.Globalization.CultureInfo.InvariantCulture))</p> }
     @if (Form.Output.IsEmpty) { <p class="muted">@L("The procedure returned no messages or results.", "存储过程没有返回消息或结果。")</p> }
-    else { <ProcedureOutputView Output="Form.Output" /> }
+    else { <ProcedureOutputView Output="Form.Output" Name="@Form.Target.DisplayName" Files="Form.Files" OnChanged="StateHasChanged" /> }
 }
 else if (Form.Reviewing)
 {
@@ -40,7 +40,8 @@ else
     @if (Form.Inputs.Count == 0) { <p>@L("This procedure has no parameters.", "此存储过程没有参数。")</p> }
     <div class="actions"><button class="primary" disabled="@(!Form.Supported)" @onclick="Form.Review">@L("Review and run…", "检查并运行…")</button></div>
 }
-<div class="actions dialog-actions"><button data-dismiss disabled="@Form.Running" @onclick="Close">@L("Close", "关闭")</button></div>
+<div class="actions dialog-actions"><button data-dismiss disabled="@Busy" @onclick="Close">@L("Close", "关闭")</button></div>
 @code {
-    private async Task Close() { if (!Form.Running) await OnComplete.InvokeAsync(true); }
+    private bool Busy => Form.Running || Form.Files?.Exporting != null;
+    private async Task Close() { if (!Busy) await OnComplete.InvokeAsync(true); }
 }

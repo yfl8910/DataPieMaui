@@ -137,6 +137,42 @@ internal static class ProcedureExecutionChecks
             var broken = (await Report("Breaks", "Quiet"))!.Outcomes;
             Check(broken[0] is { State: ProcedureState.Failed, Output.Results: [{ RowCount: 1 }] } && broken[1].State == ProcedureState.NotRun && context.State.Status.StartsWith("Procedure batch stopped"), "The result before the failure was lost: " + context.State.Status);
         });
+        await test("Procedure results are exported completely, and saving them never stops the procedure", async () =>
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "procedure-export")).FullName, path = Path.Combine(folder, "results.xlsx");
+            DataTable Numbers(int rows) { var table = new DataTable(); table.Columns.Add("Id", typeof(int)); table.Columns.Add("Text"); for (int i = 1; i <= rows; i++) table.Rows.Add(i, new string('x', 600)); return table; }
+            using var data = new DataSet(); data.Tables.Add(Numbers(500)); data.Tables.Add(Numbers(0)); data.Tables.Add(Numbers(3));
+            var output = new ProcedureOutput(); output.AddMessage("one"); output.AddMessage("two");
+            using (var reader = data.CreateDataReader()) output.ReadAll(reader);
+            Check(output.Results.Select(r => r.RowCount).SequenceEqual([100, 0, 3]) && output.Results.Select(output.TotalRows).SequenceEqual([500L, 0L, 3L]) && output.Results.All(output.CanExport), "Results are incomplete");
+            var desktop = new Desktop { Save = path }; var files = new ProcedureOutputFiles(desktop, () => ExcelStyle.Grid);
+            await files.CopyMessagesAsync(output); Check(files.Copied && desktop.Copied == "one" + Environment.NewLine + "two", "Messages were not copied: " + desktop.Copied);
+            await files.ExportAsync(output, "dbo.Lists", number => "结果 " + number, () => { });
+            Check(files is { Error: null, Exporting: null, Copied: false } && files.Path == path && files.Last == output, "Export failed: " + files.Error);
+            using (var book = System.IO.Compression.ZipFile.OpenRead(path))
+            {
+                string Part(string name) { using var text = new StreamReader(book.GetEntry(name)!.Open()); return text.ReadToEnd(); }
+                int Rows(int sheet) => System.Text.RegularExpressions.Regex.Matches(Part($"xl/worksheets/sheet{sheet}.xml"), "<row ").Count;
+                Check((Rows(1), Rows(2), Rows(3)) == (501, 1, 4) && Part("xl/worksheets/sheet1.xml").Contains(new string('x', 600)) && Part("xl/workbook.xml").Contains("结果 3"), $"Rows: {Rows(1)} {Rows(2)} {Rows(3)}");
+            }
+            // Canceling keeps the earlier file.
+            byte[] before = File.ReadAllBytes(path);
+            await files.ExportAsync(output, "", number => { files.Cancel(); return "R" + number; }, () => { });
+            Check(files.Error is UserException && files.Path == null && File.ReadAllBytes(path).SequenceEqual(before) && Directory.GetFiles(folder).Length == 1, "A canceled export changed something: " + files.Error);
+            desktop.Save = null; await files.ExportAsync(output, "", number => "R", () => { }); Check(files is { Error: null, Path: null, Exporting: null }, "Choosing no file is no error");
+            output.Dispose(); Check(output.Results.Select(output.CanExport).SequenceEqual([false, true, false]), "The saved result was not released");
+            // Without space, the first rows of all results are still shown.
+            using var small = new ProcedureOutput { SpaceLeft = 1000 };
+            using (var reader = data.CreateDataReader()) small.ReadAll(reader);
+            Check(small is { OmittedResults: 0 } && small.Results.Select(r => r.RowCount).SequenceEqual([100, 0, 3]) && small.TotalRows(small.Results[0]) == null && !small.CanExport(small.Results[0]) && small.CanExport(small.Results[2]), "A result without space was handled wrongly");
+        });
+        await test("Only SQL Server commands that can be canceled have no time limit", () =>
+        {
+            using var source = new CancellationTokenSource(); using var server = new SqlConnection(); using var file = new System.Data.SQLite.SQLiteConnection();
+            Check(DbCommandCancellation.TimeLimit(server, source.Token, 9) == 0 && DbCommandCancellation.TimeLimit(server, default, 9) == 9, "SQL Server limit");
+            Check(DbCommandCancellation.TimeLimit(file, source.Token, 9) == 9, "SQLite would not wait for a locked file");
+            return Task.CompletedTask;
+        });
         if (TestServer.Connection() is { Length: > 0 } outputServer) await test("SQL Server procedures show messages and results and still run to the end", async () =>
         {
             string name = "DataPieOutput_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(outputServer) { InitialCatalog = name }.ToString();
@@ -162,6 +198,7 @@ internal static class ProcedureExecutionChecks
                     int affected = access.RunProcedure("dbo.Talks", token, talks);
                     Check(affected == 1 && Count(1) == 1 && talks.Messages.SequenceEqual(["开始", "note", "end"]), $"Messages: {affected} " + string.Join("|", talks.Messages));
                     Check(talks.Results is [{ RowCount: 100, ColumnCount: 4, Truncated: true, ValuesShortened: true }, { RowCount: 0 }] && talks.Results[0].FormatCell(0, 2).StartsWith("1.5") && talks.Results[0].IsNull(0, 3), "Results are wrong");
+                    Check(talks.TotalRows(talks.Results[0]) == 5000 && talks.CanExport(talks.Results[0]), "The complete result was not saved"); talks.Dispose();
                     var fails = new ProcedureOutput();
                     try { access.RunProcedure("dbo.Fails", token, fails); throw new Exception("No error"); } catch (SqlException ex) { Check(ex.Number == 2627, ex.Message); }
                     Check(fails.Messages.Contains("before") && fails.Results.Count == 1 && Count(2) == 1, "Statements after an error did not run, or its output was lost: " + string.Join("|", fails.Messages));
@@ -230,10 +267,11 @@ internal static class ProcedureExecutionChecks
     private sealed class Desktop : IDesktopServices
     {
         public Task<string?> OpenAsync(params string[] extensions) => Task.FromResult<string?>(null);
-        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult<string?>(null);
+        public string? Save, Copied;
+        public Task<string?> SaveAsync(string name, string extension) => Task.FromResult(Save);
         public Task<string?> SelectNewFilePathAsync(string name, string extension, string title) => Task.FromResult<string?>(null);
         public Task<string?> FolderAsync() => Task.FromResult<string?>(null);
-        public Task CopyTextAsync(string text) => Task.CompletedTask;
+        public Task CopyTextAsync(string text) { Copied = text; return Task.CompletedTask; }
         public Task ShowTablePreviewAsync(QueryResultSession session) => Task.CompletedTask;
         public Task ShowTableEditorAsync(TableEditorSession session, string connectionLabel) => Task.CompletedTask;
     }

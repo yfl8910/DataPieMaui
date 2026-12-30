@@ -33,7 +33,7 @@
     {
         <div class="callout danger" role="status">@L("Skipped, because they no longer exist or have parameters now: ", "以下存储过程已不存在，或现在需要参数，已跳过：")@string.Join(L(", ", "、"), Plans.Missing)</div>
     }
-    <ObjectSelection Items="items" EmptyMessage="@(searching && count > 0 ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : EmptyTabMessage)" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
+    <ObjectSelection Items="items" Virtualized="true" ViewportKey="@((ParameterizedTab, Form.ProcedureSearch.Trim()))" EmptyMessage="@(searching && count > 0 ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : EmptyTabMessage)" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)
     {
         // Selected procedures run even when the search hides them.

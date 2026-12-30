@@ -61,6 +61,14 @@ internal static partial class WorkspaceChecks
                         Check(!plain.Selected && events.HasElement(id, "disabled", "True"), "Unchecking the last procedure did not disable the batch controls");
                     });
                 }
+                workspace.Context.Procedures.AddRange(Enumerable.Range(0, 500).Select(i => new DataPieMaui.ViewModels.SelectableObject("Many" + i, "Procedure") { DefinitionObject = new("Procedure", "dbo", "Many" + i) }));
+                await using (var many = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
+                {
+                    proceduresPage.ChangeTab("WithoutParameters");
+                    string page = await many.Dispatcher.InvokeAsync(async () => (await many.RenderComponentAsync<Workspace>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Controller"] = workspace }))).ToHtmlString());
+                    Check(page.Split("class=\"object-row\"").Length < 100 && page.Contains("501 procedures"), "All procedures were drawn at once");
+                }
+                workspace.Context.Procedures.RemoveRange(2, 500);
                 foreach (bool withParameters in new[] { false, true })
                 {
                     proceduresPage.ChangeTab(withParameters ? "WithParameters" : "WithoutParameters");
@@ -188,8 +196,8 @@ internal static partial class WorkspaceChecks
             Check(shown.Contains("id=\"procedure-plan\"") && shown.Contains(">Two</option>"), "The page does not offer the plans");
             var output = new DBUtil.ProcedureOutput(); output.AddMessage("<b>printed</b>");
             using (var select = new SQLiteCommand("SELECT Name AS Title FROM Log", db)) using (var reader = select.ExecuteReader()) output.Add(reader);
-            shown = await Html<DataPieMaui.Components.Shared.ProcedureReportView>(new() { ["Form"] = new DataPieMaui.Services.Shared.ProcedureReportForm("Total", "总计", [new("One", DataPieMaui.Services.Shared.ProcedureState.Succeeded, Output: output), new("Three", DataPieMaui.Services.Shared.ProcedureState.NotRun)]) });
-            Check(shown.Contains("&lt;b&gt;printed") && shown.Contains("Title") && shown.Contains("4 rows") && shown.Contains("Not run"), "The report is incomplete: " + shown);
+            shown = await Html<DataPieMaui.Components.Shared.ProcedureReportView>(new() { ["Form"] = new DataPieMaui.Services.Shared.ProcedureReportForm("Total", "总计", [new("One", DataPieMaui.Services.Shared.ProcedureState.Succeeded, Output: output), new("Three", DataPieMaui.Services.Shared.ProcedureState.NotRun)]) { Files = new(desktop, () => null) } });
+            Check(shown.Contains("&lt;b&gt;printed") && shown.Contains("Title") && shown.Contains("4 rows") && shown.Contains("Not run") && shown.Contains("data-copy-messages") && shown.Contains("data-export-results"), "The report is incomplete: " + shown);
         });
     }
 

@@ -355,6 +355,9 @@ details[open] > summary > .more-chevron { transform:rotate(225deg) translate(-1p
 .run-outcome { padding: 12px 0; border-top: 1px solid var(--border-light); }
 .run-outcome-head { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
 .app-dialog .run-outcome p { margin: 8px 0; font-size: 13px; }
+.output-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.output-actions button { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.output-saved { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .procedure-result { display: flex; max-height: 34vh; font-size: 13px; }
 .procedure-result th { padding: 8px 12px; }
 .import-workflow { max-width: 960px; }

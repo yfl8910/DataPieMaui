@@ -8,8 +8,10 @@ namespace DataPieCore;
 
 public static class QueryPreview
 {
+    internal const int LongQuerySeconds = 1000;
+
     internal static QueryPreviewResult Load(string connectionString, string databaseType, string sql, int limit,
-        CancellationToken cancellation = default, int commandTimeout = 1000, bool bounded = false)
+        CancellationToken cancellation = default, int? commandTimeout = null, bool bounded = false)
     {
         cancellation.ThrowIfCancellationRequested();
         ConnectionAccess.EnsureQueryAllowed(connectionString, databaseType, sql);
@@ -48,7 +50,7 @@ public static class QueryPreview
                 var statement = statements[i];
                 if (++run == statement.Repeat) { i++; run = 0; }
                 bool last = i == statements.Count;
-                preview = Execute(access.conn, statement.Text, 1000, cancellation, (_, reader) =>
+                preview = Execute(access.conn, statement.Text, DbCommandCancellation.TimeLimit(access.conn, cancellation, LongQuerySeconds), cancellation, (_, reader) =>
                 {
                     while (reader.FieldCount == 0 || skip > 0)
                     {
@@ -76,15 +78,15 @@ public static class QueryPreview
     }
     // Do not rewrite arbitrary SQL: it may contain CTEs, batches or procedures.
     public static QueryPreviewResult Load(IDbAccess access, string sql, int limit, CancellationToken cancellation = default,
-        int commandTimeout = 1000)
+        int? commandTimeout = null)
         => Load(access, sql, limit, cancellation, commandTimeout, bounded: false);
 
     private static QueryPreviewResult Load(IDbAccess access, string sql, int limit, CancellationToken cancellation,
-        int commandTimeout, bool bounded)
+        int? commandTimeout, bool bounded)
     {
         ValidateLimit(limit);
         bool sequential = bounded && access.conn is Microsoft.Data.SqlClient.SqlConnection;
-        return Execute(access.conn, sql, commandTimeout, cancellation, (command, reader) =>
+        return Execute(access.conn, sql, commandTimeout ?? DbCommandCancellation.TimeLimit(access.conn, cancellation, LongQuerySeconds), cancellation, (command, reader) =>
         {
             var result = QueryPreviewResult.Read(DBUtil.SqlServerValueReader.Wrap(reader, sequential), limit, bounded, sequential);
             if (result.Truncated) command.Cancel();

@@ -277,6 +277,20 @@ internal static class CancelTransferChecks
                         Check(watch.Elapsed.TotalSeconds is > 1 and < 10, $"Canceling waited for a lock ({hint}): " + watch.Elapsed);
                     }
                 }
+                // Another connection locks one row, so that only the writing itself waits. That cannot be canceled, but it ends.
+                using (var other = new SqlConnection(cs))
+                {
+                    other.Open(); using (var command = new SqlCommand("CREATE TABLE Keyed(Id int PRIMARY KEY, Word nvarchar(50))", other)) command.ExecuteNonQuery();
+                    foreach (int rows in new[] { 5, 200_000 })
+                    {
+                        using var hold = other.BeginTransaction(); using (var command = new SqlCommand("INSERT Keyed VALUES(5, 'x')", other, hold)) command.ExecuteNonQuery();
+                        using var access = (SqlServerDbAccess)DbAccessFactory.Create(cs, "SQLSERVER"); access.LockWaitSeconds = 2; using var stop = new CancellationTokenSource(); var watch = System.Diagnostics.Stopwatch.StartNew();
+                        var run = Task.Run(() => access.BulkInsert("Keyed", new CountingReader(rows, -1, null!), stop.Token));
+                        bool ended = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(10))) == run; var seconds = watch.Elapsed;
+                        hold.Rollback(); string message = ""; try { await run; } catch (SqlException ex) { message = ex.Number + " " + ex.Chinese(); }
+                        Check(ended && seconds.TotalSeconds > 1.5 && message.StartsWith("1222 ") && Rows0("Keyed") == 0, $"Importing {rows} rows waited too long for a locked row or kept rows: {seconds} {message}");
+                    }
+                }
                 using (var access = DbAccessFactory.Create(cs, "SQLSERVER")) { access.BulkInsert("Items", new CountingReader(5000, -1, null!), new CancellationTokenSource().Token); }
                 Check(Rows0("Items") == 5000, "Rows were lost by an import that can be canceled");
                 using (var session = TableEditorSession.Open(cs, "SQLSERVER", "dbo", "Items", countOnDemand: true))

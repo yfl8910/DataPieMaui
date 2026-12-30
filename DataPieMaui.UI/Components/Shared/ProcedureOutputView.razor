@@ -2,6 +2,17 @@
 @using DataPieCore
 @using DBUtil
 @using DataPieMaui.Services.Shared
+@if (Files != null)
+{
+    bool exporting = Files.Exporting == Output;
+    <div class="output-actions">
+        @if (Output.Messages.Count > 0) { <button type="button" data-copy-messages disabled="@(Files.Exporting != null)" @onclick="CopyAsync">@(Mine && Files.Copied ? L("Copied", "已复制") : L("Copy messages", "复制消息"))</button> }
+        @if (Output.Results.Any(Output.CanExport)) { <button type="button" data-export-results disabled="@(Files.Exporting != null)" @onclick="ExportAsync">@(exporting ? L("Exporting…", "正在导出…") : L("Export results to Excel", "导出结果到 Excel"))</button> }
+        @if (exporting && Files.CanCancel) { <button type="button" data-cancel-export @onclick="Files.Cancel">@L("Cancel export", "取消导出")</button> }
+        @if (Mine && Files.Path is { } path) { <span class="output-saved" role="status" title="@path">@L("Saved: ", "已导出：")@path</span><button type="button" data-open-results @onclick="Files.OpenAsync">@L("Open file", "打开文件")</button> }
+    </div>
+    @if (Mine && Files.Error is { } error) { <p class="callout danger" role="alert">@L(error)</p> }
+}
 @if (Output.Messages.Count > 0)
 {
     <p class="muted">@L("Messages", "消息")</p>
@@ -12,7 +23,7 @@
 {
     int number = i + 1;
     var result = Output.Results[i];
-    <p class="muted">@L($"Result {number} · {(result.Truncated ? "first " : "")}{Plural.Of(result.RowCount, "row")}", $"结果 {number} · {(result.Truncated ? "前 " : "")}{result.RowCount:N0} 行")@(result.TotalColumns > result.ColumnCount ? L($" · {result.ColumnCount:N0} of {result.TotalColumns:N0} columns", $" · 显示 {result.ColumnCount:N0} / {result.TotalColumns:N0} 列") : "")@(result.ValuesShortened ? L(" · long values shortened", " · 部分长值已截短") : "")</p>
+    <p class="muted">@L($"Result {number} · {RowsText(result).English}", $"结果 {number} · {RowsText(result).Chinese}")@(result.TotalColumns > result.ColumnCount ? L($" · {result.ColumnCount:N0} of {result.TotalColumns:N0} columns", $" · 显示 {result.ColumnCount:N0} / {result.TotalColumns:N0} 列") : "")@(result.ValuesShortened ? L(" · long values shortened", " · 部分长值已截短") : "")@(Output.CanExport(result) || result.ColumnCount == 0 ? "" : L(" · too large to export", " · 结果过大，无法导出"))</p>
     <div class="workspace-session procedure-result">
         <TableDataGrid TRow="int" Rows="@Enumerable.Range(0, result.RowCount)" ColumnCount="result.ColumnCount" CellText="result.FormatGridCell" CellIsNull="result.IsNull" EmptyText="@L("The query returned no rows.", "查询未返回数据。")">
             <ColumnHeader Context="column">@result.GetColumnName(column)</ColumnHeader>
@@ -22,4 +33,22 @@
 @if (Output.OmittedResults > 0) { <p class="muted">@L($"{Output.OmittedResults:N0} more results are not shown.", $"另有 {Output.OmittedResults:N0} 个结果未显示。")</p> }
 @code {
     [Parameter, EditorRequired] public ProcedureOutput Output { get; set; } = default!;
+    /// <summary>The name suggested for the exported file.</summary>
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public ProcedureOutputFiles? Files { get; set; }
+    /// <summary>Called when an export starts or ends.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private bool Mine => Files?.Last == Output;
+
+    private (string English, string Chinese) RowsText(QueryPreviewResult result) => !result.Truncated ? (Plural.Of(result.RowCount, "row"), $"{result.RowCount:N0} 行")
+        : Output.TotalRows(result) is { } total ? ($"first {result.RowCount:N0} of {total:N0} rows", $"前 {result.RowCount:N0} 行，共 {total:N0} 行")
+        : ("first " + Plural.Of(result.RowCount, "row"), $"前 {result.RowCount:N0} 行");
+    private async Task CopyAsync() { await Files!.CopyMessagesAsync(Output); await OnChanged.InvokeAsync(); }
+    private async Task ExportAsync()
+    {
+        // The names are chosen here, because the export runs on another thread.
+        string sheet = L("Result", "结果") + " ";
+        await Files!.ExportAsync(Output, Name, number => sheet + number, () => _ = OnChanged.InvokeAsync());
+        await OnChanged.InvokeAsync();
+    }
 }

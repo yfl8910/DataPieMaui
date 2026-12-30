@@ -10,6 +10,11 @@ internal static class DbCommandCancellation
     public static CancellationTokenRegistration Register(IDbCommand command, CancellationToken cancellation)
         => cancellation.Register(() => Interrupt(command));
 
+    /// <summary>The time limit of a command that may take long. A SQL Server command that the user can cancel has none.
+    /// For SQLite the limit is how long a command waits for a locked file, and zero would not wait at all.</summary>
+    public static int TimeLimit(IDbConnection connection, CancellationToken cancellation, int seconds)
+        => cancellation.CanBeCanceled && connection is Microsoft.Data.SqlClient.SqlConnection ? 0 : seconds;
+
     private static void Interrupt(IDbCommand command)
     {
         try

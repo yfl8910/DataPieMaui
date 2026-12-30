@@ -59,7 +59,7 @@ namespace DataPieCore
 
                 void CopyRows(TableStruct table)
                 {
-                    using var query = new SqlCommand(SelectRows(table), source) { CommandTimeout = QueryTimeoutSeconds };
+                    using var query = new SqlCommand(SelectRows(table), source) { CommandTimeout = DbCommandCancellation.TimeLimit(source, cancellation, QueryTimeoutSeconds) };
                     using var registration = DbCommandCancellation.Register(query, cancellation);
                     cancellation.ThrowIfCancellationRequested();
                     using var reader = SqlServerValueReader.Wrap(query.ExecuteReader(CommandBehavior.SequentialAccess), sequential: true);
@@ -95,7 +95,7 @@ namespace DataPieCore
             {
                 var (operation, chineseOperation) = currentTable == null
                     ? ("opening the SQL Server connection", "连接 SQL Server")
-                    : ($"reading table '{currentTable}' (query timeout: {QueryTimeoutSeconds}s)", $"读取表“{currentTable}”（查询时限 {QueryTimeoutSeconds} 秒）");
+                    : ($"reading table '{currentTable}'", $"读取表“{currentTable}”");
                 throw new RefusedOperationException($"Migration timed out while {operation}. No file was written. Run the migration again after resolving the timeout.",
                     $"迁移时{chineseOperation}超时，没有写入文件。请解决超时问题后重新迁移。", ex);
             }

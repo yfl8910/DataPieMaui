@@ -74,6 +74,7 @@ public static class DatabaseMessages
             4060 => $"无法打开数据库{First(" ")}：数据库不存在，或该账号无权访问。",
             -2 when message.StartsWith("Connection", StringComparison.OrdinalIgnoreCase) => "连接服务器超时。请检查服务器名称和网络，然后重试。",
             -2 => "执行超时，操作没有在规定时间内完成。",
+            1222 => "等待时间过长：其他连接一直锁定着需要的数据。请稍后重试。",
             _ when message.StartsWith("A transport-level error", StringComparison.Ordinal) => "与服务器的连接已中断。请检查网络，然后重新连接。",
             _ when message.Contains("error occurred during the login process", StringComparison.Ordinal) => "已连上服务器，但在登录过程中被断开。请检查用户名和密码，以及服务器是否允许 SQL Server 身份验证。",
             // Errors of the network or of the client: the number depends on the protocol, so the text decides too.

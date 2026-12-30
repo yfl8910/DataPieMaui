@@ -64,7 +64,7 @@ public sealed record ProcedureExecutionResult(int RowsAffected, int? ReturnValue
 
 public partial class SqlServerDbAccess
 {
-    // Procedures may run for hours. The user can cancel them.
+    // Seconds, for procedures that cannot be canceled.
     internal const int ProcedureTimeout = 100000;
 
     private static int Execute(SqlCommand command, ProcedureOutput? output, System.Threading.CancellationToken cancellation)
@@ -72,7 +72,7 @@ public partial class SqlServerDbAccess
         if (output == null) return DbCommandCancellation.ExecuteNonQuery(command, cancellation);
         void Receive(object sender, SqlInfoMessageEventArgs e) { foreach (SqlError message in e.Errors) output.AddMessage(message.Message); }
         command.Connection.InfoMessage += Receive;
-        try { return DbCommandCancellation.ExecuteReader(command, CommandBehavior.SequentialAccess, output.ReadAll, cancellation); }
+        try { return DbCommandCancellation.ExecuteReader(command, CommandBehavior.Default, output.ReadAll, cancellation); }
         finally { command.Connection.InfoMessage -= Receive; }
     }
 
@@ -102,7 +102,7 @@ public partial class SqlServerDbAccess
         DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
         if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new RefusedOperationException("Procedure parameters changed. Close and reopen the parameter window.", "存储过程的参数已改变，请关闭参数窗口后重新打开。");
         using var connection = new SqlConnection(ConnectionString);
-        using var command = new SqlCommand(QualifiedProcedureName(target), connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = ProcedureTimeout };
+        using var command = new SqlCommand(QualifiedProcedureName(target), connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = DbCommandCancellation.TimeLimit(connection, cancellation, ProcedureTimeout) };
         foreach (var value in values) command.Parameters.Add((SqlParameter)((ICloneable)value).Clone());
         string returnName = "@__DataPieReturn";
         while (expected.Any(p => p.Name.Equals(returnName, StringComparison.OrdinalIgnoreCase))) returnName += "_";

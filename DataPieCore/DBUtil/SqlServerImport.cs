@@ -48,7 +48,7 @@ public partial class SqlServerDbAccess
         using var bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.CheckConstraints, transaction)
         {
             DestinationTableName = destination,
-            BulkCopyTimeout = 600,
+            BulkCopyTimeout = DbCommandCancellation.TimeLimit(connection, cancellation, 600),
             EnableStreaming = true
         };
         AddColumnMappings(bulkCopy, reader, target.Writable);
@@ -57,6 +57,8 @@ public partial class SqlServerDbAccess
         try
         {
             if (cancellation.CanBeCanceled) LockForWriting(connection, transaction, destination, bulkCopy.BulkCopyTimeout, cancellation);
+            using var limit = new SqlCommand("SET LOCK_TIMEOUT " + LockWaitSeconds * 1000, connection, transaction);
+            limit.ExecuteNonQuery();
             Write(bulkCopy, values ?? reader, cancellation);
         }
         catch (Exception ex) when (Explain(ex, tableName, values) is { } explained) { throw explained; }
@@ -65,6 +67,9 @@ public partial class SqlServerDbAccess
         transaction.Commit();
         return rowsCopied;
     }
+
+    /// <summary>How long an import waits for rows that another connection locks. SqlBulkCopy cannot be canceled while it waits, so this must end by itself.</summary>
+    internal int LockWaitSeconds { get; set; } = 600;
 
     /// <summary>All columns of the table, those that can be written, and the rules for their values.</summary>
     private static (HashSet<string> Columns, HashSet<string> Writable, Dictionary<string, ImportRule> Rules) ReadImportTarget(

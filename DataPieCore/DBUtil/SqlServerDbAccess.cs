@@ -50,7 +50,7 @@ namespace DBUtil
                     for (int run = 0; run < batches[i].Repeat; run++)
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        using var cmd = new SqlCommand(batches[i].Text, (SqlConnection)conn) { CommandTimeout = 1000 };
+                        using var cmd = new SqlCommand(batches[i].Text, (SqlConnection)conn) { CommandTimeout = DbCommandCancellation.TimeLimit(conn, cancellation, 1000) };
                         int count;
                         try { count = DbCommandCancellation.ExecuteNonQuery(cmd, cancellation); }
                         catch (Exception ex) when (SqlErrorLocation.MarkLine(ex, strSql, batches[i], i + 1, batches.Count)) { throw; }
@@ -76,7 +76,7 @@ namespace DBUtil
         public IDataReader GetDataReader(string strSql, System.Threading.CancellationToken cancellation = default)
         {
             ConnectionAccess.EnsureQueryAllowed(ConnectionString, DatabaseTypes.SqlServer, strSql);
-            return OwnedDataReader.Open(this, strSql, 10000, cancellation);
+            return OwnedDataReader.Open(this, strSql, DbCommandCancellation.TimeLimit(conn, cancellation, 10000), cancellation);
         }
 
         public void Dispose() => conn.Dispose();
@@ -95,7 +95,7 @@ namespace DBUtil
             using var command = new SqlCommand(storedProcName, connection)
             {
                 CommandType = CommandType.StoredProcedure,
-                CommandTimeout = ProcedureTimeout
+                CommandTimeout = DbCommandCancellation.TimeLimit(connection, cancellation, ProcedureTimeout)
             };
             connection.Open();
             return Execute(command, output, cancellation);

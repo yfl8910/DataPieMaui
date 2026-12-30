@@ -70,7 +70,7 @@ internal static class QueryBatch
         long? changed = null;
         long? before = TotalChanges(connection);
         bool sequential = bounded && connection is Microsoft.Data.SqlClient.SqlConnection;
-        QueryPreview.Execute(connection, command, 1000, cancellation, (running, reader) =>
+        QueryPreview.Execute(connection, command, DbCommandCancellation.TimeLimit(connection, cancellation, QueryPreview.LongQuerySeconds), cancellation, (running, reader) =>
         {
             do
             {

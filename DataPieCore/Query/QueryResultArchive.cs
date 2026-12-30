@@ -8,6 +8,9 @@ using System.Threading;
 
 namespace DataPieCore;
 
+/// <summary>The result is larger than the space given to it.</summary>
+internal sealed class ResultTooLargeException() : Exception("The result is too large to save.");
+
 // A temporary, sequential snapshot of one query result; the original SQL is executed only once.
 public sealed class QueryResultArchive : IDisposable
 {
@@ -45,7 +48,8 @@ public sealed class QueryResultArchive : IDisposable
         catch { stream.Dispose(); throw; }
     }
     internal static QueryResultArchive Capture(IDataReader reader, int previewLimit,
-        Action<QueryPreviewResult>? previewReady, CancellationToken cancellation, out QueryPreviewResult? preview, bool bounded = false)
+        Action<QueryPreviewResult>? previewReady, CancellationToken cancellation, out QueryPreviewResult? preview, bool bounded = false,
+        long mostBytes = long.MaxValue)
     {
         if (previewReady != null && previewLimit < 1) throw new ArgumentOutOfRangeException(nameof(previewLimit));
         preview = null;
@@ -113,6 +117,8 @@ public sealed class QueryResultArchive : IDisposable
                 }
                 if (row != null) firstRows.Add(row);
                 archive.RowCount = checked(archive.RowCount + 1);
+                // The preview is complete before this ends.
+                if (preview != null && stream.Position > mostBytes) throw new ResultTooLargeException();
             }
             writer.Flush();
             if (previewLimit > 0) preview ??= MakePreview(false);
@@ -290,6 +296,17 @@ public sealed class QueryResultArchive : IDisposable
     }
 
     public void Dispose() { lock (gate) { if (disposed) return; disposed = true; stream.Dispose(); } }
+
+    /// <summary>Adds the rows to a workbook as one sheet.</summary>
+    internal void WriteSheet(ExcelExporter workbook, string name, ExcelStyle? style, CancellationToken cancellation)
+    {
+        using var readable = OpenReadStream();
+        using var input = new BinaryReader(readable, Encoding.UTF8, true);
+        using var archived = new ArchiveReader(input, columns, types, RowCount, binaryAsHex: false);
+        workbook.WriteSheet(name, new DBUtil.CancelableDataReader(archived, cancellation), ExcelExportOptions.For(style));
+    }
+
+    internal long SavedBytes => stream.Length;
 
     public void Export(string path, bool csv, ExcelStyle? style = null, CancellationToken cancellation = default)
     {
