@@ -13,6 +13,42 @@ internal static class TableEditorChecks
     {
         string path = Path.Combine(root, "editor.db"); SQLiteConnection.CreateFile(path);
         string cs = new SQLiteConnectionStringBuilder { DataSource = path, FailIfMissing = true }.ToString();
+        await test("A superseded editor count that finishes last cannot replace the current result", async () =>
+        {
+            foreach (bool onDemand in new[] { false, true })
+            {
+                var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var counter = new TableEditorRowCount(onDemand, (filter, cancellation) =>
+                {
+                    if (filter.Sql == "current") return 37;
+                    started.SetResult(cancellation);
+                    // Simulate a database that returns the old count even after cancellation.
+                    release.Task.GetAwaiter().GetResult();
+                    return 250;
+                });
+                var timeout = TimeSpan.FromSeconds(10);
+                int updates = 0;
+                counter.CountChanged += () => Interlocked.Increment(ref updates);
+                counter.SetPage(new SearchPredicate("obsolete", []), null, null);
+                var old = onDemand ? counter.RequestAsync() : counter.CountTask;
+                try
+                {
+                    var cancellation = await started.Task.WaitAsync(timeout);
+                    counter.SetPage(new SearchPredicate("current", []), null, 37);
+                    await counter.CountTask.WaitAsync(timeout);
+                    Check(cancellation.IsCancellationRequested && counter.CountKnown && counter.TotalRows == 37,
+                        "Changing the filter did not cancel its previous count and publish the current count");
+                }
+                finally
+                {
+                    release.TrySetResult();
+                    await old.WaitAsync(timeout);
+                }
+                Check(counter.CountKnown && !counter.CountPending && counter.CountError == null && counter.TotalRows == 37
+                    && updates == (onDemand ? 0 : 1), "An obsolete count changed the result or raised an update");
+            }
+        });
         await test("SQLite editor loads overlength and case-distinct records without inferred constraints", () =>
         {
             using var access = DBUtil.DbAccessFactory.Create(cs, "SQLITE");

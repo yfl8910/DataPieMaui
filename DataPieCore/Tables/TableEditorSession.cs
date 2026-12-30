@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
 using Microsoft.Data.SqlClient;
-using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using DBUtil;
 
@@ -13,30 +13,22 @@ namespace DataPieCore;
 // One editor is permanently bound to its original database and qualified table.
 public sealed class TableEditorSession : IDisposable
 {
-    private bool deferCount;
-    private bool countOnDemand;
-    private readonly object countGate = new();
-    private SearchPredicate countPredicate;
-    private System.Threading.CancellationTokenSource countCancellation;
-    private int countVersion;
-    private bool disposed;
-    public bool CountPending { get; private set; }
-    public bool CountKnown { get; private set; }
-    public string CountError { get; private set; }
-    public event Action CountChanged;
-    public Task CountTask { get; private set; } = Task.CompletedTask;
+    private readonly bool deferCount;
+    private readonly TableEditorRowCount rowCount;
+    public bool CountPending => rowCount.CountPending;
+    public bool CountKnown => rowCount.CountKnown;
+    public string CountError => rowCount.CountError;
+    public event Action CountChanged
+    {
+        add => rowCount.CountChanged += value;
+        remove => rowCount.CountChanged -= value;
+    }
+    public Task CountTask => rowCount.CountTask;
     private readonly string connectionString, databaseType, destination;
     private readonly HashSet<string> keys;
+    private readonly TableEditorPageReader pageReader;
+    private TableEditorPage currentPage;
     private string sqliteRowId;
-    private long? sqliteSchemaVersion;
-    private readonly string rowIdAlias = "__editor_" + Guid.NewGuid().ToString("N");
-    private readonly Dictionary<DataRow, object> rowIds = new();
-    // SQLite keeps dates and decimals in several forms that read as the same value. The stored form finds the record again.
-    private IReadOnlyList<string> storedColumns = Array.Empty<string>();
-    private readonly Dictionary<DataRow, Dictionary<string, object>> storedValues = new();
-    private readonly Dictionary<string, (string SqlType, bool ReadOnly, int Size)> metadata = new();
-    private readonly HashSet<string> insertable = new(StringComparer.Ordinal);
-    private readonly HashSet<string> defaults;
     public string TableName { get; }
     private readonly string sourceTableName;
     private readonly string sourceSchema;
@@ -53,16 +45,16 @@ public sealed class TableEditorSession : IDisposable
     }
     public const int PageSize = 100;
     public bool IsSqlServer => databaseType == DatabaseTypes.SqlServer;
-    public DataTable Data { get; private set; } = new();
-    public int Page { get; private set; }
-    public bool HasNext { get; private set; }
-    public long TotalRows { get; private set; }
+    public DataTable Data => currentPage.Rows;
+    public int Page => currentPage.Number;
+    public bool HasNext => currentPage.HasNext;
+    public long TotalRows => rowCount.TotalRows;
     public string? SearchColumn { get; private set; }
     public IReadOnlyList<SearchCondition> Conditions { get; private set; } = Array.Empty<SearchCondition>();
     public AnalysisFilterConfig AdvancedFilters { get; private set; }
     public bool IsSearchable(string column) => Data.Columns.Contains(column)
-        && Comparable(Data.Columns[column].DataType) && Data.Columns[column].DataType != typeof(byte[])
-        && (!metadata.TryGetValue(column, out var field) || !Unsupported(field.SqlType));
+        && TableEditorPageReader.Comparable(Data.Columns[column].DataType) && Data.Columns[column].DataType != typeof(byte[])
+        && (!Metadata.TryGetValue(column, out var field) || !Unsupported(field.SqlType));
     public IReadOnlyList<AnalysisFilterField> FilterFields => Data.Columns.Cast<DataColumn>().Where(c => IsSearchable(c.ColumnName))
         .Select(c => new AnalysisFilterField(c.ColumnName, FilterKind(c.DataType))).ToArray();
     public static string FilterKind(Type type) => type == typeof(DateTime) || type == typeof(DateTimeOffset) ? "Date" : type == typeof(bool) ? "Boolean" : type == typeof(Guid) ? "Guid" : type == typeof(TimeSpan) ? "Time" : type == typeof(string) ? "Text" : "Number";
@@ -81,12 +73,12 @@ public sealed class TableEditorSession : IDisposable
     public string ChineseIdentityNotice => sqliteRowId != null ? "使用 SQLite rowid 和原始值定位记录。"
         : keys.Count > 0 ? "使用键和原始值定位记录。"
         : "此表没有唯一键，将使用可比较的原始值定位记录。更改匹配零条或多条记录时将回滚。";
-    private const string ClrType = "clr", WideDecimal = "wide decimal";
-    private static bool Unsupported(string sqlType) => sqlType is "xml" or "sql_variant" or ClrType or WideDecimal;
-    private bool CanCompare(DataColumn column) => Comparable(column.DataType)
-        && (!metadata.TryGetValue(column.ColumnName, out var info) || !Unsupported(info.SqlType));
+    private IReadOnlyDictionary<string, (string SqlType, bool ReadOnly, int Size)> Metadata => currentPage.Fields;
+    private static bool Unsupported(string sqlType) => sqlType is "xml" or "sql_variant" or TableEditorPageReader.ClrType or TableEditorPageReader.WideDecimal;
+    private bool CanCompare(DataColumn column) => TableEditorPageReader.Comparable(column.DataType)
+        && (!Metadata.TryGetValue(column.ColumnName, out var info) || !Unsupported(info.SqlType));
     private string Quote(string name) => SqlQueryBuilder.QuoteIdentifier(name, databaseType);
-    private TableEditorSession(string connectionString, string databaseType, TableStruct table)
+    private TableEditorSession(string connectionString, string databaseType, TableStruct table, bool deferCount, bool countOnDemand)
     {
         this.connectionString = connectionString;
         ConnectionReadOnly = ConnectionAccess.IsReadOnly(connectionString, databaseType);
@@ -94,9 +86,16 @@ public sealed class TableEditorSession : IDisposable
         sourceSchema = table.TableSchemaName;
         this.databaseType = databaseType;
         keys = table.Columns.Where(c => c.IsPrimaryKey).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        defaults = table.Columns.Where(c => !string.IsNullOrEmpty(c.Default)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        currentPage = new TableEditorPage(new DataTable())
+        {
+            Defaults = table.Columns.Where(c => !string.IsNullOrEmpty(c.Default)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal)
+        };
         TableName = table.FullName;
         destination = SqlQueryBuilder.QuoteTable(table.TableSchemaName, table.Name, databaseType);
+        this.deferCount = deferCount || countOnDemand;
+        rowCount = new(countOnDemand, (filter, cancellation) => TableEditorRowCount.Read(connectionString, databaseType, destination, filter, cancellation));
+        FindLocator(table);
+        pageReader = new(connectionString, databaseType, destination, sourceTableName, keys, sqliteRowId);
     }
 
     public static TableEditorSession Open(string connectionString, string databaseType, string schema, string name,
@@ -105,12 +104,9 @@ public sealed class TableEditorSession : IDisposable
         using var access = DbAccessFactory.Create(connectionString, databaseType);
         var table = (access is SqlServerDbAccess sqlServer ? sqlServer.ReadTable(schema, name) : ((SQLiteDbAccess)access).ReadTable(name))
             ?? throw new RefusedOperationException("The selected table is no longer available. Refresh the table list.", "所选的表已不存在，请刷新表列表。");
-        var editor = new TableEditorSession(connectionString, databaseType, table);
-        editor.deferCount = deferCount || countOnDemand;
-        editor.countOnDemand = countOnDemand;
-        editor.FindLocator(table);
-        editor.LoadPage(0);
-        return editor;
+        var editor = new TableEditorSession(connectionString, databaseType, table, deferCount, countOnDemand);
+        try { editor.LoadPage(0); return editor; }
+        catch { editor.Dispose(); throw; }
     }
 
     private void FindLocator(TableStruct table)
@@ -143,25 +139,25 @@ public sealed class TableEditorSession : IDisposable
     }
 
     // When loading is canceled, the current rows and search stay as they are.
-    public void LoadPage(int page, System.Threading.CancellationToken cancellation = default)
+    public void LoadPage(int page, CancellationToken cancellation = default)
         => LoadPage(page, Conditions, AdvancedFilters, cancellation: cancellation);
 
-    public void NavigateToPage(int page, System.Threading.CancellationToken cancellation = default)
+    public void NavigateToPage(int page, CancellationToken cancellation = default)
         => LoadPage(page, Conditions, AdvancedFilters, refreshCount: false, cancellation);
 
-    public void Search(IReadOnlyList<SearchCondition> conditions, System.Threading.CancellationToken cancellation = default)
+    public void Search(IReadOnlyList<SearchCondition> conditions, CancellationToken cancellation = default)
         => LoadPage(0, conditions.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray(), null, cancellation: cancellation);
-    public void SearchAdvanced(AnalysisFilterConfig config, System.Threading.CancellationToken cancellation = default)
+    public void SearchAdvanced(AnalysisFilterConfig config, CancellationToken cancellation = default)
         => LoadPage(0, Array.Empty<SearchCondition>(), AnalysisFilters.Snapshot(config), cancellation: cancellation);
     public void ValidateAdvanced(AnalysisFilterConfig config) => BuildPredicate(Array.Empty<SearchCondition>(), config);
 
     private SearchColumn ResolveSearchColumn(string name)
     {
         if (string.IsNullOrEmpty(name) || !IsSearchable(name)) throw new InvalidInputException("Select a searchable column: " + name, "此字段不能搜索：" + name);
-        string expression = databaseType == DatabaseTypes.SqlServer && metadata.TryGetValue(name, out var field) && field.SqlType is "text" or "ntext"
+        string expression = databaseType == DatabaseTypes.SqlServer && Metadata.TryGetValue(name, out var field) && field.SqlType is "text" or "ntext"
             ? "CONVERT(nvarchar(max)," + Quote(name) + ")" : Quote(name);
         bool time = databaseType == DatabaseTypes.SQLite && Data.Columns[name].DataType == typeof(string)
-            && metadata.TryGetValue(name, out var stored) && SQLiteDbAccess.DateColumn(stored.SqlType) == true;
+            && Metadata.TryGetValue(name, out var stored) && SQLiteDbAccess.DateColumn(stored.SqlType) == true;
         return new SearchColumn(name, Data.Columns[name].DataType, expression, TimeText: time);
     }
     private SearchPredicate BuildPredicate(IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig config)
@@ -172,7 +168,7 @@ public sealed class TableEditorSession : IDisposable
     }
 
     // Export every row matching the applied search, independently of the current page.
-    public void ExportExcel(string path, ExcelStyle? style = null, System.Threading.CancellationToken cancellation = default)
+    public void ExportExcel(string path, ExcelStyle? style = null, CancellationToken cancellation = default)
     {
         var predicate = BuildPredicate(Conditions, AdvancedFilters);
         path = System.IO.Path.GetFullPath(path);
@@ -205,355 +201,35 @@ public sealed class TableEditorSession : IDisposable
     }
 
     private void LoadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount = true,
-        System.Threading.CancellationToken cancellation = default)
-    {
-        try
-        {
-            try { ReadPage(page, conditions, advanced, refreshCount, cancellation); }
-            catch (OverflowException) when (databaseType == DatabaseTypes.SqlServer && !wideDecimalsAsText)
-            {
-                // A table column holds one type, so decimals beyond System.Decimal are shown as read-only text.
-                wideDecimalsAsText = true;
-                ReadPage(page, conditions, advanced, refreshCount, cancellation);
-            }
-        }
-        catch (Exception ex) when (cancellation.IsCancellationRequested && ex is not OperationCanceledException)
-        {
-            throw new OperationCanceledException("Loading canceled.", ex, cancellation);
-        }
-    }
-
-    private bool wideDecimalsAsText;
-
-    /// <summary>The fields of a page that is being read. They replace the current ones when the page is complete.</summary>
-    private sealed class PageFields
-    {
-        public readonly Dictionary<string, (string SqlType, bool ReadOnly, int Size)> Info = new();
-        public readonly HashSet<string> Insertable = new(StringComparer.Ordinal);
-    }
-
-    private void ReadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount,
-        System.Threading.CancellationToken cancellation)
+        CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         if (page < 0) throw new ArgumentOutOfRangeException(nameof(page));
-        long offset = checked((long)page * PageSize);
-        using var access = DbAccessFactory.Create(connectionString, databaseType);
-        access.conn.Open();
-        using var command = access.conn.CreateCommand();
-        command.CommandTimeout = 30;
-        using var interrupter = new DbCommandCancellation.Interrupter(command, cancellation);
-        bool sqlite = databaseType == DatabaseTypes.SQLite;
-        long? schemaVersion = null;
-        if (sqlite)
-        {
-            // This cookie changes on DDL, letting ordinary paging reuse metadata across connections.
-            command.CommandText = "PRAGMA main.schema_version";
-            schemaVersion = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-        }
-        List<Column> schemaColumns = null;
-        List<Column> SchemaColumns() => schemaColumns ??= SQLiteDbAccess.ReadSchemaColumns(access.conn, sourceTableName);
         var predicate = BuildPredicate(conditions, advanced);
-        SearchConditions.Bind(command, predicate.Parameters);
-        string filter = predicate.Sql.Length == 0 ? "" : " WHERE " + predicate.Sql;
-        string order = sqliteRowId != null ? Quote(sqliteRowId) : keys.Count > 0 ? string.Join(",", keys.Select(Quote)) : "(SELECT NULL)";
-        long totalRows = TotalRows;
-        if (refreshCount && !deferCount)
-        {
-            command.CommandText = $"SELECT {(sqlite ? "COUNT(*)" : "COUNT_BIG(*)")} FROM {destination}{filter}";
-            totalRows = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-        }
-        bool backwards = false;
-        if (!refreshCount && Math.Abs((long)page - Page) == 1 && SeekFrom(command, previous: page < Page) is { } seek)
-        {
-            filter = (predicate.Sql.Length == 0 ? " WHERE " : " WHERE (" + predicate.Sql + ") AND ") + "(" + seek.Boundary + ")";
-            order = seek.Order;
-            backwards = page < Page;
-            offset = 0;
-        }
-        var stored = !sqlite ? Array.Empty<string>() : schemaVersion == sqliteSchemaVersion ? storedColumns : ReadStoredColumns(SchemaColumns());
-        // Without its column type a value is returned as it is stored.
-        string projection = string.Concat((sqliteRowId == null ? Array.Empty<string>() : new[] { $"{Quote(sqliteRowId)} AS {Quote(rowIdAlias)}," })
-            .Concat(stored.Select((name, i) => $"+{Quote(name)} AS {Quote(StoredAlias(i))},"))) + "*";
-        command.CommandText = sqlite
-            ? $"SELECT {projection} FROM {destination}{filter} ORDER BY {order} LIMIT {PageSize + 1} OFFSET {offset}"
-            : $"SELECT * FROM {destination}{filter} ORDER BY {order} OFFSET {offset} ROWS FETCH NEXT {PageSize + 1} ROWS ONLY";
-        using var reader = SqlServerValueReader.Wrap(command.ExecuteReader(CommandBehavior.KeyInfo), wideDecimalsAsText: wideDecimalsAsText);
-        // Null keeps the fields of the current page.
-        var fields = sqlite && !refreshCount && schemaVersion == sqliteSchemaVersion && HasCurrentColumns(reader) ? null : ReadFields(reader);
-        var next = ReadRows(reader, keepNullable: fields == null);
-        reader.Close();
-        if (sqlite && fields != null) ReadSQLiteColumns(SchemaColumns(), next, fields);
-        // From here on the new page replaces the current one.
-        cancellation.ThrowIfCancellationRequested();
+        var next = pageReader.Read(page, currentPage, predicate, refreshCount, readExactCount: refreshCount && !deferCount, cancellation);
+        var previous = currentPage;
+        currentPage = next;
+        previous.Rows.Dispose();
 
-        bool hasNext = next.Rows.Count > PageSize;
-        if (hasNext) next.Rows.RemoveAt(PageSize);
-        if (backwards)
-        {
-            next = Reversed(next);
-            hasNext = true;
-        }
-        ShowRows(next, stored);
-        if (fields != null)
-        {
-            metadata.Clear(); foreach (var entry in fields.Info) metadata.Add(entry.Key, entry.Value);
-            insertable.Clear(); insertable.UnionWith(fields.Insertable);
-        }
-        sqliteSchemaVersion = schemaVersion;
-        Page = page; HasNext = hasNext;
-        if (!deferCount) TotalRows = totalRows;
         Conditions = conditions.ToArray();
         AdvancedFilters = AnalysisFilters.Snapshot(advanced);
         SearchColumn = Conditions.FirstOrDefault()?.Column;
         if (refreshCount)
-        {
-            if (deferCount) ResetCount(predicate, page == 0 && !hasNext ? next.Rows.Count : null);
-            else CountKnown = true;
-        }
+            rowCount.SetPage(predicate, next.ExactTotal, page == 0 && !next.HasNext ? next.Rows.Rows.Count : null);
     }
 
-    /// <summary>
-    /// For the page next to the current one: the condition and order that start at its first or last row, which is faster than
-    /// skipping rows. Null when the key cannot be compared exactly. Binds the key values to the command.
-    /// </summary>
-    private (string Boundary, string Order)? SeekFrom(IDbCommand command, bool previous)
-    {
-        if (Data.Rows.Count == 0) return null;
-        bool sqlite = databaseType == DatabaseTypes.SQLite;
-        var edge = Data.Rows[previous ? 0 : Data.Rows.Count - 1];
-        var seekKeys = sqliteRowId != null ? new[] { sqliteRowId } : keys.ToArray();
-        var boundaries = seekKeys.Select(key => sqliteRowId != null ? rowIds[edge]
-            : Data.Columns.Contains(key) ? edge[key] : null).ToArray();
-        // Temporal and floating-point keys keep OFFSET paging until their exact provider
-        // parameter types/precision can be preserved. Never round a seek boundary.
-        bool usable = seekKeys.Length > 0 && !seekKeys.Any(key => metadata.TryGetValue(key, out var field) && field.SqlType == WideDecimal)
-            && boundaries.All(value => value is byte or short or int or long or decimal or string or Guid)
-            && (sqliteRowId != null || seekKeys.All(key => !Data.Columns[key].AllowDBNull
-                || (sqlite && keys.Count == 1 && metadata.TryGetValue(key, out var info) && info.SqlType == "integer")));
-        if (!usable) return null;
-
-        var parameters = boundaries.Select((value, i) => new SearchParameter("@pageBoundary" + i, value)).ToArray();
-        SearchConditions.Bind(command, parameters);
-        string comparison = previous ? " < " : " > ";
-        string boundary;
-        if (sqlite && seekKeys.Length > 1)
-        {
-            // SQLite can seek into a composite index using a row-value comparison.
-            boundary = "(" + string.Join(",", seekKeys.Select(Quote)) + ")" + comparison
-                + "(" + string.Join(",", parameters.Select(p => p.Name)) + ")";
-        }
-        else
-        {
-            // Lexicographic comparison in the same order as ORDER BY.
-            var branches = seekKeys.Select((key, i) => "(" + string.Join(" AND ",
-                seekKeys.Take(i).Select((earlier, j) => Quote(earlier) + " = " + parameters[j].Name)
-                    .Append(Quote(key) + comparison + parameters[i].Name)) + ")");
-            boundary = string.Join(" OR ", branches);
-        }
-        return (boundary, string.Join(",", seekKeys.Select(key => Quote(key) + (previous ? " DESC" : " ASC"))));
-    }
-
-    private bool HasCurrentColumns(IDataReader reader)
-    {
-        int firstColumn = Enumerable.Range(0, reader.FieldCount).TakeWhile(i => IsHelper(reader.GetName(i))).Count();
-        return reader.FieldCount == Data.Columns.Count + firstColumn
-            && Data.Columns.Cast<DataColumn>().Select((column, i) => (column, Index: i + firstColumn))
-                .All(item => item.column.ColumnName == reader.GetName(item.Index) && item.column.DataType == reader.GetFieldType(item.Index));
-    }
-
-    private PageFields ReadFields(IDataReader reader)
-    {
-        bool sqlite = databaseType == DatabaseTypes.SQLite;
-        var fields = new PageFields();
-        using var schema = reader.GetSchemaTable();
-        for (int i = 0; i < reader.FieldCount; i++)
-        {
-            string name = reader.GetName(i);
-            if (IsHelper(name)) continue;
-            DataRow info = schema.Rows[i];
-            bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
-            string type = sqlite ? reader.GetDataTypeName(i).ToLowerInvariant() : SqlServerValueReader.IsClrType(reader.GetDataTypeName(i)) ? ClrType
-                : reader is SqlServerValueReader values && values.IsWideDecimal(i) ? WideDecimal : reader.GetDataTypeName(i).ToLowerInvariant();
-            var fieldType = reader.GetFieldType(i);
-            bool readOnly = Flag("IsReadOnly") || Flag("IsExpression") || Flag("IsAutoIncrement")
-                || type is "timestamp" or "rowversion" or WideDecimal || !Comparable(fieldType) || fieldType == typeof(byte[]);
-            if (!readOnly) fields.Insertable.Add(name);
-            fields.Info.Add(name, (type, readOnly || keys.Contains(name), sqlite ? 0 : Convert.ToInt32(info["ColumnSize"])));
-        }
-        return fields;
-    }
-
-    private DataTable ReadRows(IDataReader reader, bool keepNullable)
-    {
-        var next = new DataTable();
-        try
-        {
-            if (databaseType != DatabaseTypes.SQLite) { next.Load(reader); return next; }
-            // DataTable.Load imports provider constraints, including VARCHAR(n) lengths
-            // and key comparisons that need not match SQLite's rules. Preserve every row.
-            for (int i = 0; i < reader.FieldCount; i++) 
-            {
-                string name = reader.GetName(i);
-                next.Columns.Add(name, IsHelper(name) && name != rowIdAlias ? typeof(object) : reader.GetFieldType(i));
-            }
-            while (reader.Read())
-            {
-                var values = new object[reader.FieldCount];
-                reader.GetValues(values);
-                next.Rows.Add(values);
-            }
-            if (keepNullable)
-                foreach (DataColumn column in Data.Columns)
-                    next.Columns[column.ColumnName].AllowDBNull = column.AllowDBNull;
-            return next;
-        }
-        catch { next.Dispose(); throw; }
-    }
-
-    // SQLite's reader schema does not mark generated table columns read-only, and has no defaults or nullability.
-    private void ReadSQLiteColumns(List<Column> columns, DataTable next, PageFields fields)
-    {
-        foreach (var column in columns)
-        {
-            if (next.Columns.Contains(column.Name)) next.Columns[column.Name].AllowDBNull = column.IsNullable;
-            if (string.IsNullOrEmpty(column.Default)) defaults.Remove(column.Name);
-            else defaults.Add(column.Name);
-            if (column.IsComputed && fields.Info.TryGetValue(column.Name, out var info)) fields.Info[column.Name] = info with { ReadOnly = true };
-            if (column.IsComputed || column.IsIdentity) fields.Insertable.Remove(column.Name);
-        }
-    }
-
-    private static DataTable Reversed(DataTable rows)
-    {
-        var ascending = rows.Clone();
-        for (int i = rows.Rows.Count - 1; i >= 0; i--) ascending.ImportRow(rows.Rows[i]);
-        rows.Dispose();
-        return ascending;
-    }
-
-    private string StoredAlias(int index) => rowIdAlias + "_" + index;
-    private bool IsHelper(string column) => column.StartsWith(rowIdAlias, StringComparison.Ordinal);
-
-    // Text, whole numbers and binary data have one form only.
-    private static IReadOnlyList<string> ReadStoredColumns(List<Column> columns)
-        => columns.Where(column => new[] { "DATE", "TIME", "DEC", "NUM", "REAL", "FLOA", "DOUB", "MONEY", "CURR" }.Any(part => column.Type.Contains(part, StringComparison.OrdinalIgnoreCase)))
-            .Select(column => column.Name).ToArray();
-
-    // Keeps the rowids and stored values aside and shows the rows.
-    private void ShowRows(DataTable next, IReadOnlyList<string> stored)
-    {
-        rowIds.Clear();
-        storedValues.Clear();
-        storedColumns = stored;
-        if (stored.Count > 0)
-        {
-            foreach (DataRow row in next.Rows)
-                storedValues.Add(row, stored.Select((name, i) => (name, Value: row[StoredAlias(i)])).ToDictionary(item => item.name, item => item.Value));
-            for (int i = 0; i < stored.Count; i++) next.Columns.Remove(StoredAlias(i));
-        }
-        if (sqliteRowId != null)
-        {
-            foreach (DataRow row in next.Rows) rowIds.Add(row, row[rowIdAlias]);
-            next.PrimaryKey = Array.Empty<DataColumn>();
-            next.Constraints.Clear();
-            next.Columns.Remove(rowIdAlias);
-        }
-        next.AcceptChanges();
-        Data.Dispose(); Data = next;
-    }
-
-    private void ResetCount(SearchPredicate predicate, int? firstPageTotal)
-    {
-        lock (countGate)
-        {
-            if (disposed) return;
-            if (!countOnDemand)
-            {
-                StartCount(predicate.Sql, predicate.Parameters);
-                return;
-            }
-            countVersion++;
-            countCancellation?.Cancel();
-            countCancellation = null;
-            countPredicate = predicate;
-            CountTask = Task.CompletedTask;
-            CountPending = false;
-            CountKnown = firstPageTotal.HasValue;
-            CountError = null;
-            TotalRows = firstPageTotal.GetValueOrDefault();
-        }
-    }
-
-    public Task RequestCountAsync()
-    {
-        lock (countGate)
-        {
-            if (!disposed && countOnDemand && !CountKnown && !CountPending && countPredicate != null)
-                StartCount(countPredicate.Sql, countPredicate.Parameters);
-            return CountTask;
-        }
-    }
-
-    // Called with countGate held so a request always uses the current filter.
-    private void StartCount(string predicate, IReadOnlyList<SearchParameter> parameters)
-    {
-        countCancellation?.Cancel();
-        var cancellation = new System.Threading.CancellationTokenSource();
-        countCancellation = cancellation;
-        int version = ++countVersion;
-        CountKnown = false; CountPending = true; CountError = null;
-        CountTask = Task.Run(() =>
-        {
-            long? total = null; string error = null;
-            try
-            {
-                cancellation.Token.ThrowIfCancellationRequested();
-                using var access = DbAccessFactory.Create(connectionString, databaseType);
-                access.conn.Open();
-                using var command = access.conn.CreateCommand();
-                command.CommandTimeout = 30;
-                command.CommandText = $"SELECT {(databaseType == DatabaseTypes.SqlServer ? "COUNT_BIG(*)" : "COUNT(*)")} FROM {destination}"
-                    + (predicate.Length == 0 ? "" : " WHERE " + predicate);
-                SearchConditions.Bind(command, parameters);
-                using var registration = DbCommandCancellation.Register(command, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                total = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-            }
-            catch (Exception ex) { if (!cancellation.IsCancellationRequested) error = ex.Message; }
-            finally
-            {
-                bool publish;
-                lock (countGate)
-                {
-                    publish = !disposed && version == countVersion && !cancellation.IsCancellationRequested;
-                    if (publish)
-                    {
-                        CountPending = false; CountKnown = total.HasValue; CountError = error;
-                        if (total.HasValue) TotalRows = total.Value;
-                        countCancellation = null;
-                    }
-                }
-                cancellation.Dispose();
-                if (publish) CountChanged?.Invoke();
-            }
-        });
-    }
+    public Task RequestCountAsync() => rowCount.RequestAsync();
 
     public void Dispose()
     {
-        lock (countGate)
-        {
-            disposed = true; countVersion++;
-            countCancellation?.Cancel(); countCancellation = null;
-        }
+        rowCount.Dispose();
         Data.Dispose();
     }
 
-    public bool IsEditable(string column) => CanEdit && metadata.TryGetValue(column, out var info) && !info.ReadOnly;
+    public bool IsEditable(string column) => CanEdit && Metadata.TryGetValue(column, out var info) && !info.ReadOnly;
     public bool IsPrimaryKey(string column) => keys.Contains(column);
-    public bool IsInsertable(string column) => CanInsert && insertable.Contains(column);
-    public bool HasDefault(string column) => defaults.Contains(column);
+    public bool IsInsertable(string column) => CanInsert && currentPage.Insertable.Contains(column);
+    public bool HasDefault(string column) => currentPage.Defaults.Contains(column);
     public bool IsRequiredForInsert(string column) => IsInsertable(column) && !HasDefault(column)
         && (!Data.Columns[column].AllowDBNull || keys.Contains(column));
     public object Parse(string column, string text, bool isNull, bool forInsert = false)
@@ -569,13 +245,13 @@ public sealed class TableEditorSession : IDisposable
         if (type == typeof(string))
         {
             // Encrypted files return dates as text. A date that cannot be read later is refused like in other files.
-            if (databaseType == DatabaseTypes.SQLite && SQLiteDbAccess.DateColumn(metadata[column].SqlType) != null)
+            if (databaseType == DatabaseTypes.SQLite && SQLiteDbAccess.DateColumn(Metadata[column].SqlType) != null)
             {
                 if (string.IsNullOrWhiteSpace(text) && dataColumn.AllowDBNull) return DBNull.Value;
-                try { return SQLiteDbAccess.ReadableDate(text, metadata[column].SqlType); }
+                try { return SQLiteDbAccess.ReadableDate(text, Metadata[column].SqlType); }
                 catch (FieldValueException ex) { throw new FieldValueException($"{column}: {ex.Message}", $"{column}：{ex.ChineseMessage}", ex); }
             }
-            int max = metadata[column].Size;
+            int max = Metadata[column].Size;
             if (max > 0 && text.Length > max) throw new RefusedOperationException($"{column}: length {text.Length} exceeds {max}.", $"{column}：长度为 {text.Length}，超过上限 {max}。");
             return text;
         }
@@ -642,9 +318,9 @@ public sealed class TableEditorSession : IDisposable
             try { return SQLiteTextColumns.Fit(value, type); }
             catch (RefusedOperationException ex) { throw new RefusedOperationException($"{column}: {ex.Message}", $"{column}：{ex.ChineseMessage}", ex); }
         }
-        if (databaseType != DatabaseTypes.SQLite || SQLiteDbAccess.DateColumn(metadata[column].SqlType) != false) return value;
+        if (databaseType != DatabaseTypes.SQLite || SQLiteDbAccess.DateColumn(Metadata[column].SqlType) != false) return value;
         return SQLiteDays.Fit(value, () => before is string text && SQLiteDays.AsDay(text) != null ? text.Length > 10
-            : SQLiteDays.HaveTime(command.Connection, command.Transaction, destination, Quote(column), metadata[column].SqlType));
+            : SQLiteDays.HaveTime(command.Connection, command.Transaction, destination, Quote(column), Metadata[column].SqlType));
     }
 
     private IDbAccess OpenForWriting()
@@ -664,7 +340,7 @@ public sealed class TableEditorSession : IDisposable
     private string AddParameter(IDbCommand command, string column, object value)
     {
         var parameter = command.AddParameter("@p" + command.Parameters.Count, value);
-        if (parameter is SqlParameter sql && Enum.TryParse<SqlDbType>(metadata[column].SqlType, true, out var type))
+        if (parameter is SqlParameter sql && Enum.TryParse<SqlDbType>(Metadata[column].SqlType, true, out var type))
             sql.SqlDbType = type switch { SqlDbType.Text => SqlDbType.VarChar, SqlDbType.NText => SqlDbType.NVarChar, SqlDbType.Image => SqlDbType.VarBinary, _ => type };
         return parameter.ParameterName;
     }
@@ -679,7 +355,7 @@ public sealed class TableEditorSession : IDisposable
             using var command = access.conn.Command("", transaction);
             command.CommandTimeout = 30;
             string Parameter(string column, object value) => AddParameter(command, column, value);
-            var stored = storedValues.GetValueOrDefault(original);
+            var stored = currentPage.StoredValues.GetValueOrDefault(original);
             string assignments = changes == null ? "" : string.Join(",", changes.Select(c => Quote(c.Key) + "=" + Parameter(c.Key, StoredForm(command, c.Key, c.Value, stored?.GetValueOrDefault(c.Key), textColumns))));
             // Compare the entire original row, including rowversion. Any conflict rolls back the batch.
             string predicate = string.Join(" AND ", Data.Columns.Cast<DataColumn>().Where(CanCompare).Select(c =>
@@ -689,7 +365,7 @@ public sealed class TableEditorSession : IDisposable
                 if (original.IsNull(c)) return Quote(c.ColumnName) + " IS NULL";
                 string value = Parameter(c.ColumnName, original[c]);
                 // SQL Server cannot compare the old text, ntext and image types directly.
-                string legacy = databaseType != DatabaseTypes.SqlServer ? null : metadata[c.ColumnName].SqlType switch
+                string legacy = databaseType != DatabaseTypes.SqlServer ? null : Metadata[c.ColumnName].SqlType switch
                     { "text" => "varchar(max)", "ntext" => "nvarchar(max)", "image" => "varbinary(max)", _ => null };
                 string field = legacy == null ? Quote(c.ColumnName) : $"CONVERT({legacy},{Quote(c.ColumnName)})";
                 if (c.DataType == typeof(string))
@@ -700,7 +376,7 @@ public sealed class TableEditorSession : IDisposable
             }));
             if (sqliteRowId != null)
             {
-                if (!rowIds.TryGetValue(original, out var id)) throw new RefusedOperationException("Refresh before editing this record.", "请先刷新，再编辑这条记录。");
+                if (!currentPage.RowIds.TryGetValue(original, out var id)) throw new RefusedOperationException("Refresh before editing this record.", "请先刷新，再编辑这条记录。");
                 command.AddParameter("@rowId", id);
                 predicate = Quote(sqliteRowId) + "=@rowId" + (predicate.Length > 0 ? " AND " + predicate : "");
             }
@@ -711,8 +387,4 @@ public sealed class TableEditorSession : IDisposable
         }
         transaction.Commit();
     }
-    private static bool Comparable(Type type) => type == typeof(string) || type == typeof(byte[]) || type == typeof(Guid)
-        || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
-        || type == typeof(bool) || type == typeof(byte) || type == typeof(short) || type == typeof(int) || type == typeof(long)
-        || type == typeof(float) || type == typeof(double) || type == typeof(decimal);
 }
