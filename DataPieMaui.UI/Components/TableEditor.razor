@@ -41,7 +41,7 @@
         <ColumnHeader Context="column">@Session.Data.Columns[column].ColumnName</ColumnHeader>
         <LeadingCell Context="row"><input type="checkbox" aria-label="@L("Select record", "选择记录")" checked="@selected.Contains(row)" @onchange="e => Select(row, e.Value is true)" disabled="@(Session.IsBusy || DialogOpen)" /></LeadingCell>
     </TableDataGrid>
-    <footer><span role="status" style="white-space:pre-wrap">@(message is { } reported ? L(reported.English, reported.Chinese) : InitialMessage)</span>
+    <footer><span role="status" style="white-space:pre-wrap">@StatusMessage</span>
         @if (exported != null && message == exported.Value.Message)
         {
             <span class="exported-actions">
@@ -72,7 +72,7 @@
             <div class="dialog-header"><h2 id="editor-dialog-title">@L("Import file", "导入文件")</h2><button aria-label="@L("Close dialog", "关闭对话框")" data-dialog-close @onclick="RequestClose" disabled="@Session.IsBusy">×</button></div>
             <div class="dialog-body">
                 <p>@ConnectionLabel</p>
-                <TableImportView Form="import!.Options" Disabled="Session.IsBusy" OnComplete="CompleteImportAsync" CanStop="CanStop" OnStop="Stop" />
+                <TableImportView Form="import!.Options" Disabled="Session.IsBusy" ResumeBatch="import.HasPendingBatch" OnComplete="CompleteImportAsync" CanStop="CanStop" OnStop="Stop" />
                 @if (!string.IsNullOrEmpty(dialogError)) { <div class="dialog-error" role="alert">@dialogError</div> }
             </div>
         </section>
@@ -155,11 +155,13 @@ else if (DialogOpen)
     }
 
     private TableEditorImport? import;
+    [CascadingParameter] internal BatchImportSessions? BatchImports { get; set; }
     internal TableImportOptions? ImportOptions => import?.Options;
+    internal string StatusMessage => message is { } reported ? L(reported.English, reported.Chinese) : InitialMessage;
     public void BeginImport()
     {
         if (Session.IsBusy || DialogOpen || Desktop == null) return;
-        import ??= new(Session, Desktop);
+        import ??= new(Session, Desktop, BatchImports ?? new());
         dialogError = ""; importOpen = true;
     }
     public async Task CompleteImportAsync(bool accepted)

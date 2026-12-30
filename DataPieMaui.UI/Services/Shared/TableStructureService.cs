@@ -61,6 +61,7 @@ public sealed class TableStructureService(WorkspaceContext context) : WorkspaceP
             State.SetStatus("Restore canceled. The database was not changed." + kept, "已取消恢复，数据库没有改变。" + chineseKept);
             return;
         }
+        Context.BatchImports.Forget(connection, Type);
         Context.ClearResults();
         State.SetStatus("Database restored from " + path + "." + kept, "已从备份恢复：" + path + "。" + chineseKept);
         if (!await Context.RefreshAfterChangeAsync("Database restored", "The database was restored", "数据库已恢复")) return;

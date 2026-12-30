@@ -84,11 +84,23 @@ internal static partial class WorkspaceChecks
             await failed.WaitAsync(TimeSpan.FromSeconds(10));
             Check(report?.Contains("Imported: a.csv\nFailed: b.csv\nPending: c.csv") == true && Count(connection) == 7,
                 "Batch failure did not report which files had committed");
-            File.WriteAllText(Path.Combine(retryFolder, "b.csv"), "Id,Name\n11,fixed\n");
-            await importPage.ImportDirectoryAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            File.WriteAllText(Path.Combine(retryFolder, "b.csv"), "Id,Name,Extra\n11,fixed,skip\n");
+            using var objects = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
+            await objects.SelectAsync(new DBUtil.DefinitionObject("Table", "main", "Items"));
+            var resumed = objects.ImportSelectedTableAsync();
+            var options = (DataPieMaui.Services.Shared.TableImportOptions)workspace.Context.Dialogs.Current!.Form!;
+            options.Batch = true;
+            options.Folder = retryFolder + Path.DirectorySeparatorChar;
+            workspace.Context.Dialogs.Complete(true);
+            for (int i = 0; i < 200 && workspace.Context.Dialogs.Current == null && !resumed.IsCompleted; i++) await Task.Delay(10);
+            Check(workspace.Context.Dialogs.Current?.Title == "Columns not in the table" && Count(connection) == 7,
+                "Object browser retry did not ask before skipping an unmatched column");
+            workspace.Context.Dialogs.Complete(true);
+            await resumed.WaitAsync(TimeSpan.FromSeconds(10));
             workspace.Context.Form.ImportOptions.SampleCsv = false;
-            Check(Count(connection) == 9 && workspace.Context.State.ChineseStatus!.Contains("本次耗时")
-                && workspace.Context.State.ChineseStatus.Contains("累计耗时"), "Retry did not resume or report both durations");
+            Check(Count(connection) == 9 && objects.Preview?.RowCount == 9 && workspace.Context.State.ChineseStatus!.Contains("本次耗时")
+                && workspace.Context.State.ChineseStatus.Contains("累计耗时") && !workspace.Context.TableActions.HasPendingBatch(retryFolder, "Items"),
+                "Object browser retry did not reuse the import page batch, refresh its preview or report both durations");
         });
         await test("Low-memory XLSX import preserves text IDs alongside CSV files in a batch", async () =>
         {

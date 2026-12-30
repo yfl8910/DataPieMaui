@@ -28,8 +28,8 @@ public sealed class TableImportOptions(string table, Func<Task<string?>> browse,
 
 public sealed class TableActionService(WorkspaceContext context) : WorkspacePageActions(context)
 {
-    private readonly Dictionary<(string Connection, string Table, string Folder), BatchImportProgress> batches = new();
     private TableStruct Resolve(TableStruct table) => TableSelection.Resolve(Database.Schema!.Tables, TableSelection.Key(table, Type), Type);
+    private BatchImportTarget BatchTarget(string table) => new(Database.Connection!.ConnectionString, Type, table);
 
     internal async Task ImportIntoAsync(string path, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch, string? worksheet = null)
     {
@@ -45,12 +45,12 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
     }
 
     /// <summary>Asks before columns of a file are skipped because the table does not have them. A folder asks once.</summary>
-    private async Task ImportKnownFieldsAsync(ImportReadOptions options, Stopwatch watch, Func<ImportReadOptions, Task> import, Func<(string English, string Chinese)> stopped)
+    private async Task ImportKnownFieldsAsync(ImportReadOptions options, Stopwatch? watch, Func<ImportReadOptions, Task> import, Func<(string English, string Chinese)> stopped)
     {
         try { await import(options with { RefuseUnknownFields = true }); }
         catch (Exception ex) when ((ex as UnknownFieldsException ?? ex.InnerException as UnknownFieldsException) is { } unknown)
         {
-            watch.Stop();
+            watch?.Stop();
             string file = ex is BatchImportException batch ? batch.File : "";
             if (!await Dialogs.ConfirmAsync("Columns not in the table",
                 (file.Length == 0 ? "" : file + "\n") + unknown.Message + "\nTheir data will not be imported." + (file.Length == 0 ? "" : " The same applies to the remaining files."), "Skip them and import",
@@ -59,20 +59,15 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
                 var (english, chinese) = stopped();
                 throw new StoppedException(english, chinese, ex);
             }
-            watch.Start();
+            watch?.Start();
             await import(options);
         }
     }
 
     internal bool HasPendingBatch(string folder, string table)
     {
-        if (Database.Connection is not { } connection || string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder)) return false;
-        try { return batches.ContainsKey((connection.ConnectionString, table, BatchFolderKey(folder))); }
-        catch (ArgumentException) { return false; }
-        catch (NotSupportedException) { return false; }
+        return Database.Connection != null && Context.BatchImports.HasPending(BatchTarget(table), folder);
     }
-
-    private static string BatchFolderKey(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant();
 
     public Task ImportAsync(TableStruct table) => RunAsync("Import file", async watch =>
     {
@@ -82,7 +77,7 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
         if (!await Dialogs.ShowAsync(options)) return;
         if (options.Batch)
         {
-            await ImportFolderIntoAsync(options.Folder, table, options.ValidateLengths, options.ReadOptions, watch);
+            await ImportFolderIntoAsync(options.Folder, table, options.ValidateLengths, options.ReadOptions);
             return;
         }
         if (!await PathCheck.RunAsync(() => File.Exists(options.Path))) throw new UserException("Select an existing file.", "请选择已有的文件。");
@@ -91,40 +86,22 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
     });
 
     internal Task ImportDirectoryAsync(string folder, TableStruct table, bool validateLengths, ImportReadOptions readOptions) => RunAsync("Batch import",
-        watch => ImportFolderIntoAsync(folder, table, validateLengths, readOptions, watch));
+        _ => ImportFolderIntoAsync(folder, table, validateLengths, readOptions));
 
-    private async Task ImportFolderIntoAsync(string folder, TableStruct table, bool validateLengths, ImportReadOptions readOptions, Stopwatch watch)
+    private async Task ImportFolderIntoAsync(string folder, TableStruct table, bool validateLengths, ImportReadOptions readOptions)
     {
         Database.EnsureWritable();
         table = Resolve(table);
-        folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        var key = (Connection: Database.Connection!.ConnectionString, Table: TableSelection.Key(table, Type), Folder: BatchFolderKey(folder));
-        if (!batches.TryGetValue(key, out var batch))
-            batches.Add(key, batch = await PathCheck.RunAsync(() => BatchImportProgress.Open(folder)));
-        watch.Start();
-        string type = Type;
-        BatchImportTiming timing;
-        try
-        {
-            await ImportKnownFieldsAsync(readOptions, watch, options => Context.Operations.ImportAsync(cancellation =>
-            {
-                using var access = DbAccessFactory.CreateBatchImportAccess(key.Connection, type);
-                batch.Run(path => DatabaseOperations.Import(path, key.Table, access, validateLengths, table.Name, options, cancellation), (index, count, name) =>
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    State.SetStatus($"Importing {index}/{count}: {name}", $"正在导入 {index}/{count} · {name}");
-                });
-            }, () => batch.Stopped), () => batch.Stopped);
-        }
-        finally
-        {
-            watch.Stop();
-            timing = batch.RecordAttempt(watch.Elapsed);
-        }
-        batches.Remove(key);
-        var (english, chinese) = timing.Details;
-        State.SetStatus($"Batch import completed · {Plural.Of(batch.Count, "file")} · {Plural.Of(batch.Rows, "row")} · {english}.",
-            $"批量导入完成 · {batch.Count:N0} 个文件 · 共 {batch.Rows:N0} 行 · {chinese}。");
+        var target = BatchTarget(TableSelection.Key(table, Type));
+        using var attempt = await PathCheck.RunAsync(() => Context.BatchImports.Begin(target, folder));
+        await ImportKnownFieldsAsync(readOptions, null, options => Context.Operations.ImportAsync(cancellation =>
+            attempt.Run(table.Name, validateLengths, options, cancellation, (index, count, name) =>
+                State.SetStatus($"Importing {index}/{count}: {name}", $"正在导入 {index}/{count} · {name}")),
+            () => attempt.Stopped), () => attempt.Stopped);
+        var result = attempt.Complete();
+        var (english, chinese) = result.Timing.Details;
+        State.SetStatus($"Batch import completed · {Plural.Of(result.Files, "file")} · {Plural.Of(result.Rows, "row")} · {english}.",
+            $"批量导入完成 · {result.Files:N0} 个文件 · 共 {result.Rows:N0} 行 · {chinese}。");
     }
 
     public Task ExportExcelAsync(TableStruct table) => RunAsync("Export data", async watch =>
@@ -160,7 +137,7 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
             using var access = Database.OpenAccess();
             access.TruncateTable(TableSelection.Key(table, Type));
         });
-        ForgetBatches(TableSelection.Key(table, Type));
+        Context.BatchImports.Forget(BatchTarget(TableSelection.Key(table, Type)));
         Context.ClearResults();
         State.SetStatus($"Table {label} cleared.{kept}", $"已清空表 {label}。{chineseKept}");
     });
@@ -177,7 +154,7 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
         watch.Start();
         var (kept, chineseKept) = BackupNote(await Context.Structure.BackupAsync(backup));
         await Database.DropTableAsync(key);
-        ForgetBatches(key);
+        Context.BatchImports.Forget(BatchTarget(key));
         watch.Stop();
         if (Context.Form.ImportTable == key) Context.Form.ImportTable = "";
         if (Context.Form.QueryTable == key) Context.Form.QueryTable = "";
@@ -189,11 +166,4 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
         Context.Notify();
         await Context.RefreshAfterChangeAsync("Table deleted", "The table was deleted", "表已删除");
     });
-
-    private void ForgetBatches(string table)
-    {
-        string connection = Database.Connection!.ConnectionString;
-        foreach (var batch in batches.Keys.Where(key => key.Connection == connection && key.Table == table).ToArray())
-            batches.Remove(batch);
-    }
 }

@@ -11,7 +11,7 @@
     <p class="muted">@L("Append each CSV and XLSX file in the folder to the target table.", "将文件夹中的每个 CSV 和 XLSX 文件追加到目标表。")</p>
     @if (ResumeBatch)
     {
-        <p role="status">@L("Resume from the failed file. Previously imported files will be skipped.", "从失败的文件继续，已成功导入的文件会跳过。")</p>
+        <p role="status">@L("Resume from the first unfinished file. Previously imported files will be skipped.", "从第一个未完成的文件继续，已成功导入的文件会跳过。")</p>
     }
     <div class="import-source-row"><label>@L("Source folder", "源文件夹")<input @bind="Form.Folder" @bind:event="oninput" placeholder="@L("Select an import folder", "选择导入文件夹")" disabled="@Busy" /></label><button @onclick="BrowseAsync" disabled="@Busy">@L("Browse folder", "浏览文件夹")</button></div>
 }

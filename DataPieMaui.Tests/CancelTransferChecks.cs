@@ -138,10 +138,19 @@ internal static class CancelTransferChecks
             await Stop(context, context.TableActions.ImportDirectoryAsync(folder, table, false, default), "Folder import", () => context.State.Status.Contains("2/2"));
             Check(Count() == 2 && context.State.Status.StartsWith("Import canceled. 1 of 2 files") && context.TableActions.HasPendingBatch(folder, "Items"), "Finished files were lost: " + context.State.Status);
             File.WriteAllText(big, "Id,Word\n200,later\n");
-            await context.TableActions.ImportDirectoryAsync(folder, table, false, default);
-            Check(Count() == 3 && Count(" WHERE Id=100") == 1 && context.State.Status.StartsWith("Batch import completed")
-                && context.State.Status.Contains("This attempt ") && context.State.Status.Contains("Total "),
-                "The import did not continue with the canceled file or report both durations: " + context.State.Status);
+            using (var retrySession = TableEditorSession.Open(connection, "SQLITE", "", "Items"))
+            using (var retryEditor = new DataPieMaui.Components.TableEditor { Session = retrySession, Desktop = desktop, BatchImports = context.BatchImports })
+            {
+                retrySession.Search([new("Word", "later")]);
+                retryEditor.BeginImport();
+                retryEditor.ImportOptions!.Batch = true;
+                retryEditor.ImportOptions.Folder = folder;
+                await retryEditor.CompleteImportAsync(true);
+                Check(Count() == 3 && Count(" WHERE Id=100") == 1 && retrySession.Data.Rows.Count == 1
+                    && (string)retrySession.Data.Rows[0]["Word"] == "later" && !context.TableActions.HasPendingBatch(folder, "Items")
+                    && retryEditor.StatusMessage.Contains("This attempt ") && retryEditor.StatusMessage.Contains("Total "),
+                    "The editor did not resume the canceled workspace batch, refresh its search or report both durations: " + retryEditor.StatusMessage);
+            }
 
             // The table editor has its own button.
             using (var access = DbAccessFactory.Create(connection, "SQLITE")) access.ExecuteSql("CREATE TABLE Many(Id INTEGER PRIMARY KEY, Word TEXT); INSERT INTO Many SELECT * FROM Endless LIMIT 1000000");
@@ -157,12 +166,17 @@ internal static class CancelTransferChecks
             string folder = Path.Combine(root, "editor-in"), bad = Path.Combine(folder, "b.csv"); Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "a.csv"), "Id,Word\n1,one\n"); File.WriteAllText(bad, "Id,Word\n2,two\n3,two\n");
             using var session = TableEditorSession.Open(connection, "SQLITE", "", "Loaded"); desktop.Folder = folder;
-            var import = new TableEditorImport(session, desktop); import.Options.Batch = true; await import.Options.BrowseAsync();
+            var import = new TableEditorImport(session, desktop, new()); import.Options.Batch = true; await import.Options.BrowseAsync();
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
             try { import.Run(default); throw new Exception("A duplicate key was imported"); } catch (BatchImportException ex) { Check(ex.Message.Contains("Imported: a.csv") && ex.Message.Contains("Failed: b.csv") && import.Attempted, "Failed folder: " + ex.Message); }
             try { import.Run(new CancellationToken(true)); throw new Exception("Not canceled"); } catch (OperationCanceledException) { Check(import.Stopped.English.Contains("1 of 2 files"), "Stopped: " + import.Stopped.English); }
+            var waiting = System.Diagnostics.Stopwatch.StartNew();
+            await Task.Delay(250);
+            waiting.Stop();
             File.WriteAllText(bad, "Id,Word\n2,two\n"); Check(import.Run(default) == (2, 2), "The folder did not continue");
-            Check(import.BatchTiming is { } timing && timing.Previous > TimeSpan.Zero && timing.Current > TimeSpan.Zero,
-                "The editor did not keep time from earlier attempts");
+            Check(import.BatchTiming is { IsRetry: true } timing && timing.Previous > TimeSpan.Zero && timing.Current > TimeSpan.Zero
+                && timing.Total > timing.Current && elapsed.Elapsed - timing.Total >= waiting.Elapsed && !import.HasPendingBatch,
+                "The editor lost time from earlier attempts or included the wait before retrying");
             import.Options.Batch = false; import.Options.Path = Path.Combine(folder, "missing.csv");
             try { import.Run(default); throw new Exception("A missing file was accepted"); } catch (UserException) { Check(!import.Attempted, "A missing file reached the database"); }
             using var editor = new DataPieMaui.Components.TableEditor { Session = session, Desktop = desktop };

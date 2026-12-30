@@ -37,11 +37,13 @@ public sealed class TableEditorSession : IDisposable
             && (provider == DatabaseTypes.SQLite || sourceSchema == schema);
     public bool MatchesSource(TableEditorSession other)
         => MatchesSource(other.connectionString, other.databaseType, other.sourceSchema, other.sourceTableName);
+    internal (string Connection, string Provider, string Table, string SourceTable) ImportTarget =>
+        (connectionString, databaseType, IsSqlServer ? destination : sourceTableName, sourceTableName);
     // Keep imports bound to the editor's original database and qualified table.
     public void Import(Action<DBUtil.IDbAccess, string, string> importer)
     {
         using var access = DbAccessFactory.Create(connectionString, databaseType);
-        importer(access, databaseType == DatabaseTypes.SqlServer ? destination : sourceTableName, sourceTableName);
+        importer(access, ImportTarget.Table, sourceTableName);
     }
     public const int PageSize = 100;
     public bool IsSqlServer => databaseType == DatabaseTypes.SqlServer;

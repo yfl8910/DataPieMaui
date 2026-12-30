@@ -27,6 +27,7 @@ public sealed class WorkspaceContext
     public QueryPreviewService Preview { get; }
     public DefinitionService Definitions { get; }
     public TableActionService TableActions { get; }
+    internal BatchImportSessions BatchImports { get; } = new();
     public TableStructureService Structure { get; }
     public LogShrinkService LogShrink { get; }
     public DateRepairService DateRepair { get; }

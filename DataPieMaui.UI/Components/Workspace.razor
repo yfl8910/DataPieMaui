@@ -88,7 +88,9 @@
                             }
                             else if (tab.Editor is { } editor)
                             {
-                                <TableEditor Session="editor" ConnectionLabel="@tab.ConnectionLabel" ExportStyle="Controller.Context.Form.ExportStyle" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
+                                <CascadingValue Value="Controller.Context.BatchImports" IsFixed="true">
+                                    <TableEditor Session="editor" ConnectionLabel="@tab.ConnectionLabel" ExportStyle="Controller.Context.Form.ExportStyle" Desktop="Controller.Context.Desktop" IsActive="@(Tabs.Active == tab)" />
+                                </CascadingValue>
                             }
                         </ChildContent>
                         <ErrorContent><div class="callout danger">@L("Close and reopen this page to try again.", "请关闭并重新打开此页面。")</div></ErrorContent>
