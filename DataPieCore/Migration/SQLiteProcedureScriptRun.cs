@@ -81,9 +81,7 @@ internal static partial class SQLiteProcedureScripts
     {
         var steps = ReadSteps(script.Sql);
         bool simple = steps.All(step => step.Kind == StepKind.Sql);
-        // As text, the decimal '10.5' would be greater than any number in a condition.
-        var variables = bound.ToDictionary(variable => variable.ParameterName, variable => simple || variable.Value is not decimal number ? variable
-            : new SQLiteParameter(variable.ParameterName, DbType.Double) { Value = (double)number }, StringComparer.OrdinalIgnoreCase);
+        var variables = bound.ToDictionary(variable => variable.ParameterName, WithNumber, StringComparer.OrdinalIgnoreCase);
         DbCommand Command(string sql)
         {
             var command = connection.Command(sql);
@@ -140,6 +138,11 @@ internal static partial class SQLiteProcedureScripts
         }
         return changed;
     }
+
+    // A decimal would be passed as text, and SQLite sorts every text after all numbers. Only long whole numbers need to be exact integers.
+    private static IDbDataParameter WithNumber(IDbDataParameter variable) => variable.Value is not decimal number ? variable
+        : Math.Abs(number) is > (1L << 53) and <= long.MaxValue && number == decimal.Truncate(number) ? new SQLiteParameter(variable.ParameterName, DbType.Int64) { Value = (long)number }
+        : new SQLiteParameter(variable.ParameterName, DbType.Double) { Value = (double)number };
 
     private static object FitBytes(object value, int most)
     {

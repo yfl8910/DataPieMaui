@@ -43,7 +43,7 @@
 
 #### SQLite 存储过程
 
-SQLite 本身没有存储过程，由本程序保存和运行，其他程序不能调用。写法与 SQL Server 相近，语句使用 SQLite 语法：
+SQLite 本身没有存储过程，由本程序保存和运行，其他程序不能调用。写法与 SQL Server 相近，语句使用 SQLite 语法。完整说明和可直接使用的案例见 [SQLite 存储过程使用说明](SQLITE-PROCEDURES.zh-CN.md)。
 
 ```sql
     @编号 INTEGER,

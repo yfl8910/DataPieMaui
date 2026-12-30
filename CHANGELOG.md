@@ -97,6 +97,7 @@ Changes since 3.1.0, to be included in the next version.
 - Required fields can no longer be left empty in a new record.
 - The SQL designer no longer flickers after all fields are selected.
 - In SQL Server scripts generated from SQLite, averages of integer columns in procedures keep their decimals.
+- In SQLite procedures without `IF` or assignments, comparing a `DECIMAL` parameter with a calculated value no longer gives a wrong result.
 - `N'text'` defaults are no longer lost when converting SQL Server to SQLite.
 
 ### Other

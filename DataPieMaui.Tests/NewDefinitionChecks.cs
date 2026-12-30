@@ -163,6 +163,14 @@ internal static class NewDefinitionChecks
             // What the message about SELECT @n = … recommends.
             var count = new DefinitionObject("Procedure", "", "Count"); database.CreateDefinition(count, "AS DECLARE @n INTEGER = 0; SET (@n) = SELECT COUNT(*) FROM Items; UPDATE 产品 SET 单价 = @n + 100;"); Run("Count");
             Check(Rows("SELECT 单价 FROM 产品") == (100 + int.Parse(Rows("SELECT COUNT(*) FROM Items"))).ToString(), "The variable was not set: " + Rows("SELECT 单价 FROM 产品")); database.DropDefinition(count, database.ReadDefinition(count).Sql);
+            // Decimals are numbers with and without IF. Text would be greater than any number.
+            foreach (string sql in new[] { "UPDATE 产品 SET 单价 = @p WHERE 20 / 2 > @p;", "IF 20 / 2 > @p; UPDATE 产品 SET 单价 = @p; END IF;" })
+            {
+                var number = new DefinitionObject("Procedure", "", "Number"); database.CreateDefinition(number, "@p DECIMAL AS " + sql); database.ExecuteSql("UPDATE 产品 SET 单价 = 0");
+                Run("Number", ("@p", 10.5m)); Check(Rows("SELECT 单价 FROM 产品") == "0", "10 > 10.5: " + sql); Run("Number", ("@p", 2.5m)); Check(Rows("SELECT 单价 FROM 产品") == "2.5", "10 > 2.5: " + sql);
+                Run("Number", ("@p", -123456789012345678m)); Check(Rows("SELECT CAST(单价 AS TEXT) FROM 产品") == "-123456789012345678", "A long number: " + Rows("SELECT CAST(单价 AS TEXT) FROM 产品"));
+                database.DropDefinition(number, database.ReadDefinition(number).Sql);
+            }
             var plain = new DefinitionObject("Procedure", "", "Plain"); database.CreateDefinition(plain, "@Unit TEXT = 'kg' AS DECLARE @n INTEGER = 2; UPDATE Items SET Name = @Unit WHERE Id = @n;");
             var issues = new List<MigrationIssue>(); var server = SQLiteProcedureScripts.SqlServerDefinitions(connection, issues); Check(server.Count == 1 && server[0].Contains("@Unit NVARCHAR(MAX) = N'kg'") && server[0].Contains("DECLARE @n BIGINT = 2;"), "SQL Server script: " + string.Join(" / ", server.Concat(issues.Select(i => i.ToString()))));
             database.DropDefinition(plain, database.ReadDefinition(plain).Sql);

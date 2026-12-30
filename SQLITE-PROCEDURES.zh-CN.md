@@ -1,0 +1,601 @@
+# SQLite 存储过程使用说明
+
+[用户操作指南](USER-GUIDE.zh-CN.md) | [项目说明](README.zh-CN.md)
+
+SQLite 本身没有存储过程。DataPie 提供了一种写法与 SQL Server 相近的存储过程：可以带参数、变量和条件判断，由 DataPie 保存和运行，其他程序不能调用。
+
+适合用来做这些事：每天重复执行的几条 SQL、需要填条件的查询、必须“要么全部完成、要么都不改”的数据处理。
+
+**目录**
+
+1. [快速开始](#1-快速开始)
+2. [语法说明](#2-语法说明)
+3. [案例](#3-案例)
+4. [从 SQL Server 写法改过来](#4-从-sql-server-写法改过来)
+5. [容易出错的地方](#5-容易出错的地方)
+6. [常见提示和解决办法](#6-常见提示和解决办法)
+7. [脚本文件和备份](#7-脚本文件和备份)
+
+## 1. 快速开始
+
+1. 连接 SQLite 数据库，打开 **数据库对象**。
+2. 点击 **存储过程** 分类旁的 **+ 新建**，填写名称，例如 `低库存产品`。
+3. 填写内容。第一行 `CREATE PROCEDURE …` 会自动生成，不用写：
+
+   ```sql
+   AS
+   SELECT 编号, 名称, 库存 FROM 产品 WHERE 库存 < 10;
+   ```
+
+4. 点击 **查看 SQL** 核对，再点击 **创建**。创建时会检查语法、表名、字段名和变量名，但不会运行。
+5. 选中新建的存储过程，点击 **运行**。
+
+以后可以这样使用：
+
+| 要做什么 | 怎么操作 |
+|---|---|
+| 修改 | **查看定义 → 编辑**，参数和语句都可以改 |
+| 以它为起点再写一个 | **更多 → 复制为新存储过程…** |
+| 删除 | **更多 → 删除存储过程…** |
+| 一次运行多个 | 在 **存储过程** 页勾选没有参数的过程，可调整顺序并保存为方案 |
+| 把结果导出到 Excel | 运行后在结果窗口点击 **导出结果到 Excel** |
+
+## 2. 语法说明
+
+### 2.1 整体结构
+
+```text
+    参数（可以没有）
+AS
+DECLARE 变量（可以没有，必须紧跟在 AS 后面）;
+
+语句;
+语句;
+```
+
+- **每条语句都以分号结尾**，包括 `IF 条件;`、`ELSE;` 和 `END IF;`。
+- 不需要写 `BEGIN` 和 `END`。
+- 注释可以用 `-- 单行` 或 `/* 多行 */`。
+- 名称和字段可以用中文；含空格等特殊字符时用双引号，例如 `"订单 明细"`。
+
+### 2.2 参数
+
+写在 `AS` 前面，用逗号隔开：
+
+```text
+    @分类 TEXT,                  -- 没有默认值，运行时必须填写
+    @最低库存 INTEGER = 10,      -- 有默认值
+    @关键字 TEXT = '',
+    @开始日期 DATE = NULL
+AS
+```
+
+- 默认值只能是固定值：数字、`'文本'`、`'2026-01-31'` 这样的日期或 `NULL`，不能写计算或函数。
+- 文本里的单引号要写两个：`'it''s'`。
+- 没有输出参数，需要返回的内容用 `SELECT` 查询出来。
+
+常用类型：
+
+| 类型 | 用于 | 说明 |
+|---|---|---|
+| `INTEGER` | 整数、编号、数量 | 也可写 `INT`、`BIGINT` |
+| `REAL` | 单价、金额、比例 | 带小数的数，不限小数位 |
+| `DECIMAL(10,2)` | 需要自动四舍五入的数 | 按声明的小数位舍入 |
+| `TEXT` | 文字 | 不限长度 |
+| `NVARCHAR(50)` | 限制长度的文字 | 超出的部分会被截掉 |
+| `DATE` | 日期 | 填写 `2026-01-31` |
+| `DATETIME` | 日期和时间 | 填写 `2026-01-31 08:30:00` |
+| `BIT` | 是 / 否 | `1` 或 `0` |
+| `BLOB` | 二进制 | 很少用到 |
+
+### 2.3 变量
+
+用 `DECLARE` 声明，**全部放在 `AS` 后面、其他语句前面**：
+
+```sql
+DECLARE @数量 INTEGER = 0;
+DECLARE @合计 REAL, @名称 TEXT;
+DECLARE @现在 DATETIME = GETDATE();
+DECLARE @去年 INTEGER = YEAR(GETDATE()) - 1;
+```
+
+没有写初始值的变量是 `NULL`。初始值可以是固定值、`GETDATE()`、`YEAR(GETDATE())`、`MONTH(GETDATE())`、`DAY(GETDATE())`，或者前面声明过的同类型数字变量，后面还可以加减整数。更复杂的计算请先声明，再用 `SET` 赋值。
+
+赋值有两种写法：
+
+```sql
+-- 计算一个值
+SET @合计 = @单价 * @数量;
+
+-- 从查询取值，可以一次取多个，个数要与查询的列数一致
+SET (@名称, @库存) = SELECT 名称, 库存 FROM 产品 WHERE 编号 = @产品编号;
+```
+
+第二种写法有两条规则：
+
+- 查询**没有找到数据时，变量保持原来的值**。所以常把初始值设为 `NULL` 或 `0`，之后用来判断是否找到。
+- 查询返回多行时，取**最后一行**。
+
+> 不能用 SQL Server 的 `SELECT @a = …` 赋值。SQLite 会把它当成比较，所以程序会拒绝保存并提示改写。
+
+### 2.4 条件判断
+
+```sql
+IF @库存 >= @数量;
+    UPDATE 产品 SET 库存 = 库存 - @数量 WHERE 编号 = @产品编号;
+ELSE;
+    SELECT '库存不足' AS 结果;
+END IF;
+```
+
+- 每个 `IF` 都要有 `END IF;`，`ELSE;` 可以省略。`IF` 可以嵌套。
+- 条件可以用 `AND`、`OR`、`IS NULL`、`IN`、`EXISTS (SELECT …)` 等。
+- 条件的结果是 `NULL` 时按“不成立”处理，例如 `@a = 1` 中的 `@a` 是 `NULL`。判断空值请用 `@a IS NULL`。
+- 没有 `ELSE IF`，请在 `ELSE;` 里再写一个 `IF`，见[案例 6](#案例-6多级判断会员折扣)。
+
+### 2.5 提前结束
+
+`RETURN;` 立即结束过程。**它不会撤销前面的修改**，已经执行的语句会正常保存，所以应当先检查、再修改。
+
+### 2.6 可以使用的语句
+
+`SELECT`、`INSERT`、`UPDATE`、`DELETE`、`REPLACE`、`WITH`，以及上面的 `SET`、`IF`、`RETURN`。
+
+不支持：循环、游标、临时表、建表和改表、`PRINT`、调用其他存储过程、手动控制事务。需要逐行处理时，通常可以改成一条 `UPDATE` 或 `INSERT … SELECT`。
+
+### 2.7 失败时会怎样
+
+整个过程在一个事务中运行。任何一条语句出错，或者中途取消，**所有修改都会撤销**，数据保持运行前的样子。
+
+## 3. 案例
+
+所有案例使用下面这组示例数据。想跟着试的话，先新建一个空数据库，在 **SQL 查询** 页运行这段 SQL：
+
+<!-- 建表 -->
+```sql
+CREATE TABLE 产品 (
+    编号 INTEGER PRIMARY KEY,
+    名称 TEXT NOT NULL,
+    分类 TEXT,
+    单价 REAL,
+    库存 INTEGER NOT NULL DEFAULT 0 CHECK (库存 >= 0),
+    更新时间 DATETIME
+);
+CREATE TABLE 订单 (
+    编号 INTEGER PRIMARY KEY,
+    产品编号 INTEGER,
+    客户 TEXT,
+    数量 INTEGER,
+    金额 REAL,
+    下单时间 DATETIME
+);
+CREATE TABLE 历史订单 (
+    编号 INTEGER PRIMARY KEY,
+    产品编号 INTEGER,
+    客户 TEXT,
+    数量 INTEGER,
+    金额 REAL,
+    下单时间 DATETIME
+);
+CREATE TABLE 日报 (
+    日期 TEXT PRIMARY KEY,
+    订单数 INTEGER,
+    金额 REAL
+);
+CREATE TABLE 导入产品 (
+    编号 INTEGER,
+    名称 TEXT,
+    分类 TEXT,
+    单价 REAL
+);
+
+INSERT INTO 产品 (编号, 名称, 分类, 单价, 库存) VALUES
+    (1, '苹果', '水果', 5.0, 100),
+    (2, '香蕉', '水果', 3.5, 8),
+    (3, '牛奶', '饮品', 12.0, 40),
+    (4, '果汁', '饮品', 9.9, 0);
+INSERT INTO 订单 (编号, 产品编号, 客户, 数量, 金额, 下单时间) VALUES
+    (1, 1, '张三', 10, 50.0, '2025-03-01 09:00:00'),
+    (2, 3, '李四', 2, 24.0, '2026-01-05 10:30:00'),
+    (3, 1, '张三', 4, 20.0, '2026-01-05 15:00:00'),
+    (4, 2, '王五', 6, 21.0, '2026-01-06 08:20:00');
+INSERT INTO 导入产品 VALUES
+    (3, '牛奶', '饮品', 13.0),
+    (5, '面包', '烘焙', 8.0);
+```
+
+### 案例 1：没有参数的查询
+
+列出库存不多的产品，少的排在前面。
+
+名称：`低库存产品`
+
+```sql
+AS
+SELECT 编号, 名称, 库存
+FROM 产品
+WHERE 库存 < 10
+ORDER BY 库存;
+```
+
+结果：果汁（0）、香蕉（8）。没有参数的过程可以在 **存储过程** 页和其他过程一起运行。
+
+### 案例 2：条件可填可不填的查询
+
+分类和关键字都可以不填，不填就不限制。
+
+名称：`查询产品`
+
+```sql
+    @分类 TEXT = NULL,
+    @关键字 TEXT = '',
+    @最低单价 REAL = 0
+AS
+SELECT 编号, 名称, 分类, 单价, 库存
+FROM 产品
+WHERE (@分类 IS NULL OR 分类 = @分类)
+  AND 名称 LIKE '%' || @关键字 || '%'
+  AND 单价 >= @最低单价
+ORDER BY 编号;
+```
+
+要点：
+
+- `@分类 IS NULL OR …` 是“可选条件”的标准写法。
+- SQLite 用 `||` 连接文字，不能用 `+`。
+
+运行示例：`@分类 = 水果`、`@最低单价 = 4`，只返回苹果。
+
+### 案例 3：按日期范围统计
+
+统计一段时间内每种产品的销售情况，开始和结束当天都包括在内。
+
+名称：`销售统计`
+
+```sql
+    @开始日期 DATE,
+    @结束日期 DATE
+AS
+SELECT p.名称,
+       COUNT(*) AS 订单数,
+       SUM(o.数量) AS 销量,
+       ROUND(SUM(o.金额), 2) AS 销售额
+FROM 订单 AS o
+JOIN 产品 AS p ON p.编号 = o.产品编号
+WHERE date(o.下单时间) BETWEEN date(@开始日期) AND date(@结束日期)
+GROUP BY p.编号, p.名称
+ORDER BY 销售额 DESC;
+```
+
+要点：比较日期时，**两边都用 `date(…)` 包起来**，否则可能漏掉第一天或最后一天的数据，原因见[第 5 节](#5-容易出错的地方)。
+
+运行示例：`2026-01-05` 到 `2026-01-06`，返回牛奶 24、香蕉 21、苹果 20。
+
+### 案例 4：批量修改并返回结果
+
+按百分比调整某个分类的单价，并记录修改时间。
+
+名称：`调整单价`
+
+```sql
+    @分类 TEXT,
+    @涨幅 REAL            -- 百分比，10 表示涨 10%，-5 表示降 5%
+AS
+DECLARE @现在 DATETIME = GETDATE();
+DECLARE @个数 INTEGER = 0;
+
+SET (@个数) = SELECT COUNT(*) FROM 产品 WHERE 分类 = @分类;
+
+IF @个数 = 0 OR @涨幅 <= -100;
+    SELECT '没有修改：分类不存在，或涨幅不正确' AS 结果;
+    RETURN;
+END IF;
+
+UPDATE 产品
+SET 单价 = ROUND(单价 * (1 + @涨幅 / 100), 2),
+    更新时间 = @现在
+WHERE 分类 = @分类;
+
+SELECT '已调整 ' || @个数 || ' 个产品' AS 结果;
+SELECT 名称, 单价 FROM 产品 WHERE 分类 = @分类;
+```
+
+要点：先检查，再修改。检查不通过时用 `SELECT` 说明原因，然后 `RETURN;`。
+
+运行示例：`@分类 = 水果`、`@涨幅 = 10`，苹果变为 5.5，香蕉变为 3.85。
+
+### 案例 5：下单并扣减库存
+
+多步操作要么全部成功、要么都不改，这是存储过程最有用的地方。
+
+名称：`下单`
+
+```sql
+    @产品编号 INTEGER,
+    @客户 TEXT,
+    @数量 INTEGER = 1
+AS
+DECLARE @名称 TEXT = NULL;
+DECLARE @单价 REAL = 0;
+DECLARE @库存 INTEGER = 0;
+DECLARE @现在 DATETIME = GETDATE();
+
+-- 一次取出三个值；找不到产品时 @名称 仍是 NULL
+SET (@名称, @单价, @库存) = SELECT 名称, 单价, 库存 FROM 产品 WHERE 编号 = @产品编号;
+
+IF @名称 IS NULL;
+    SELECT '没有这个产品' AS 结果;
+    RETURN;
+END IF;
+
+IF @数量 <= 0 OR @数量 > @库存;
+    SELECT '数量不正确或库存不足，' || @名称 || '现有 ' || @库存 AS 结果;
+    RETURN;
+END IF;
+
+UPDATE 产品 SET 库存 = 库存 - @数量, 更新时间 = @现在 WHERE 编号 = @产品编号;
+INSERT INTO 订单 (产品编号, 客户, 数量, 金额, 下单时间)
+VALUES (@产品编号, @客户, @数量, ROUND(@单价 * @数量, 2), @现在);
+
+SELECT '下单成功' AS 结果, last_insert_rowid() AS 订单编号, ROUND(@单价 * @数量, 2) AS 金额;
+```
+
+要点：
+
+- `last_insert_rowid()` 返回刚刚插入的编号。
+- 如果插入订单失败，前面扣减的库存也会恢复。
+- 表上的 `CHECK (库存 >= 0)` 是第二道保险：即使忘了检查，库存也不会变成负数，过程会报错并撤销全部修改。
+
+运行示例：`@产品编号 = 3`、`@客户 = 赵六`、`@数量 = 5`，下单成功，金额 60，牛奶库存从 40 变为 35。`@产品编号 = 4` 时提示库存不足。
+
+### 案例 6：多级判断（会员折扣）
+
+根据客户的累计消费计算折扣。
+
+名称：`会员折扣`
+
+```sql
+    @客户 TEXT,
+    @原价 REAL
+AS
+DECLARE @累计 REAL = 0;
+DECLARE @折扣 REAL = 1;
+DECLARE @等级 TEXT = '普通';
+
+SET (@累计) = SELECT COALESCE(SUM(金额), 0) FROM 订单 WHERE 客户 = @客户;
+
+IF @累计 >= 100;
+    SET @折扣 = 0.8;
+    SET @等级 = '金卡';
+ELSE;
+    IF @累计 >= 50;
+        SET @折扣 = 0.9;
+        SET @等级 = '银卡';
+    END IF;
+END IF;
+
+SELECT @客户 AS 客户, @累计 AS 累计消费, @等级 AS 等级, ROUND(@原价 * @折扣, 2) AS 折后价;
+```
+
+要点：
+
+- 里面和外面的 `IF` 各有一个 `END IF;`。
+- 没有记录时 `SUM` 返回 `NULL`，用 `COALESCE(…, 0)` 换成 0。
+- 只是选一个值时，用 `CASE` 更短：`SET @折扣 = CASE WHEN @累计 >= 100 THEN 0.8 WHEN @累计 >= 50 THEN 0.9 ELSE 1 END;`
+
+运行示例：`@客户 = 张三`、`@原价 = 200`，累计 70，银卡，折后价 180。
+
+### 案例 7：有则更新，无则新增
+
+保存一个产品：编号已存在就更新，不存在就新增。
+
+名称：`保存产品`
+
+```sql
+    @编号 INTEGER,
+    @名称 TEXT,
+    @分类 TEXT = NULL,
+    @单价 REAL = 0
+AS
+DECLARE @现在 DATETIME = GETDATE();
+
+INSERT INTO 产品 (编号, 名称, 分类, 单价, 更新时间)
+VALUES (@编号, @名称, @分类, @单价, @现在)
+ON CONFLICT (编号) DO UPDATE SET
+    名称 = excluded.名称,
+    分类 = COALESCE(excluded.分类, 分类),
+    单价 = excluded.单价,
+    更新时间 = excluded.更新时间;
+
+SELECT * FROM 产品 WHERE 编号 = @编号;
+```
+
+要点：
+
+- `ON CONFLICT (编号)` 要求 `编号` 是主键或有唯一约束。
+- `excluded.` 表示本来要插入的新值。这里没有填分类时保留原来的分类。
+- 库存没有出现在语句里，所以更新时不会被改动。
+
+### 案例 8：合并导入的数据
+
+先把 Excel 导入 `导入产品` 表，再用这个过程合并到正式表。
+
+名称：`合并导入产品`
+
+```sql
+AS
+DECLARE @更新 INTEGER = 0;
+DECLARE @新增 INTEGER = 0;
+DECLARE @重复 INTEGER = 0;
+DECLARE @现在 DATETIME = GETDATE();
+
+SET (@重复) = SELECT COUNT(*) - COUNT(DISTINCT 编号) FROM 导入产品;
+IF @重复 > 0;
+    SELECT '有重复或空的编号，没有合并' AS 结果;
+    SELECT 编号, COUNT(*) AS 次数 FROM 导入产品 GROUP BY 编号 HAVING COUNT(*) > 1 OR 编号 IS NULL;
+    RETURN;
+END IF;
+
+SET (@更新) = SELECT COUNT(*) FROM 导入产品 WHERE 编号 IN (SELECT 编号 FROM 产品);
+SET (@新增) = SELECT COUNT(*) FROM 导入产品 WHERE 编号 NOT IN (SELECT 编号 FROM 产品);
+
+UPDATE 产品
+SET 名称 = d.名称, 分类 = d.分类, 单价 = d.单价, 更新时间 = @现在
+FROM 导入产品 AS d
+WHERE d.编号 = 产品.编号;
+
+INSERT INTO 产品 (编号, 名称, 分类, 单价, 更新时间)
+SELECT 编号, 名称, 分类, 单价, @现在
+FROM 导入产品
+WHERE 编号 NOT IN (SELECT 编号 FROM 产品);
+
+DELETE FROM 导入产品;
+
+SELECT @更新 AS 更新个数, @新增 AS 新增个数;
+```
+
+结果：更新 1 个（牛奶），新增 1 个（面包）。中途出错时，正式表和导入表都不变，改好后可以重新运行。
+
+### 案例 9：归档旧数据
+
+把指定天数以前的订单移到历史表。
+
+名称：`归档订单`
+
+```sql
+    @保留天数 INTEGER = 365
+AS
+DECLARE @截止日期 TEXT = NULL;
+DECLARE @个数 INTEGER = 0;
+
+IF @保留天数 IS NULL OR @保留天数 < 30;
+    SELECT '至少保留 30 天' AS 结果;
+    RETURN;
+END IF;
+
+SET @截止日期 = date('now', 'localtime', '-' || @保留天数 || ' days');
+SET (@个数) = SELECT COUNT(*) FROM 订单 WHERE date(下单时间) < @截止日期;
+
+INSERT INTO 历史订单 (编号, 产品编号, 客户, 数量, 金额, 下单时间)
+SELECT 编号, 产品编号, 客户, 数量, 金额, 下单时间 FROM 订单 WHERE date(下单时间) < @截止日期;
+DELETE FROM 订单 WHERE date(下单时间) < @截止日期;
+
+SELECT @截止日期 AS 截止日期, @个数 AS 归档个数;
+```
+
+要点：
+
+- 截止日期只计算一次，保证“插入”和“删除”处理的是同一批数据。
+- 会删除数据的过程，第一次运行前请先[备份数据库](USER-GUIDE.zh-CN.md#备份-sqlite-数据库)。
+
+### 案例 10：生成日报
+
+计算某一天的汇总，重复运行也不会产生重复记录。不填日期时统计昨天。
+
+名称：`生成日报`
+
+```sql
+    @日期 DATE = NULL
+AS
+DECLARE @统计日 TEXT = NULL;
+
+SET @统计日 = COALESCE(date(@日期), date('now', 'localtime', '-1 day'));
+
+REPLACE INTO 日报 (日期, 订单数, 金额)
+SELECT @统计日, COUNT(*), ROUND(COALESCE(SUM(金额), 0), 2)
+FROM 订单
+WHERE date(下单时间) = @统计日;
+
+SELECT * FROM 日报 WHERE 日期 = @统计日;
+```
+
+运行示例：`@日期 = 2026-01-05`，返回 2 个订单，金额 44。
+
+### 案例 11：一次返回多个结果
+
+一个过程可以有多个 `SELECT`，每个结果单独显示。点击 **导出结果到 Excel** 时，每个结果是一张工作表，适合做固定报表。
+
+名称：`经营概览`
+
+```sql
+AS
+-- 1. 总体情况
+SELECT COUNT(*) AS 订单数, ROUND(SUM(金额), 2) AS 销售额, COUNT(DISTINCT 客户) AS 客户数
+FROM 订单;
+
+-- 2. 每月销售额和累计
+WITH 月度 AS (
+    SELECT strftime('%Y-%m', 下单时间) AS 月份, SUM(金额) AS 金额
+    FROM 订单
+    GROUP BY 1
+)
+SELECT 月份, 金额, SUM(金额) OVER (ORDER BY 月份) AS 累计金额
+FROM 月度
+ORDER BY 月份;
+
+-- 3. 客户排名
+SELECT RANK() OVER (ORDER BY SUM(金额) DESC) AS 名次, 客户, SUM(金额) AS 消费金额
+FROM 订单
+GROUP BY 客户
+ORDER BY 名次, 客户;
+```
+
+## 4. 从 SQL Server 写法改过来
+
+| SQL Server | SQLite 存储过程 |
+|---|---|
+| `SELECT @a = 列 FROM 表` | `SET (@a) = SELECT 列 FROM 表;` |
+| `IF 条件 BEGIN … END ELSE BEGIN … END` | `IF 条件; … ELSE; … END IF;` |
+| `SELECT TOP 10 …` | `SELECT … LIMIT 10` |
+| `ISNULL(a, b)` | `IFNULL(a, b)` 或 `COALESCE(a, b)` |
+| `'a' + 'b'` | `'a' \|\| 'b'` |
+| `LEN(a)` | `length(a)` |
+| `SUBSTRING(a, 1, 3)` | `substr(a, 1, 3)` |
+| `CHARINDEX('b', a)` | `instr(a, 'b')` |
+| `CONVERT(varchar(10), 日期, 120)` | `strftime('%Y-%m-%d', 日期)` |
+| `YEAR(日期)`（在语句中） | `CAST(strftime('%Y', 日期) AS INTEGER)` |
+| `DATEADD(day, 7, 日期)` | `date(日期, '+7 days')` |
+| `DATEDIFF(day, a, b)` | `julianday(date(b)) - julianday(date(a))` |
+| `GETDATE()`（在语句中） | `datetime('now', 'localtime')`，或先声明为变量 |
+| `SCOPE_IDENTITY()` | `last_insert_rowid()` |
+| `MERGE` | `INSERT … ON CONFLICT … DO UPDATE` |
+| `PRINT '消息'` | `SELECT '消息' AS 结果;` |
+| `RAISERROR` / `THROW` | 先检查，再 `SELECT '原因' AS 结果; RETURN;` |
+
+已有整个 SQL Server 数据库时，可以在 **数据库迁移** 页自动转换，存储过程会一起转换。
+
+## 5. 容易出错的地方
+
+- **日期比较漏掉当天。** `DATE` 参数的值实际是 `2026-01-05 00:00:00` 这样的文本。如果表里存的是 `2026-01-05`，`下单日期 >= @开始日期` 会漏掉这一天。请两边都写成 `date(…)`。
+- **`'now'` 是标准时间，不是本地时间。** 例如北京时间比它快 8 小时，请写成 `datetime('now', 'localtime')`。`GETDATE()` 是本地时间，但只能用在 `DECLARE` 中，并且变量类型要用 `DATETIME`。
+- **小数连接成文字时格式会变。** `REAL` 和 `DECIMAL` 参数的值是 10 时，`'单价：' || @单价` 显示为 `单价：10.0`。需要固定两位小数时请写成 `printf('%.2f', @单价)`。SQLite 的小数只有约 15 位有效数字。
+- **整数相除没有小数。** `5 / 2` 等于 `2`，请写成 `5 / 2.0` 或 `5 * 1.0 / 2`。
+- **`NULL` 会让整个结果变成 `NULL`。** 例如 `'现有 ' || @库存` 中的 `@库存` 是 `NULL` 时，什么都不显示。请用 `COALESCE(@库存, 0)`。
+- **两种赋值在没有数据时不一样。** `SET (@a) = SELECT …;` 保持原值，`SET @a = (SELECT …);` 变为 `NULL`。
+- **忘记写 `WHERE`。** `UPDATE` 和 `DELETE` 没有 `WHERE` 会影响整张表。可以先把同样的条件写成 `SELECT` 核对。
+
+## 6. 常见提示和解决办法
+
+| 提示 | 解决办法 |
+|---|---|
+| 请在参数后面写 AS，没有参数时以 AS 开头 | 在语句前面加一行 `AS` |
+| 没有参数或变量 @x | 检查拼写，或在 `AS` 前添加参数、在 `AS` 后用 `DECLARE` 声明 |
+| 请把 DECLARE 语句都放在 AS 后面 | 把所有 `DECLARE` 移到最前面，需要计算的值之后再用 `SET` |
+| DECLARE 语句要以分号结尾 | 在 `DECLARE` 语句末尾加 `;` |
+| 变量的初始值只支持固定值和 GETDATE() 等日期函数 | 先声明变量，再用 `SET` 赋值 |
+| SQLite 会把 SELECT @x = … 当成比较，不会赋值 | 改为 `SET (@x) = SELECT …;` |
+| 不需要 BEGIN 和 END | 改用 `IF 条件; … END IF;` |
+| 脚本中的 IF 缺少 END IF; | 每个 `IF` 都要有一个 `END IF;` |
+| `near "SELECT": syntax error`，并且用了 `IF` | 多半是 `IF 条件` 后面少了分号 |
+| no such table / no such column | 检查表名和字段名，表必须先建好 |
+| no such function | 这是 SQL Server 的函数，对照[第 4 节](#4-从-sql-server-写法改过来)改写 |
+| 查询返回的列数必须与变量个数一致 | `SET (…)` 中的变量个数要与 `SELECT` 的列数相同 |
+| CHECK / UNIQUE constraint failed | 数据不符合表的规则，全部修改已撤销，检查填写的值 |
+
+## 7. 脚本文件和备份
+
+- 每个存储过程是一个文本文件，保存在数据库旁的 `StoredProcedures\数据库文件名` 文件夹。例如 `D:\数据\shop.db` 的存储过程在 `D:\数据\StoredProcedures\shop.db`。
+- 请在 DataPie 中修改，不要直接改文件。
+- **备份、移动或改名数据库时，要一并处理这个文件夹。** DataPie 的 **备份数据库** 只备份数据库，不包括存储过程。数据库改名后，原有存储过程不再显示。
+- 编辑或删除后，旧内容以 `.bak` 文件保留在同一文件夹，需要时可用记事本打开找回。
+- 把 SQL Server 数据库转换到同一个文件时，数据库和这个文件夹都会被替换。
