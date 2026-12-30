@@ -201,6 +201,8 @@ internal static class ConversionChecks
             File.WriteAllText(file,System.Text.Json.JsonSerializer.Serialize(index.Procedures.Select(p=>p.Name).ToArray()));
             var legacy=SQLiteProcedureScripts.List(Connection(path)).Select(p=>p.Name).OrderBy(n=>n).ToArray();
             Check(current.SequenceEqual(legacy) && current.Length==2,"Legacy index compatibility failed");
+            File.WriteAllText(successfulPath,"-- DataPie SQLite procedure: null\nSELECT 1;");
+            Check(SQLiteProcedureScripts.List(Connection(path)).Count==1,"A script without metadata was not skipped");
             return Task.CompletedTask;
         });
         await test("Converted procedure parameters, local variables and IF SET assignments keep their values", () =>

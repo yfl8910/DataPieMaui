@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -29,7 +26,7 @@ internal sealed class TableEditorPage(DataTable rows)
 
 /// <summary>Reads a page and the original values and metadata required to edit it.</summary>
 internal sealed class TableEditorPageReader(string connectionString, string databaseType, string destination,
-    string sourceTableName, IReadOnlySet<string> keys, string sqliteRowId)
+    string sourceTableName, IReadOnlySet<string> keys, string? sqliteRowId)
 {
     internal const string ClrType = "clr", WideDecimal = "wide decimal";
     private const int PageSize = TableEditorSession.PageSize;
@@ -161,11 +158,11 @@ internal sealed class TableEditorPageReader(string connectionString, string data
         // parameter types/precision can be preserved. Never round a seek boundary.
         bool usable = seekKeys.Length > 0 && !seekKeys.Any(key => current.Fields.TryGetValue(key, out var field) && field.SqlType == WideDecimal)
             && boundaries.All(value => value is byte or short or int or long or decimal or string or Guid)
-            && (sqliteRowId != null || seekKeys.All(key => !rows.Columns[key].AllowDBNull
+            && (sqliteRowId != null || seekKeys.All(key => !rows.Columns[key]!.AllowDBNull
                 || (sqlite && keys.Count == 1 && current.Fields.TryGetValue(key, out var info) && info.SqlType == "integer")));
         if (!usable) return null;
 
-        var parameters = boundaries.Select((value, i) => new SearchParameter("@pageBoundary" + i, value)).ToArray();
+        var parameters = boundaries.Select((value, i) => new SearchParameter("@pageBoundary" + i, value!)).ToArray();
         SearchConditions.Bind(command, parameters);
         string comparison = previous ? " < " : " > ";
         string boundary;
@@ -203,7 +200,7 @@ internal sealed class TableEditorPageReader(string connectionString, string data
         {
             string name = reader.GetName(i);
             if (IsHelper(name)) continue;
-            DataRow info = schema.Rows[i];
+            DataRow info = schema!.Rows[i];
             bool Flag(string field) => schema.Columns.Contains(field) && info[field] is bool flag && flag;
             string type = sqlite ? reader.GetDataTypeName(i).ToLowerInvariant() : SqlServerValueReader.IsClrType(reader.GetDataTypeName(i)) ? ClrType
                 : reader is SqlServerValueReader values && values.IsWideDecimal(i) ? WideDecimal : reader.GetDataTypeName(i).ToLowerInvariant();
@@ -216,7 +213,7 @@ internal sealed class TableEditorPageReader(string connectionString, string data
         return fields;
     }
 
-    private DataTable ReadRows(IDataReader reader, DataTable previousRows)
+    private DataTable ReadRows(IDataReader reader, DataTable? previousRows)
     {
         var next = new DataTable();
         try
@@ -237,7 +234,7 @@ internal sealed class TableEditorPageReader(string connectionString, string data
             }
             if (previousRows != null)
                 foreach (DataColumn column in previousRows.Columns)
-                    next.Columns[column.ColumnName].AllowDBNull = column.AllowDBNull;
+                    next.Columns[column.ColumnName]!.AllowDBNull = column.AllowDBNull;
             return next;
         }
         catch { next.Dispose(); throw; }
@@ -248,7 +245,7 @@ internal sealed class TableEditorPageReader(string connectionString, string data
     {
         foreach (var column in columns)
         {
-            if (next.Columns.Contains(column.Name)) next.Columns[column.Name].AllowDBNull = column.IsNullable;
+            if (next.Columns.Contains(column.Name)) next.Columns[column.Name]!.AllowDBNull = column.IsNullable;
             if (string.IsNullOrEmpty(column.Default)) defaults.Remove(column.Name);
             else defaults.Add(column.Name);
             if (column.IsComputed && fields.Info.TryGetValue(column.Name, out var info)) fields.Info[column.Name] = info with { ReadOnly = true };

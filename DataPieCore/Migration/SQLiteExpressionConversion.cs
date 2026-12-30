@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,12 +23,12 @@ internal sealed partial class SQLiteExpressionConversion
         public bool IsStored { get; init; }
         public bool IsName { get; init; }
         /// <summary>For other kinds, the type of the column, for example time.</summary>
-        public string Type { get; init; } = null!;
+        public string? Type { get; init; }
         public string Sql => string.Join(" ", Tokens);
         public bool IsDate => Kind is ValueKind.DateTime or ValueKind.Date;
         public bool IsNumber => Kind is ValueKind.Bit or ValueKind.Integer or ValueKind.Decimal or ValueKind.Money;
         /// <summary>The text of a constant, or null.</summary>
-        public string Constant => Kind == ValueKind.Text && Tokens.Count == 1 && SqlTokens.IsText(Tokens[0]) ? Tokens[0][1..^1].Replace("''", "'") : null;
+        public string? Constant => Kind == ValueKind.Text && Tokens.Count == 1 && SqlTokens.IsText(Tokens[0]) ? Tokens[0][1..^1].Replace("''", "'") : null;
         /// <summary>The number of an integer constant, which can have a sign, or null.</summary>
         public int? Number => Kind == ValueKind.Integer && int.TryParse(string.Concat(Tokens), System.Globalization.NumberStyles.AllowLeadingSign,
             System.Globalization.CultureInfo.InvariantCulture, out int number) ? number : null;
@@ -39,7 +36,7 @@ internal sealed partial class SQLiteExpressionConversion
 
     // The tables of the query that is being read.
     private SQLiteExpressionTypes types;
-    private List<string> tokens;
+    private List<string> tokens = [];
     private int position;
 
     // Whether a column was read that distinguishes upper and lower case.
@@ -67,8 +64,8 @@ internal sealed partial class SQLiteExpressionConversion
 
     /// <summary>Converts a list of tokens. The result has a kind if they are a single expression.</summary>
     /// <param name="source">The tokens.</param>
-    /// <param name="inserted">For an INSERT, the columns that its values are written to.</param>
-    private Value ReadAll(List<string> source, List<Column>? inserted = null)
+    /// <param name="inserted">For an INSERT, the columns that its values are written to. Null for an unknown column.</param>
+    private Value ReadAll(List<string> source, IReadOnlyList<Column?>? inserted = null)
     {
         var (outer, outerPosition) = (tokens, position);
         var outerTypes = types;
@@ -132,7 +129,7 @@ internal sealed partial class SQLiteExpressionConversion
                 {
                     result.Add(tokens[position++]);
                     if (!At("(")) break;
-                    var values = ReadArguments().Select((argument, index) => index < inserted.Count && inserted[index] != null ? Assign(inserted[index], ReadAll(argument)) : ReadAll(argument));
+                    var values = ReadArguments().Select((argument, index) => index < inserted.Count && inserted[index] is { } column ? Assign(column, ReadAll(argument)) : ReadAll(argument));
                     result.Add("(" + string.Join(", ", values.Select(value => value.Sql)) + ")");
                 } while (At(","));
                 continue;
@@ -533,7 +530,7 @@ internal sealed partial class SQLiteExpressionConversion
                     ValueKind.Text => (value.InBytes ? "" : "n") + (value.Padded ? "char" : "varchar"),
                     ValueKind.DateTime => value.WholeSeconds ? "smalldatetime" : "datetime",
                     ValueKind.Other => value.Type ?? "sql_variant",
-                    _ => null
+                    _ => null!
                 },
                 Scale = value.Scale,
                 IsCaseSensitive = conversion.caseSensitive,
@@ -554,7 +551,7 @@ internal sealed partial class SQLiteExpressionConversion
             Name = first.Name,
             Type = first.Type == second.Type && first.Scale == second.Scale && (first.Type is not ("nchar" or "char") || first.MaxLength == second.MaxLength) ? first.Type
                 : numbers ? one == ValueKind.Decimal || two == ValueKind.Decimal ? "float" : one == ValueKind.Money || two == ValueKind.Money ? "money" : "bigint"
-                : dates ? "datetime" : one == ValueKind.Text && two == ValueKind.Text ? "nvarchar" : null,
+                : dates ? "datetime" : one == ValueKind.Text && two == ValueKind.Text ? "nvarchar" : null!,
             Scale = first.Scale == second.Scale ? first.Scale : null,
             IsCaseSensitive = first.IsCaseSensitive || second.IsCaseSensitive,
             MaxLength = first.MaxLength <= 0 || second.MaxLength <= 0 ? 0 : Math.Max(first.MaxLength, second.MaxLength)

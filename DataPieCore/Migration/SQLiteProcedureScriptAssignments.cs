@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -120,9 +117,9 @@ internal static partial class SQLiteProcedureScripts
             if (!match.Success) return;
             var tokens = SQLiteViewMigration.Tokenize(match.Value);
             if (tokens.Where(IsVariable).Any(name => variables.Find(name)?.Type != DbType.Int64) ||
-                !variables.Metadata.Locals.Contains(variables.Find(match.Groups["target"].Value))) return;
+                !variables.Metadata.Locals.Contains(variables.Find(match.Groups["target"].Value)!)) return;
             string Text(string group) => string.Join(" ", SQLiteViewMigration.Tokenize(match.Groups[group].Value)
-                .Select(token => IsVariable(token) ? variables.Find(token).Name : token));
+                .Select(token => IsVariable(token) ? variables.Find(token)!.Name : token));
             consumed += tokens.Count;
             assignments.Add(new ConditionalAssignment
                 { Left = Text("left"), Operator = Text("op"), Right = Text("right"), Target = Text("target"), Expression = Text("value") });
@@ -162,11 +159,11 @@ internal static partial class SQLiteProcedureScripts
 
         public void Assign(string name, Parameter value)
         {
-            var previous = Find(name);
+            var previous = Find(name)!;
             bool needed = metadata.Parameters.Contains(previous) || used.Contains(previous.Name) ||
                 metadata.Locals.Append(value).Any(local => previous.Name.Equals(local.SourceVariable, StringComparison.OrdinalIgnoreCase)) ||
                 metadata.Assignments.Any(assignment => new[] { assignment.Left, assignment.Right, assignment.Target, assignment.Expression }
-                    .SelectMany(SQLiteViewMigration.Tokenize).Contains(previous.Name, StringComparer.OrdinalIgnoreCase));
+                    .OfType<string>().SelectMany(SQLiteViewMigration.Tokenize).Contains(previous.Name, StringComparer.OrdinalIgnoreCase));
             if (needed)
             {
                 int number = 2;

@@ -14,7 +14,7 @@ internal static class SQLiteDays
     /// <summary>Whether the days of a column end with 00:00:00. Null if any form is fine.</summary>
     /// <param name="table">The quoted name of the table.</param>
     /// <param name="column">The quoted name of the column.</param>
-    internal static bool? HaveTime(IDbConnection connection, IDbTransaction transaction, string table, string column, string declaredType)
+    internal static bool? HaveTime(IDbConnection connection, IDbTransaction? transaction, string table, string column, string declaredType)
     {
         // A conversion writes all days with a time, and converted views and procedures expect it.
         if (SQLiteTextColumns.IsConverted(connection, transaction)) return true;

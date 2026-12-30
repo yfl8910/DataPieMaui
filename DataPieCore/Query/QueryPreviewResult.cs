@@ -75,7 +75,7 @@ public sealed class QueryPreviewResult
         => new(columns, types, rows.ToArray(), truncated, times, totalColumns ?? columns.Length, valuesShortened);
 
     internal static int BoundedRows(int limit, int columnCount) => Math.Min(limit, PreviewCells / Math.Max(1, columnCount));
-    internal static QueryPreviewResult FromBoundedRows(string[] columns, Type[] types, bool[] times, IEnumerable<object[]> rows,
+    internal static QueryPreviewResult FromBoundedRows(string[] columns, Type[] types, bool[]? times, IEnumerable<object[]> rows,
         bool truncated, bool valuesShortened)
     {
         int visible = Math.Min(PreviewColumns, columns.Length);

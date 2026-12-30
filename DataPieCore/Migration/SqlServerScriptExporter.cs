@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -16,7 +13,7 @@ public sealed record SqlServerScriptResult(string Sql, int Tables, int Views, in
 
 public static class SqlServerScriptExporter
 {
-    internal sealed record ScriptColumn(string Name, string Type, int Length, int Precision, int Scale, bool Nullable,
+    internal sealed record ScriptColumn(string Name, string? Type, int Length, int Precision, int Scale, bool Nullable,
         string? Collation = null, string? IdentitySeed = null, string? IdentityIncrement = null, bool IdentityNotForReplication = false,
         string? Computed = null, bool Persisted = false, string? DefaultName = null, string? DefaultSql = null, bool RowGuid = false, bool Sparse = false);
     internal sealed record PrimaryKey(string Name, bool Clustered, IReadOnlyList<(string Name, bool Descending)> Columns);
@@ -137,7 +134,7 @@ public static class SqlServerScriptExporter
         }
         return new(header.Append(output).ToString(), tableCount, viewCount, procedureCount, issues);
     }
-    private static string ColumnSql(ScriptColumn column, string databaseCollation)
+    private static string ColumnSql(ScriptColumn column, string? databaseCollation)
     {
         string sql = "    " + Q(column.Name);
         if (column.Computed != null) return sql + " AS " + column.Computed + (column.Persisted ? " PERSISTED" + (column.Nullable ? "" : " NOT NULL") : "");

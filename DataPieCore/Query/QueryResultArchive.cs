@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -48,7 +45,7 @@ public sealed class QueryResultArchive : IDisposable
         catch { stream.Dispose(); throw; }
     }
     internal static QueryResultArchive Capture(IDataReader reader, int previewLimit,
-        Action<QueryPreviewResult>? previewReady, CancellationToken cancellation, out QueryPreviewResult preview, bool bounded = false)
+        Action<QueryPreviewResult>? previewReady, CancellationToken cancellation, out QueryPreviewResult? preview, bool bounded = false)
     {
         if (previewReady != null && previewLimit < 1) throw new ArgumentOutOfRangeException(nameof(previewLimit));
         preview = null;
@@ -85,7 +82,7 @@ public sealed class QueryResultArchive : IDisposable
                         if (reader.IsDBNull(i))
                         {
                             writer.Write((byte)0);
-                            if (retain) row[i] = DBNull.Value;
+                            if (retain) row![i] = DBNull.Value;
                             continue;
                         }
                         long length = reader.GetBytes(i, 0, null, 0, 0); if (length > int.MaxValue) throw new InvalidOperationException("A binary value is too large to preview.");
@@ -95,14 +92,14 @@ public sealed class QueryResultArchive : IDisposable
                         while (offset < length)
                         {
                             cancellation.ThrowIfCancellationRequested();
-                            int read = (int)reader.GetBytes(i, offset, buffer, 0, (int)Math.Min(buffer.Length, length - offset));
+                            int read = (int)reader.GetBytes(i, offset, buffer, 0, (int)Math.Min(buffer!.Length, length - offset));
                             if (read <= 0) throw new EndOfStreamException("Incomplete binary query value.");
                             writer.Write(buffer, 0, read);
                             if (retained != null && offset < retained.Length)
                                 Buffer.BlockCopy(buffer, 0, retained, (int)offset, Math.Min(read, retained.Length - (int)offset));
                             offset += read;
                         }
-                        if (retain) row[i] = QueryPreviewResult.BoundBinary(retained, retained.Length < length, ref shortened);
+                        if (retained != null) row![i] = QueryPreviewResult.BoundBinary(retained, retained.Length < length, ref shortened);
                     }
                     else
                     {
@@ -110,7 +107,7 @@ public sealed class QueryResultArchive : IDisposable
                         if (retain)
                         {
                             if (bounded) value = QueryPreviewResult.BoundValue(value, ref shortened);
-                            row[i] = value is byte[] bytes ? bytes.Clone() : value;
+                            row![i] = value is byte[] bytes ? bytes.Clone() : value;
                         }
                     }
                 }
@@ -161,7 +158,7 @@ public sealed class QueryResultArchive : IDisposable
         _ => throw new InvalidDataException("Invalid query snapshot value.")
     };
 
-    private static object? ReadPreview(BinaryReader reader, ref bool shortened)
+    private static object ReadPreview(BinaryReader reader, ref bool shortened)
     {
         byte type = reader.ReadByte();
         if (type != 14) return QueryPreviewResult.BoundValue(Read(reader, type), ref shortened);
@@ -366,7 +363,7 @@ public sealed class QueryResultArchive : IDisposable
         public string GetString(int i) => (string)values[i];
         public DataTable GetSchemaTable() => throw new NotSupportedException();
         public IDataReader GetData(int i) => throw new NotSupportedException();
-        public long GetBytes(int i, long offset, byte[] buffer, int start, int length) => throw new NotSupportedException();
-        public long GetChars(int i, long offset, char[] buffer, int start, int length) => throw new NotSupportedException();
+        public long GetBytes(int i, long offset, byte[]? buffer, int start, int length) => throw new NotSupportedException();
+        public long GetChars(int i, long offset, char[]? buffer, int start, int length) => throw new NotSupportedException();
     }
 }

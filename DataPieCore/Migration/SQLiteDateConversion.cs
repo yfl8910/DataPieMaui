@@ -150,7 +150,7 @@ internal sealed partial class SQLiteExpressionConversion
         return new($"({Index(ToDate(to))} - {Index(ToDate(from))})", ValueKind.Integer);
     }
 
-    private static Value EndOfMonth(Value date, Value months)
+    private static Value EndOfMonth(Value date, Value? months)
     {
         if (months != null && months.Kind != ValueKind.Integer) throw new NotSupportedException("An integer is required instead of " + months.Sql);
         string moved = months == null ? "" : ", " + Amount(months, "months", 1);
@@ -181,7 +181,7 @@ internal sealed partial class SQLiteExpressionConversion
         return FormatTime(format, date);
     }
 
-    private static Value FormatDate(Value date, string format)
+    private static Value FormatDate(Value date, string? format)
     {
         if (!date.IsDate || format == null || !Regex.IsMatch(format, @"^(?:yyyy|MM|dd|HH|mm|ss|[-/:. 年月日时分秒])+$") || format.Length == 1)
             throw new NotSupportedException("FORMAT is only supported for dates, with yyyy, MM, dd, HH, mm and ss.");

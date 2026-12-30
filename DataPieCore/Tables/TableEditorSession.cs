@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -20,7 +17,7 @@ public sealed class TableEditorSession : IDisposable
     private readonly TableEditorRowCount rowCount;
     public bool CountPending => rowCount.CountPending;
     public bool CountKnown => rowCount.CountKnown;
-    public string CountError => rowCount.CountError;
+    public string? CountError => rowCount.CountError;
     public event Action CountChanged
     {
         add => rowCount.CountChanged += value;
@@ -31,7 +28,7 @@ public sealed class TableEditorSession : IDisposable
     private readonly HashSet<string> keys;
     private readonly TableEditorPageReader pageReader;
     private TableEditorPage currentPage;
-    private string sqliteRowId;
+    private string? sqliteRowId;
     public string TableName { get; }
     private readonly string sourceTableName;
     private readonly string sourceSchema;
@@ -54,11 +51,11 @@ public sealed class TableEditorSession : IDisposable
     public int Page => currentPage.Number;
     public bool HasNext => currentPage.HasNext;
     public long TotalRows => rowCount.TotalRows;
-    public string SearchColumn { get; private set; }
+    public string? SearchColumn { get; private set; }
     public IReadOnlyList<SearchCondition> Conditions { get; private set; } = Array.Empty<SearchCondition>();
-    public AnalysisFilterConfig AdvancedFilters { get; private set; }
+    public AnalysisFilterConfig? AdvancedFilters { get; private set; }
     public bool IsSearchable(string column) => Data.Columns.Contains(column)
-        && TableEditorPageReader.Comparable(Data.Columns[column].DataType) && Data.Columns[column].DataType != typeof(byte[])
+        && TableEditorPageReader.Comparable(Data.Columns[column]!.DataType) && Data.Columns[column]!.DataType != typeof(byte[])
         && (!Metadata.TryGetValue(column, out var field) || !Unsupported(field.SqlType));
     public IReadOnlyList<AnalysisFilterField> FilterFields => Data.Columns.Cast<DataColumn>().Where(c => IsSearchable(c.ColumnName))
         .Select(c => new AnalysisFilterField(c.ColumnName, FilterKind(c.DataType))).ToArray();
@@ -161,11 +158,11 @@ public sealed class TableEditorSession : IDisposable
         if (string.IsNullOrEmpty(name) || !IsSearchable(name)) throw new InvalidInputException("Select a searchable column: " + name, "此字段不能搜索：" + name);
         string expression = databaseType == DatabaseTypes.SqlServer && Metadata.TryGetValue(name, out var field) && field.SqlType is "text" or "ntext"
             ? "CONVERT(nvarchar(max)," + Quote(name) + ")" : Quote(name);
-        bool time = databaseType == DatabaseTypes.SQLite && Data.Columns[name].DataType == typeof(string)
+        bool time = databaseType == DatabaseTypes.SQLite && Data.Columns[name]!.DataType == typeof(string)
             && Metadata.TryGetValue(name, out var stored) && SQLiteDbAccess.DateColumn(stored.SqlType) == true;
-        return new SearchColumn(name, Data.Columns[name].DataType, expression, TimeText: time);
+        return new SearchColumn(name, Data.Columns[name]!.DataType, expression, TimeText: time);
     }
-    private SearchPredicate BuildPredicate(IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig config)
+    private SearchPredicate BuildPredicate(IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig? config)
     {
         if (config == null) return SearchConditions.BuildAnd(conditions, databaseType, ResolveSearchColumn);
         var text = Data.Columns.Cast<DataColumn>().Where(c => c.DataType == typeof(string) && IsSearchable(c.ColumnName)).Select(c => ResolveSearchColumn(c.ColumnName)).ToArray();
@@ -205,7 +202,7 @@ public sealed class TableEditorSession : IDisposable
         finally { if (System.IO.File.Exists(temporary)) System.IO.File.Delete(temporary); }
     }
 
-    private void LoadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig advanced, bool refreshCount = true,
+    private void LoadPage(int page, IReadOnlyList<SearchCondition> conditions, AnalysisFilterConfig? advanced, bool refreshCount = true,
         CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -236,11 +233,11 @@ public sealed class TableEditorSession : IDisposable
     public bool IsInsertable(string column) => CanInsert && currentPage.Insertable.Contains(column);
     public bool HasDefault(string column) => currentPage.Defaults.Contains(column);
     public bool IsRequiredForInsert(string column) => IsInsertable(column) && !HasDefault(column)
-        && (!Data.Columns[column].AllowDBNull || keys.Contains(column));
+        && (!Data.Columns[column]!.AllowDBNull || keys.Contains(column));
     public object Parse(string column, string text, bool isNull, bool forInsert = false)
     {
         if (!(forInsert ? IsInsertable(column) : IsEditable(column))) throw new RefusedOperationException($"Column {column} is read-only.", $"{column} 列为只读。");
-        var dataColumn = Data.Columns[column];
+        var dataColumn = Data.Columns[column]!;
         if (isNull)
         {
             if (!dataColumn.AllowDBNull) throw new RefusedOperationException($"{column} cannot be NULL.", $"{column} 不能为空。");
@@ -316,7 +313,7 @@ public sealed class TableEditorSession : IDisposable
         => databaseType == DatabaseTypes.SQLite ? SQLiteTextColumns.Read(connection, transaction, destination) : [];
 
     // A SQLite date gets the form of the value before it, or of the other dates of the column, so that it equals them.
-    private object StoredForm(IDbCommand command, string column, object value, object before, Dictionary<string, string> textColumns)
+    private object StoredForm(IDbCommand command, string column, object value, object? before, Dictionary<string, string> textColumns)
     {
         if (textColumns.TryGetValue(column, out var type))
         {
@@ -325,7 +322,7 @@ public sealed class TableEditorSession : IDisposable
         }
         if (databaseType != DatabaseTypes.SQLite || SQLiteDbAccess.DateColumn(Metadata[column].SqlType) != false) return value;
         return SQLiteDays.Fit(value, () => before is string text && SQLiteDays.AsDay(text) != null ? text.Length > 10
-            : SQLiteDays.HaveTime(command.Connection, command.Transaction, destination, Quote(column), Metadata[column].SqlType));
+            : SQLiteDays.HaveTime(command.Connection!, command.Transaction, destination, Quote(column), Metadata[column].SqlType));
     }
 
     private IDbAccess OpenForWriting()
@@ -350,7 +347,7 @@ public sealed class TableEditorSession : IDisposable
         return parameter.ParameterName;
     }
 
-    private void Write(IReadOnlyList<DataRow> originals, IReadOnlyDictionary<string, object> changes)
+    private void Write(IReadOnlyList<DataRow> originals, IReadOnlyDictionary<string, object>? changes)
     {
         using var access = OpenForWriting();
         using var transaction = access.conn.BeginTransaction(IsolationLevel.Serializable);

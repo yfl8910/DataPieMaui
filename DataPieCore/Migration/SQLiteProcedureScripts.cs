@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -158,20 +155,20 @@ internal static partial class SQLiteProcedureScripts
 
     private static bool TryReadMetadata(string? firstLine, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Metadata? metadata)
     {
-        bool found = firstLine != null && firstLine.StartsWith(Header, StringComparison.Ordinal);
-        metadata = found ? JsonSerializer.Deserialize<Metadata>(firstLine.Substring(Header.Length)) : null;
-        return found;
+        metadata = firstLine != null && firstLine.StartsWith(Header, StringComparison.Ordinal)
+            ? JsonSerializer.Deserialize<Metadata>(firstLine.Substring(Header.Length)) : null;
+        return metadata != null;
     }
 
-    private static bool BelongsTo(Metadata metadata, string database) => IsNameOf(metadata?.DatabaseFile, database);
+    private static bool BelongsTo(Metadata metadata, string database) => IsNameOf(metadata.DatabaseFile, database);
 
-    private static bool IsNameOf(string file, string database)
+    private static bool IsNameOf(string? file, string database)
         => string.Equals(file, Path.GetFileName(database), StringComparison.OrdinalIgnoreCase);
 
     private static string DatabasePath(string connectionString) => new SQLiteConnectionStringBuilder(connectionString).DataSource;
 
     private static string LegacyFolder(string database)
-        => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(database)), "StoredProcedures");
+        => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(database))!, "StoredProcedures");
 
     internal static string MigrationFolder(string database)
         => Path.Combine(LegacyFolder(database), Path.GetFileName(database));
@@ -191,7 +188,7 @@ internal static partial class SQLiteProcedureScripts
         if (!File.Exists(path)) return Array.Empty<string>();
         string json = File.ReadAllText(path);
         using var document = JsonDocument.Parse(json);
-        string[] names;
+        string[]? names;
         // Earlier versions stored only the names.
         if (document.RootElement.ValueKind == JsonValueKind.Array)
             names = JsonSerializer.Deserialize<string[]>(json);

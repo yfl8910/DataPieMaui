@@ -53,7 +53,7 @@ internal sealed partial class SQLiteExpressionConversion
     {
         if (values.Any(value => value.IsDate)) return MatchDates(values);
         if (values.FirstOrDefault(value => value.Kind == ValueKind.Other && value.Type != null) is { } stored)
-            return values.Select(value => value.Constant != null ? AsStored(value, stored.Type) : value).ToList();
+            return values.Select(value => value.Constant != null ? AsStored(value, stored.Type!) : value).ToList();
         if (values.Any(value => value.IsNumber))
         {
             bool bit = values.Any(value => value.Kind == ValueKind.Bit);
@@ -123,7 +123,7 @@ internal sealed partial class SQLiteExpressionConversion
     // Times are stored as text such as 09:00:00, and unique identifiers as bytes.
     private static Value AsStored(Value value, string type)
     {
-        if (type == "time" && TimeSpan.TryParseExact(value.Constant.Trim(), [@"h\:m", @"h\:m\:s", @"h\:m\:s\.FFFFFFF"], CultureInfo.InvariantCulture, out var time))
+        if (type == "time" && TimeSpan.TryParseExact(value.Constant!.Trim(), [@"h\:m", @"h\:m\:s", @"h\:m\:s\.FFFFFFF"], CultureInfo.InvariantCulture, out var time))
             return new("'" + time.ToString("c", CultureInfo.InvariantCulture) + "'", ValueKind.Text);
         if (type == "uniqueidentifier" && Guid.TryParse(value.Constant, out var id))
             return new("X'" + System.Convert.ToHexString(id.ToByteArray()) + "'", ValueKind.Other) { Type = type };

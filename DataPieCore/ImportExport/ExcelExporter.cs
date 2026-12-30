@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -80,7 +77,7 @@ public sealed class ExcelExporter : IDisposable
     /// <summary>Adds the looks of the Report and Grid styles, in the order of ExcelStyle.</summary>
     private void AddStyles()
     {
-        XElement? List(string name) => styles.Root.Element(XName.Get(name, Ns));
+        XElement List(string name) => styles.Root!.Element(XName.Get(name, Ns))!;
         int Add(string list, string xml)
         {
             var parent = List(list); parent.Add(XElement.Parse($"<x xmlns=\"{Ns}\">{xml}</x>").Elements());
@@ -98,7 +95,7 @@ public sealed class ExcelExporter : IDisposable
                 if (index is General or PlainDate) continue;
                 format.SetAttributeValue("borderId", border);
                 if (index is Header or HeaderRight) { format.SetAttributeValue("fontId", font); format.SetAttributeValue("fillId", fill); }
-                if (index == Text && wrap) format.Element(XName.Get("alignment", Ns)).SetAttributeValue("wrapText", 1);
+                if (index == Text && wrap) format.Element(XName.Get("alignment", Ns))!.SetAttributeValue("wrapText", 1);
             }
         formats.SetAttributeValue("count", formats.Elements().Count());
     }
@@ -164,7 +161,7 @@ public sealed class ExcelExporter : IDisposable
         {
             for (int c = 0; c < count; c++)
             {
-                kinds[c] = KindOf(types[c] ?? "", sample.Select(row => row[c]));
+                kinds[c] = KindOf(types![c] ?? "", sample.Select(row => row[c]));
                 // The filter button covers the end of the last line. Headers of numbers are indented past it on both lines.
                 var (first, last) = kinds[c] is ColumnKind.Whole or ColumnKind.Fraction ? (9, 9) : (4, 5);
                 int header = DisplayWidth(names[c]) + last, width = HeaderWidth(names[c], first, last);

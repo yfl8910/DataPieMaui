@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,15 +14,15 @@ internal sealed class SQLiteExpressionTypes
 {
     private readonly Dictionary<string, Column> variables;
     // The tables by their name or alias. Null if the columns are not known.
-    private readonly Dictionary<string, IReadOnlyList<Column>> sources = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, IReadOnlyList<Column>> commonTables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<Column>?> sources = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<Column>?> commonTables = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> dateColumns;
     private readonly HashSet<Column> tableColumns;
     private readonly DbSchema schema;
     private readonly SQLiteExpressionTypes? outer;
 
     /// <summary>The types of a whole statement.</summary>
-    internal SQLiteExpressionTypes(List<string> statement, DbSchema schema, IEnumerable<Column> variables)
+    internal SQLiteExpressionTypes(List<string> statement, DbSchema? schema, IEnumerable<Column>? variables)
     {
         this.schema = schema ?? new DbSchema();
         this.variables = new(StringComparer.OrdinalIgnoreCase);
@@ -72,15 +69,15 @@ internal sealed class SQLiteExpressionTypes
         string name = parts[^1];
         if (parts.Count > 1) return sources.TryGetValue(parts[^2], out var table) ? table == null ? null : Find(table, name) : outer?.Column(parts);
         if (sources.Values.Contains(null)) return null;
-        var found = sources.Values.Select(columns => Find(columns, name)).Where(column => column != null).ToList();
+        var found = sources.Values.Select(columns => Find(columns!, name)).OfType<Column>().ToList();
         // A name that is not found here belongs to the query around this one.
         if (found.Count == 0) return outer?.Column(parts);
         return found.All(column => KindOf(column.Type) == KindOf(found[0].Type) && column.Scale == found[0].Scale) ? found[0] : null;
     }
 
     /// <summary>The columns of one table, or of all if there is no name. Returns null if they are not known.</summary>
-    internal IReadOnlyList<Column>? All(string name)
-        => name != null ? sources.GetValueOrDefault(name) : sources.Count == 0 || sources.Values.Contains(null) ? null : sources.Values.SelectMany(columns => columns).ToList();
+    internal IReadOnlyList<Column>? All(string? name)
+        => name != null ? sources.GetValueOrDefault(name) : sources.Count == 0 || sources.Values.Contains(null) ? null : sources.Values.SelectMany(columns => columns!).ToList();
 
     /// <summary>Whether this is the column of a table, which has its own collation, and not that of a view or subquery.</summary>
     internal bool IsStored(Column column) => tableColumns.Contains(column);
@@ -95,7 +92,7 @@ internal sealed class SQLiteExpressionTypes
     private static Column? Find(IReadOnlyList<Column> columns, string name)
         => columns.FirstOrDefault(column => column.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-    internal static ValueKind KindOf(string type) => type?.Split('(')[0].Trim().ToLowerInvariant() switch
+    internal static ValueKind KindOf(string? type) => type?.Split('(')[0].Trim().ToLowerInvariant() switch
     {
         "tinyint" or "smallint" or "int" or "bigint" or "integer" => ValueKind.Integer,
         "bit" => ValueKind.Bit,
@@ -173,7 +170,7 @@ internal sealed class SQLiteExpressionTypes
             if (!list && !At(i, "JOIN") && !At(i, "INTO") && !At(i, "APPLY") && !(i == 0 && At(i, "UPDATE"))) continue;
             for (int position = i + 1; position < tokens.Count;)
             {
-                IReadOnlyList<Column> columns;
+                IReadOnlyList<Column>? columns;
                 TableStruct? table = null;
                 string name = "";
                 if (tokens[position] == "(") columns = SQLiteExpressionConversion.Describe(ReadGroup(tokens, ref position), this);

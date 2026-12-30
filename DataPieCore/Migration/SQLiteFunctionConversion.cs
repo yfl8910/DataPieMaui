@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -119,9 +116,9 @@ internal sealed partial class SQLiteExpressionConversion
                 return new($"{name}({string.Join(", ", name == "CHAR" ? values.Select(value => value.Sql) : values.Select((_, index) => Text(index)))})", ValueKind.Text);
             case "ROUND":
                 Expect(2, 2);
-                if (values[1].Number is not >= 0) throw new NotSupportedException("ROUND requires a nonnegative number of decimals.");
+                if (values[1].Number is not (>= 0 and var decimals)) throw new NotSupportedException("ROUND requires a nonnegative number of decimals.");
                 if (values[0].Kind is ValueKind.Integer or ValueKind.Bit) return new($"({values[0].Sql})", ValueKind.Integer);
-                return new(Round(values[0].Sql, values[1].Number.Value), values[0].Kind);
+                return new(Round(values[0].Sql, decimals), values[0].Kind);
             case "COUNT": Expect(1, 1); return new($"COUNT({distinct}{values[0].Sql})", ValueKind.Integer);
             default:
                 Expect(1, 1);
@@ -177,7 +174,7 @@ internal sealed partial class SQLiteExpressionConversion
     }
 
     // SQL Server usually ignores the case when it searches.
-    private static Value CharIndex(Value search, string text, Value start)
+    private static Value CharIndex(Value search, string text, Value? start)
     {
         bool letters = search.Constant?.Any(char.IsLetter) != false;
         string wanted = letters ? $"lower({search.Sql})" : search.Sql, source = letters ? $"lower({text})" : text;
@@ -273,7 +270,7 @@ internal sealed partial class SQLiteExpressionConversion
                     if (length < 20) text = $"CASE WHEN length({text}) > {length} THEN '*' ELSE {text} END";
                 }
                 else throw Refuse();
-                if (padded) return Pad(text, length.Value);
+                if (padded) return Pad(text, length!.Value);
                 return new(length == null ? text : $"substr({text}, 1, {length})", ValueKind.Text) { MaxLength = length };
             default: throw Refuse();
         }

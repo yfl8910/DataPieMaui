@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Collections.Generic;
@@ -21,11 +18,11 @@ public partial class SQLiteDbAccess
     {
         public int Ordinal { get; init; }
         public string Name { get; init; } = null!;
-        public Column? Target { get; init; }
+        public Column Target { get; init; } = null!;
         public ImportKind Kind { get; init; }
         public bool BlankAsNull { get; init; }
         public Func<string, object>? Converter { get; init; }
-        public Func<bool?>? DaysHaveTime { get; init; }
+        public Func<bool?> DaysHaveTime { get; init; } = null!;
         /// <summary>Set if texts have to keep the declared length.</summary>
         public string? TextType { get; init; }
 
@@ -120,7 +117,7 @@ public partial class SQLiteDbAccess
     {
         var command = connection.Command("INSERT INTO " + SQLiteName(tableName) + (columns.Count == 0 ? " DEFAULT VALUES"
             : $" ({string.Join(",", columns.Select(column => SQLiteName(column.Target.Name)))}) VALUES ({string.Join(",", columns.Select((_, i) => "@p" + i))})"),
-            transaction, columns.Select((_, i) => ("@p" + i, (object)null)).ToArray());
+            transaction, columns.Select((_, i) => ("@p" + i, (object)DBNull.Value)).ToArray());
         command.Prepare();
         return command;
     }
@@ -191,7 +188,7 @@ public partial class SQLiteDbAccess
         if (kind == ImportKind.Time && value is TimeSpan { Ticks: >= 0 and < TimeSpan.TicksPerDay } or DateTime { Year: < 1900 })
             return new DateTime((value is TimeSpan span ? span : ((DateTime)value).TimeOfDay).Ticks).ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture);
         if (value is DateTime or DateTimeOffset or TimeSpan) return value;
-        string text = Convert.ToString(value, CultureInfo.InvariantCulture).Trim();
+        string text = Convert.ToString(value, CultureInfo.InvariantCulture)!.Trim();
         if (DateTime.TryParseExact(text, IsoDates, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return text;
         if (DateTime.TryParseExact(text, OtherDates, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
             return date.ToString(text.Contains(':') ? "yyyy-MM-dd HH:mm:ss.FFFFFFF" : "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -219,7 +216,7 @@ public partial class SQLiteDbAccess
         else if (value is DateTime date)
             throw new FieldValueException($"{date:yyyy-MM-dd HH:mm:ss} is a date, not a number.", $"{date:yyyy-MM-dd HH:mm:ss} 是日期，不是数字。", null);
         else if (kind == ImportKind.Integer && value is double or float or decimal)
-            CheckWhole(Convert.ToDouble(value, CultureInfo.InvariantCulture), Convert.ToString(value, CultureInfo.InvariantCulture));
+            CheckWhole(Convert.ToDouble(value, CultureInfo.InvariantCulture), Convert.ToString(value, CultureInfo.InvariantCulture)!);
     }
 
     private static void CheckWhole(double number, string text)

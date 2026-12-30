@@ -1,6 +1,3 @@
-// Not checked for null yet; the signatures are annotated.
-#nullable enable annotations
-#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -192,11 +189,11 @@ internal static partial class SQLiteProcedureScripts
         private IEnumerable<string> AsTypeOf(string name, IEnumerable<string> expression)
         {
             var variable = variables.Find(name) ?? throw new NotSupportedException(UnsupportedAssignment);
-            string? type = variable.SqlType;
+            string type = variable.SqlType!;
             var value = expression.ToList();
             // An integer or a variable of the same type stays as it is.
             if (value.Count == 1 && (variable.Type == DbType.Int64 && long.TryParse(value[0], out _) ||
-                IsVariable(value[0]) && variables.Find(value[0]) is { } same && same.SqlType.Equals(type, StringComparison.OrdinalIgnoreCase) && same.Size == variable.Size)) return value;
+                IsVariable(value[0]) && variables.Find(value[0]) is { } same && type.Equals(same.SqlType, StringComparison.OrdinalIgnoreCase) && same.Size == variable.Size)) return value;
             // A type without a size holds one character in a variable, but 30 in CAST.
             string size = variable.Size ?? (type.ToLowerInvariant() is "char" or "varchar" or "nchar" or "nvarchar" ? "(1)" : "");
             if (type.Equals("varchar", StringComparison.OrdinalIgnoreCase) && int.TryParse(size.Trim('(', ')'), out int bytes))
