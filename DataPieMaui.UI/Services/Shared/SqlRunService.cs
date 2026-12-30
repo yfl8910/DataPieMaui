@@ -181,7 +181,7 @@ public sealed class SqlRunService(WorkspaceContext context) : WorkspacePageActio
     {
         // Reading the objects again would wait for a lost connection.
         if (error is not (null or SQLiteException or Microsoft.Data.SqlClient.SqlException { Class: < 20 }) || !SqlRisk.MayChangeSchema(sql, Type)) return;
-        try { await Context.RefreshSchemaAsync(); }
+        try { await Context.RefreshSchemaAsync(afterChange: true); }
         catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("The objects were not read again after running SQL: {0}", ex); }
     }
 

@@ -283,22 +283,18 @@
     // The workspace does not re-render this page when only the busy state changes, for example after connecting.
     private void RefreshBusy()
     {
-        if (renderedState == RunState) return;
+        if (renderedState == RunState && ReferenceEquals(shownSchema, Database.Schema)) return;
         renderedState = RunState;
-        RefreshResults();
+        _ = InvokeAsync(() => { BindSchema(); StateHasChanged(); });
     }
-    protected override void OnParametersSet()
+    protected override void OnParametersSet() => BindSchema();
+    private void BindSchema()
     {
         if (ReferenceEquals(shownSchema, Database.Schema)) return;
         shownSchema = Database.Schema;
         if (shownSchema != null) _ = LoadHistoryAsync();
         if (SelectedObject == null) Workbench.SelectedObject = "";
-        if (!ReferenceEquals(Workbench.DesignSchema, shownSchema))
-        {
-            Workbench.Design = new();
-            Workbench.DesignSchema = shownSchema;
-            Workbench.DesignerOpen = false;
-        }
+        Workbench.ResetDesign(shownSchema);
     }
     private void RefreshResults() => _ = InvokeAsync(StateHasChanged);
     public void Dispose()

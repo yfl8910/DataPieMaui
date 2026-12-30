@@ -48,7 +48,13 @@ internal static class ConnectionChecks
             context.Form.ImportTable = "Zebra"; workspace.Navigate("Import");
             Check(context.State.Status == "Ready." && context.State.ChineseStatus == "就绪。", "The message of the previous page remained");
             context.State.SetStatus("Kept"); workspace.Navigate("Import"); Check(context.State.Status == "Kept", "Staying on the page cleared its message");
-            await context.RefreshSchemaAsync(); Check(context.Form.ImportTable == "Zebra", "Refreshing forgot the chosen target");
+            var connected = context.Database.Connection;
+            string timing = context.Database.ConnectionTiming;
+            var previousSchema = context.Database.Schema;
+            await context.RefreshSchemaAsync();
+            Check(context.Form.ImportTable == "Zebra" && ReferenceEquals(connected, context.Database.Connection)
+                && context.Database.ConnectionTiming == timing && !ReferenceEquals(previousSchema, context.Database.Schema)
+                && Current() == "marked-a", "Refreshing changed the active connection, timing or import target");
             var reading = new TaskCompletionSource(); var read = context.Operations.RunReadAsync("Read", async watch => { watch.Start(); await reading.Task; });
             workspace.Navigate("Export"); Check(context.State.Status == "Read…", "Changing pages hid a running read"); reading.SetResult(); await read;
 

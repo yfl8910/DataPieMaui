@@ -35,11 +35,30 @@ internal static partial class WorkspaceChecks
             workspace.Context.Dialogs.Complete(false); await pending;
             Check(!workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "ReviewedOrders"), "Cancellation created table");
             pending = page.CreateAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
-            Check(workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "ReviewedOrders") && workspace.Context.Exports.Any(x => x.Name == "ReviewedOrders"), "Reviewed SQL was not executed or schema not refreshed");
-            using var db = new SQLiteConnection(connection); db.Open();
-            using var drop = new SQLiteCommand("DROP TABLE ReviewedOrders", db); drop.ExecuteNonQuery();
-            await workspace.Context.Database.ConnectAsync(workspace.Context.Database.Connection!);
-            workspace.Context.Exports.RemoveAll(x => x.Name == "ReviewedOrders");
+            var context = workspace.Context;
+            var created = context.Database.Schema!.Tables.Single(t => t.Name == "ReviewedOrders");
+            var batchItem = context.Exports.Single(x => x.Name == created.Name);
+            await context.Exporting.LoadColumnsAsync(batchItem);
+            Check(batchItem.Export.Available?.Any(field => field.Name == "Odd]Name") == true, "Batch export could not read the fields of the new table");
+            string previousSql = context.Form.Sql;
+            var query = context.SqlObjects.All.Single(item => item.Name == created.Name);
+            await context.SqlObjects.GenerateAsync(query.Key, "SELECT");
+            Check(context.Form.Sql.Contains("Odd]Name"), "SQL query could not generate a template for the new table");
+            using var browser = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
+            await browser.SelectAsync(new DBUtil.DefinitionObject("Table", "main", created.Name));
+            await browser.ToggleStructureAsync();
+            Check(browser.Columns.Any(column => column.Name == "Odd]Name"), "Database Objects could not read the structure of the new table");
+            context.Form.ImportTable = created.Name;
+            pending = browser.DropSelectedTableAsync();
+            Check(context.Dialogs.Current?.Title == "Drop table", "Drop did not ask for confirmation");
+            context.Dialogs.Complete(true);
+            await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(context.Database.Schema!.Tables.All(t => t.Name != created.Name) && browser.Selected == null
+                && context.Exports.All(x => x.Name != created.Name) && context.SqlObjects.All.All(x => x.Name != created.Name)
+                && context.Form.ImportTable == "" && context.Form.QueryTable == "" && context.SqlWorkbench.SelectedObject == "",
+                "The dropped table remained in one of the object lists or selections");
+            context.Form.Sql = previousSql;
+            await queryPage.PreviewTextAsync(null);
         });
         await test("A table created from a worksheet offers the data of that worksheet, even under another name", async () =>
         {
@@ -65,8 +84,7 @@ internal static partial class WorkspaceChecks
             form.ImportTable = "Items";
             Check(form.ImportWorksheet == null, "Another table still reads the worksheet of the created one");
             using (var drop = new SQLiteCommand("DROP TABLE Renamed", db)) drop.ExecuteNonQuery();
-            await workspace.Context.Database.ConnectAsync(workspace.Context.Database.Connection!);
-            workspace.Context.Exports.RemoveAll(x => x.Name == "Renamed");
+            await workspace.Context.RefreshSchemaAsync();
             (form.ImportTable, form.ImportPath, form.CreateTableSql, form.CreatedTable) = ("", "", "", null);
             workspace.Navigate("TableDesign");
         });

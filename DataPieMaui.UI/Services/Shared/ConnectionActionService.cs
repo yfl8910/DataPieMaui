@@ -229,8 +229,6 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
         Form.ProcedureTab = null;
         Form.ProcedureSearch = "";
         Context.LoadExportObjects(preserveSelection: false);
-        Context.Procedures.Clear();
-        Context.Procedures.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => new SelectableObject(o.Name, o.Kind) { DefinitionObject = o }));
         State.Connection = record.Dbname + " · " + record.Dbtype;
         if (save) { await Task.Run(() => Store.Save(record, true, used: true)); await ReloadAsync(); }
         if (record.Dbtype == DatabaseTypes.SQLite) Form.SqliteEncrypted = false;

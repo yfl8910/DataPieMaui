@@ -6,6 +6,9 @@ namespace DataPieMaui.Services;
 
 internal sealed class DatabaseOperations
 {
+    private readonly object schemaGate = new();
+    private readonly Dictionary<TableStruct, Task> loadingColumns = [];
+
     public DatabaseConnectionInfo? Connection { get; private set; }
     public DbSchema? Schema { get; private set; }
     public string ConnectionTiming { get; private set; } = "";
@@ -27,33 +30,90 @@ internal sealed class DatabaseOperations
             access.conn.Open();
             var opened = watch.Elapsed;
             progress?.Report(("Reading database object list…", "正在读取数据库对象列表…"));
-            var schema = access.ShowDbSchema();
+            var schema = ReadSchema(access);
             var metadata = watch.Elapsed - opened;
-            // Every page lists the objects in this order.
-            schema.Tables = schema.Tables.OrderBy(t => t.TableSchemaName).ThenBy(t => t.Name).ToList();
-            schema.DefinitionObjects = schema.DefinitionObjects.OrderBy(o => o.Schema).ThenBy(o => o.Name).ToArray();
             string timings = $"Connection {opened.TotalSeconds:F2}s · Object list {metadata.TotalSeconds:F2}s · {Plural.Of(schema.Tables.Count, "table")} · {Plural.Of(schema.DefinitionObjects.Count, "view/procedure", "views/procedures")}";
             string chinese = $"连接 {opened.TotalSeconds:F2} 秒 · 对象列表 {metadata.TotalSeconds:F2} 秒 · {schema.Tables.Count:N0} 张表 · {schema.DefinitionObjects.Count:N0} 个视图或过程";
             Trace.TraceInformation("Database connection stages: {0}", timings);
             return (schema, timings, chinese);
         });
-        Connection = connection;
-        Schema = result.schema;
-        ConnectionTiming = result.timings;
-        ChineseConnectionTiming = result.chinese;
+        lock (schemaGate)
+        {
+            Connection = connection;
+            ReplaceSchema(result.schema);
+            ConnectionTiming = result.timings;
+            ChineseConnectionTiming = result.chinese;
+        }
     }
 
-    private readonly Dictionary<TableStruct, Task> loadingColumns = [];
+    /// <summary>Reloads the object list for this connection without replacing its identity or connection timing.</summary>
+    public async Task RefreshSchemaAsync()
+    {
+        DatabaseConnectionInfo connection;
+        DbSchema? previous;
+        lock (schemaGate)
+        {
+            connection = Connection ?? throw new Shared.UserException("Connect to a database first.", "请先连接数据库。");
+            previous = Schema;
+        }
+        var refreshed = await Task.Run(() =>
+        {
+            using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+            return ReadSchema(access);
+        });
+        lock (schemaGate)
+            if (ReferenceEquals(connection, Connection) && ReferenceEquals(previous, Schema)) ReplaceSchema(refreshed);
+    }
+
+    // A committed change makes the column cache stale even if the new object list cannot be read.
+    public void InvalidateSchema(string? droppedTable)
+    {
+        lock (schemaGate)
+        {
+            if (Schema is not { } schema || Connection is not { } connection) return;
+            ReplaceSchema(new DbSchema
+            {
+                Name = schema.Name,
+                Tables = schema.Tables.Where(table => Shared.TableSelection.Key(table, connection.DatabaseType) != droppedTable)
+                    .Select(table => new TableStruct { Name = table.Name, TableSchemaName = table.TableSchemaName }).ToList(),
+                DefinitionObjects = schema.DefinitionObjects
+            });
+        }
+    }
+
+    private void ReplaceSchema(DbSchema schema)
+    {
+        Schema = schema;
+        loadingColumns.Clear();
+    }
+
+    private static DbSchema ReadSchema(IDbAccess access)
+    {
+        var schema = access.ShowDbSchema();
+        schema.Tables = schema.Tables.OrderBy(t => t.TableSchemaName).ThenBy(t => t.Name).ToList();
+        schema.DefinitionObjects = schema.DefinitionObjects.OrderBy(o => o.Schema).ThenBy(o => o.Name).ToArray();
+        return schema;
+    }
 
     /// <summary>Reads the columns once, also when several callers need them at the same time.</summary>
     public async Task EnsureColumnsAsync(TableStruct table)
     {
-        if (table.ColumnsLoaded) return;
-        Task? loading;
-        lock (loadingColumns)
-            if (!loadingColumns.TryGetValue(table, out loading)) loadingColumns[table] = loading = ReadColumnsAsync(table);
+        Task loading;
+        lock (schemaGate)
+        {
+            var owner = Schema;
+            var connection = Connection;
+            if (owner == null || connection == null || !owner.Tables.Contains(table)) throw SchemaChanged();
+            if (table.ColumnsLoaded) return;
+            if (!loadingColumns.TryGetValue(table, out loading!))
+                loadingColumns[table] = loading = ReadColumnsAsync(owner, connection, table);
+        }
         try { await loading; }
-        finally { lock (loadingColumns) loadingColumns.Remove(table); }
+        finally
+        {
+            lock (schemaGate)
+                if (loadingColumns.TryGetValue(table, out var current) && ReferenceEquals(loading, current)) loadingColumns.Remove(table);
+        }
     }
 
     /// <summary>Starts reading the columns of a table that will probably be used next. A failure is reported when they are needed.</summary>
@@ -63,21 +123,26 @@ internal sealed class DatabaseOperations
         catch (Exception ex) { Trace.TraceWarning("Columns of {0} were not prepared: {1}", table.Name, ex); }
     }
 
-    private async Task ReadColumnsAsync(TableStruct table)
+    private async Task ReadColumnsAsync(DbSchema owner, DatabaseConnectionInfo connection, TableStruct table)
     {
-        var owner = Schema;
         var watch = Stopwatch.StartNew();
         var columns = await Task.Run(() =>
         {
-            using var access = OpenAccess();
+            using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
             return access is SqlServerDbAccess sqlServer
-                ? sqlServer.ReadTable(table.TableSchemaName, table.Name).Columns
+                ? (sqlServer.ReadTable(table.TableSchemaName, table.Name) ?? throw SchemaChanged()).Columns
                 : ((SQLiteDbAccess)access).ReadSchemaColumns(table.Name);
         });
-        if (!ReferenceEquals(owner, Schema) || owner == null || !owner.Tables.Contains(table)) throw new Shared.UserException("The database schema changed. Refresh and select the table again.", "数据库结构已变化，请刷新后重新选择表。");
-        table.Columns = columns;
+        lock (schemaGate)
+        {
+            if (!ReferenceEquals(owner, Schema)) throw SchemaChanged();
+            table.Columns = columns;
+        }
         Trace.TraceInformation("Loaded table columns in {0:F2}s; {1} columns.", watch.Elapsed.TotalSeconds, columns.Count);
     }
+
+    private static Shared.UserException SchemaChanged() =>
+        new("The database schema changed. Refresh and select the table again.", "数据库结构已变化，请刷新后重新选择表。");
 
     /// <summary>Imports one file and returns the number of rows.</summary>
     public static long Import(string path, string table, IDbAccess access, bool validateFieldLengths = false, string? sourceTableName = null, ImportReadOptions options = default, CancellationToken cancellation = default)

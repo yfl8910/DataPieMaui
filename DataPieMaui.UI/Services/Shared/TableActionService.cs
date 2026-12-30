@@ -159,11 +159,7 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
         if (Context.Form.ImportTable == key) Context.Form.ImportTable = "";
         if (Context.Form.QueryTable == key) Context.Form.QueryTable = "";
         Context.ClearResults();
-        // Remove stale metadata even if reloading the database schema fails.
-        Database.Schema!.Tables.Remove(table);
-        Context.Exports.RemoveAll(x => x.Kind == "Table" && x.Name == table.Name && x.Schema == table.TableSchemaName);
         State.SetStatus($"Table {label} deleted in {watch.Elapsed.TotalSeconds:F1} s.{kept}", $"已删除表 {label}，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。{chineseKept}");
-        Context.Notify();
-        await Context.RefreshAfterChangeAsync("Table deleted", "The table was deleted", "表已删除");
+        await Context.RefreshAfterChangeAsync("Table deleted", "The table was deleted", "表已删除", droppedTable: key);
     });
 }

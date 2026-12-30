@@ -29,7 +29,16 @@ public sealed class ExportService(WorkspaceContext context) : WorkspacePageActio
         : Context.Operations.RunReadAsync("Read fields", async watch =>
         {
             watch.Start();
-            item.Export.Available = await Task.Run(() => { using var access = Database.OpenAccess(); return Query(item).ReadColumns(access); });
+            var schema = Database.Schema;
+            var settings = item.Export;
+            var query = Query(item);
+            var connection = Connection;
+            var columns = await Task.Run(() =>
+            {
+                using var access = DBUtil.DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+                return query.ReadColumns(access);
+            });
+            if (ReferenceEquals(schema, Database.Schema) && ReferenceEquals(settings, item.Export)) settings.Available = columns;
         });
 
     /// <summary>The dialog disables its own controls during an export, so that the export can be canceled there.</summary>

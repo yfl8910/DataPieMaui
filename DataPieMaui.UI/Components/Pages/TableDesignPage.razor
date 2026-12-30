@@ -87,17 +87,10 @@
         await Task.Run(() => { using var access = Database.OpenAccess(); access.ExecuteSql(sql); });
         watch.Stop();
         State.SetStatus($"Table creation completed in {watch.Elapsed.TotalSeconds:F1} s.", $"建表完成，耗时 {watch.Elapsed.TotalSeconds:F1} 秒。");
-        try
-        {
-            await Context.RefreshSchemaAsync();
-            // The SQL may have been edited, so the new table is found by comparing.
-            var added = Database.Schema!.Tables.Where(table => !existing.Contains(TableSelection.Key(table, Type)) && sql.Contains(table.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-            Form.CreatedTable = added.Length == 1 && from is { } origin ? new(origin.File, origin.Sheet, TableSelection.Key(added[0], Type), TableSelection.Label(added[0], Type)) : null;
-        }
-        catch (Exception ex)
-        {
-            await Dialogs.AlertAsync("Table created", "The SQL completed, but refreshing the table list failed. Reconnect to reload the schema. " + ex.Message,
-                "已创建表", "SQL 已执行，但刷新表列表失败。请重新连接以加载数据库结构。" + ex.Chinese());
-        }
+        Form.CreatedTable = null;
+        if (!await Context.RefreshAfterChangeAsync("Table created", "The SQL completed", "SQL 已执行")) return;
+        // The SQL may have been edited, so the new table is found by comparing.
+        var added = Database.Schema!.Tables.Where(table => !existing.Contains(TableSelection.Key(table, Type)) && sql.Contains(table.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        Form.CreatedTable = added.Length == 1 && from is { } origin ? new(origin.File, origin.Sheet, TableSelection.Key(added[0], Type), TableSelection.Label(added[0], Type)) : null;
     });
 }

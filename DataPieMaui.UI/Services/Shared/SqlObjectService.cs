@@ -11,8 +11,6 @@ public sealed class SqlObjectService(WorkspaceContext context) : WorkspacePageAc
 {
     private SqlWorkbenchState Workbench => Context.SqlWorkbench;
     private DbSchema? indexedSchema;
-    private int indexedTableCount;
-    private IReadOnlyList<DefinitionObject>? indexedDefinitions;
     private SqlObject[] objects = [], visible = [];
     private (string Kind, string Search)? visibleFilter;
 
@@ -21,8 +19,7 @@ public sealed class SqlObjectService(WorkspaceContext context) : WorkspacePageAc
         get
         {
             var schema = Database.Schema!;
-            if (!ReferenceEquals(indexedSchema, schema) || indexedTableCount != schema.Tables.Count
-                || !ReferenceEquals(indexedDefinitions, schema.DefinitionObjects))
+            if (!ReferenceEquals(indexedSchema, schema))
             {
                 string type = Type;
                 objects = schema.Tables.Select(table => new SqlObject("table:" + TableSelection.Key(table, type), table.TableSchemaName ?? "", table.Name,
@@ -30,8 +27,6 @@ public sealed class SqlObjectService(WorkspaceContext context) : WorkspacePageAc
                     .Concat(schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new SqlObject("view:" + o.Schema + "." + o.Name, o.Schema, o.Name,
                         TableSelection.Label(o, type), "View", TableSelection.SqlName(o.Schema, o.Name, type), null))).ToArray();
                 indexedSchema = schema;
-                indexedTableCount = schema.Tables.Count;
-                indexedDefinitions = schema.DefinitionObjects;
                 visibleFilter = null;
             }
             return objects;

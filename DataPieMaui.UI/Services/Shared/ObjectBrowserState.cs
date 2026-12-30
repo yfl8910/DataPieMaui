@@ -9,11 +9,21 @@ public sealed class ObjectBrowserState
     public string Search { get; set; } = "";
     public DefinitionObject? Selected { get; set; }
     private DbSchema? schema;
-    public void Bind(DbSchema? current)
+    public void Bind(DbSchema? current, bool keepSelection = false, string? type = null)
     {
         if (ReferenceEquals(schema, current)) return;
         schema = current;
-        Selected = null;
+        if (!keepSelection || current == null || Selected is not { } selected)
+        {
+            Selected = null;
+            return;
+        }
+        if (selected.Kind == "Table")
+        {
+            if (!current.Tables.Any(t => t.Name == selected.Name && (type == DatabaseTypes.SQLite || t.TableSchemaName == selected.Schema)))
+                Selected = null;
+        }
+        else Selected = current.DefinitionObjects.FirstOrDefault(o => o.Kind == selected.Kind && o.Schema == selected.Schema && o.Name == selected.Name);
     }
 }
 
@@ -21,23 +31,18 @@ public sealed class ObjectBrowserState
 internal sealed class ObjectIndex
 {
     private DbSchema? schema;
-    private int tableCount = -1;
-    private IReadOnlyList<DefinitionObject>? definitions;
     private ILookup<string, DefinitionObject>? objects;
     private string? keyword;
     private readonly Dictionary<string, DefinitionObject[]> matches = [];
 
     public DefinitionObject[] Find(DbSchema? current, string type, string kind, string search)
     {
-        int count = current?.Tables.Count ?? 0;
         var currentDefinitions = current?.DefinitionObjects ?? [];
-        if (objects == null || !ReferenceEquals(schema, current) || tableCount != count || !ReferenceEquals(definitions, currentDefinitions))
+        if (objects == null || !ReferenceEquals(schema, current))
         {
             objects = (current?.Tables.Select(t => new DefinitionObject("Table", type == DatabaseTypes.SqlServer ? t.TableSchemaName : "main", t.Name)) ?? [])
                 .Concat(currentDefinitions).ToLookup(o => o.Kind);
             schema = current;
-            tableCount = count;
-            definitions = currentDefinitions;
             matches.Clear();
         }
         search = search.Trim();

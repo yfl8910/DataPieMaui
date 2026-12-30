@@ -16,6 +16,14 @@ public sealed class SqlWorkbenchState
     public bool DesignResults { get; set; }
     public SqlQueryDesign Design { get; set; } = new();
     internal DBUtil.DbSchema? DesignSchema { get; set; }
+    internal void ResetDesign(DBUtil.DbSchema? schema)
+    {
+        if (ReferenceEquals(DesignSchema, schema)) return;
+        Design = new();
+        DesignSchema = schema;
+        DesignerOpen = false;
+        DesignResults = false;
+    }
     public List<SqlHistoryEntry> History { get; } = [];
     /// <summary>History entries kept for each database.</summary>
     public const int HistoryLimit = 20;

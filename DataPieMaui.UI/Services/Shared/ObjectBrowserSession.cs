@@ -27,12 +27,17 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
     public async Task BindAsync()
     {
         if (ReferenceEquals(boundSchema, Database.Schema)) return;
+        BindSchema();
+        if (Selected is { } item) await SelectAsync(item);
+    }
+
+    private void BindSchema()
+    {
         boundSchema = Database.Schema;
         Context.ObjectBrowser.Bind(boundSchema);
         selectionVersion++;
         previewCancellation?.Cancel();
         ClearDetails();
-        if (Selected is { } item) await SelectAsync(item);
     }
 
     public void Dispose()
@@ -43,16 +48,14 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
 
     private void ClearDetails()
     {
-        Columns = []; ShowStructure = false; Preview = null; PreviewError = null;
+        Columns = []; Indexes = []; ShowStructure = false; Preview = null; PreviewError = null;
     }
 
     public Task RefreshAsync() => RunAsync("Refresh objects", async watch =>
     {
         watch.Start();
         await Context.RefreshSchemaAsync();
-        Context.ObjectBrowser.Bind(Database.Schema);
-        Selected = null;
-        ClearDetails();
+        if (!ReferenceEquals(boundSchema, Database.Schema)) BindSchema();
     });
 
     // Selection and preview
@@ -67,10 +70,10 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
     private Task SelectAsync(DefinitionObject item, bool reload)
     {
         if (State.Busy || disposed) return Task.CompletedTask;
+        if (!ReferenceEquals(boundSchema, Database.Schema)) BindSchema();
         if (!reload && Selected == item && PreviewRunning) return previewTask;
         previewCancellation?.Cancel();
         int version = ++selectionVersion;
-        Context.ObjectBrowser.Bind(Database.Schema);
         Selected = item;
         ClearDetails();
         if (item.Kind is not ("Table" or "View")) return Task.CompletedTask;
@@ -170,9 +173,7 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
     {
         var table = SelectedTable();
         await Context.TableActions.DropAsync(table);
-        if (Database.Schema!.Tables.Any(t => t.Name == table.Name && (Type != DatabaseTypes.SqlServer || t.TableSchemaName == table.TableSchemaName))) return;
-        Selected = null;
-        ClearDetails();
+        if (!ReferenceEquals(boundSchema, Database.Schema)) BindSchema();
     }
 
     /// <summary>The date that SQLite could not read for the preview, or null.</summary>
@@ -242,13 +243,8 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
         var table = SelectedTable();
         int version = selectionVersion;
         var structure = Context.Structure.Open(table);
-        IReadOnlyList<Column> loaded;
-        if (Type == DatabaseTypes.SQLite) loaded = await Task.Run(() => { using var access = (SQLiteDbAccess)Database.OpenAccess(); return access.ReadSchemaColumns(item.Name); });
-        else
-        {
-            await Database.EnsureColumnsAsync(table);
-            loaded = table.Columns;
-        }
+        await Database.EnsureColumnsAsync(table);
+        var loaded = table.Columns;
         var found = await Task.Run(structure.ReadIndexes);
         if (version == selectionVersion && Selected == item) { Columns = loaded; Indexes = found; ShowStructure = true; }
     }
@@ -270,8 +266,7 @@ public sealed class ObjectBrowserSession(WorkspaceController workspace) : Worksp
         WatchEditors();
         if (!await change(table) || disposed || !ReferenceEquals(connection, Database.Connection)) return;
         // The refresh cleared the selection. Return to the same table and list.
-        boundSchema = Database.Schema;
-        Context.ObjectBrowser.Bind(boundSchema);
+        if (!ReferenceEquals(boundSchema, Database.Schema)) BindSchema();
         Selected = item;
         await ReloadPreviewAsync();
         if (disposed || Selected != item) return;

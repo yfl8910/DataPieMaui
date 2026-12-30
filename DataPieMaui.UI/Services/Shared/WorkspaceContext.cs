@@ -80,19 +80,36 @@ public sealed class WorkspaceContext
         Dialogs.Changed += Notify;
     }
 
-    internal async Task RefreshSchemaAsync()
+    internal async Task RefreshSchemaAsync(bool afterChange = false, string? droppedTable = null, bool keepBrowserSelection = false)
     {
-        await Database.ConnectAsync(Database.Connection!);
+        try { await Database.RefreshSchemaAsync(); }
+        catch when (afterChange)
+        {
+            Database.InvalidateSchema(droppedTable);
+            ApplySchema(keepBrowserSelection);
+            throw;
+        }
+        ApplySchema(keepBrowserSelection);
+    }
+
+    private void ApplySchema(bool keepBrowserSelection)
+    {
         LoadExportObjects(preserveSelection: true);
-        if (!Database.Schema!.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.ImportTable)) Form.ImportTable = "";
-        if (!Database.Schema.Tables.Any(t => TableSelection.Key(t, Database.Connection!.DatabaseType) == Form.QueryTable)) Form.QueryTable = "";
+        var schema = Database.Schema!;
+        string type = Database.Connection!.DatabaseType;
+        if (!schema.Tables.Any(t => TableSelection.Key(t, type) == Form.ImportTable)) Form.ImportTable = "";
+        if (!schema.Tables.Any(t => TableSelection.Key(t, type) == Form.QueryTable)) Form.QueryTable = "";
+        if (Form.CreatedTable is { } created && !schema.Tables.Any(t => TableSelection.Key(t, type) == created.Key)) Form.CreatedTable = null;
+        if (SqlWorkbench.SelectedObject.Length > 0 && SqlObjects.Selected == null) SqlWorkbench.SelectedObject = "";
+        SqlWorkbench.ResetDesign(schema);
+        ObjectBrowser.Bind(schema, keepBrowserSelection, type);
         Notify();
     }
 
     /// <summary>Reads the objects again after a change that is already done. Explains a failure and returns false.</summary>
-    internal async Task<bool> RefreshAfterChangeAsync(string title, string done, string chineseDone)
+    internal async Task<bool> RefreshAfterChangeAsync(string title, string done, string chineseDone, string? droppedTable = null)
     {
-        try { await RefreshSchemaAsync(); return true; }
+        try { await RefreshSchemaAsync(afterChange: true, droppedTable: droppedTable); return true; }
         catch (Exception ex)
         {
             await Dialogs.AlertAsync(title, done + ", but refreshing the objects failed. Reconnect to reload them. " + ex.Message,
@@ -103,27 +120,32 @@ public sealed class WorkspaceContext
 
     internal void LoadExportObjects(bool preserveSelection)
     {
-        var selected = Exports.Where(x => preserveSelection && x.Selected)
-            .Select(x => (x.Kind, x.Schema, x.Name)).ToHashSet();
-        var settings = Exports.Where(_ => preserveSelection).ToDictionary(x => (x.Kind, x.Schema, x.Name), x => x.Export);
+        var previousExports = Exports.Where(_ => preserveSelection).ToDictionary(x => (x.Kind, x.Schema, x.Name));
+        var previousProcedures = Procedures.Where(item => preserveSelection && item.Selected).Select(item => (item.Schema, item.Name)).ToHashSet();
         // Fields may have changed.
-        foreach (var item in settings.Values) item.Available = null;
+        foreach (var item in previousExports.Values) item.Export.Available = null;
         if (!preserveSelection) ExportPlans.Reset();
         bool sqlite = Database.Connection!.DatabaseType == DatabaseTypes.SQLite;
         Exports.Clear();
         Exports.AddRange(Database.Schema!.Tables.Select(table => new SelectableObject(table.Name, "Table")
         {
             TableSchema = table.TableSchemaName,
-            HideSchema = sqlite,
-            Selected = selected.Contains(("Table", table.TableSchemaName, table.Name))
+            HideSchema = sqlite
         }));
         Exports.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "View").Select(o => new SelectableObject(o.Name, o.Kind)
         {
             DefinitionObject = o,
-            HideSchema = sqlite,
-            Selected = selected.Contains((o.Kind, o.Schema, o.Name))
+            HideSchema = sqlite
         }));
-        foreach (var item in Exports) if (settings.TryGetValue((item.Kind, item.Schema, item.Name), out var kept)) item.Export = kept;
+        foreach (var item in Exports)
+            if (previousExports.TryGetValue((item.Kind, item.Schema, item.Name), out var kept))
+                (item.Selected, item.Export) = (kept.Selected, kept.Export);
+        Procedures.Clear();
+        Procedures.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => new SelectableObject(o.Name, o.Kind)
+        {
+            DefinitionObject = o,
+            Selected = previousProcedures.Contains((o.Schema, o.Name))
+        }));
     }
 
     internal void ClearResults()

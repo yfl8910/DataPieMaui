@@ -63,6 +63,10 @@ internal static partial class WorkspaceChecks
                 Check(!component.ToHtmlString().Contains("Primary key"), "Object selection did not reset structure visibility");
                 Check(workspace.Context.Database.Schema.ViewDefinitions.Count == loadedDefinitions, "Selecting table eagerly loaded SQL definitions");
                 var view = workspace.Context.Database.Schema.DefinitionObjects.First(o => o.Kind == "View");
+                var exportItem = workspace.Context.Exports.Single(o => o.Kind == "View" && o.Name == view.Name);
+                await workspace.Context.Exporting.LoadColumnsAsync(exportItem);
+                Check(exportItem.Export.Available?.Any(column => column.Name == "Name") == true, "Export did not load the original view fields");
+                exportItem.Selected = true;
                 await browser.Browser.SelectAsync(view); browser.Render();
                 Check(component.ToHtmlString().Contains("View definition"), "Definition action missing");
                 var pending = browser.Browser.ShowDefinitionAsync();
@@ -78,7 +82,19 @@ internal static partial class WorkspaceChecks
                 workspace.Context.Dialogs.Complete(true); await pending;
                 browser.Render();
                 Check(component.ToHtmlString().Contains("Renamed"), "The preview kept the old columns of the view");
-                Check((await Hints()).Contains("Renamed"), "The suggestions kept the old columns of the view");
+                Check((await Hints()) == "Renamed", "The suggestions kept the old columns of the view");
+                var refreshedExport = workspace.Context.Exports.Single(o => o.Kind == "View" && o.Name == view.Name);
+                Check(refreshedExport.Selected && refreshedExport.Export.Available == null, "View save lost the export selection or kept its field cache");
+                await workspace.Context.Exporting.LoadColumnsAsync(refreshedExport);
+                Check(refreshedExport.Export.Available?.Select(column => column.Name).SequenceEqual(["Renamed"]) == true,
+                    "Batch export did not read the renamed field");
+                string previousSql = workspace.Context.Form.Sql;
+                var query = workspace.Context.SqlObjects.All.Single(o => o.Kind == "View" && o.Name == view.Name);
+                await workspace.Context.SqlObjects.GenerateAsync(query.Key, "SELECT");
+                Check(workspace.Context.Form.Sql == $"SELECT `Renamed` FROM `{view.Name}`",
+                    "SQL query generated a template using the previous view definition");
+                workspace.Context.Form.Sql = previousSql;
+                refreshedExport.Selected = false;
                 pending = browser.Browser.ShowDefinitionAsync();
                 for (int i = 0; i < 200 && workspace.Context.Dialogs.Current == null; i++) await Task.Delay(10);
                 definition = (DataPieMaui.Services.Shared.DefinitionEditorSession)workspace.Context.Dialogs.Current!.Form!;

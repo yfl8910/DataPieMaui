@@ -48,9 +48,16 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
                 using var access = DbAccessFactory.Create(current.ConnectionString, current.DatabaseType);
                 return access.SaveDefinition(key, original, draft);
             });
-            // The columns of the view, and of views that use it, may have changed.
-            Context.SqlCompletion.ForgetColumns();
-            foreach (var item in Context.Exports.Where(x => x.Kind == "View")) item.Export.Available = null;
+            if (key.Kind == "View")
+            {
+                try { await Context.RefreshSchemaAsync(afterChange: true, keepBrowserSelection: true); }
+                catch (Exception ex)
+                {
+                    // The save committed and this dialog already owns the workspace dialog slot.
+                    System.Diagnostics.Trace.TraceWarning("The view was saved but the object list could not be refreshed: {0}", ex);
+                    State.SetStatus("View saved. Refresh the object list to reload the schema.", "视图已保存。请刷新对象列表以重新读取数据库结构。");
+                }
+            }
             saved?.Invoke();
             return result;
         }
