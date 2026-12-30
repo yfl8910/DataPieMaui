@@ -6,6 +6,7 @@
     <Description>DataPieCore</Description>
     <Copyright>Yangfulai</Copyright>
     <OutputType>Library</OutputType>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>

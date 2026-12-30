@@ -15,7 +15,7 @@ internal static partial class SQLiteProcedureScripts
         string database = DatabasePath(connectionString);
         var result = new List<string>(); string folder = Folder(database);
         if (!Directory.Exists(folder)) return result;
-        Dictionary<string, ProcedureExportEntry> entries = null;
+        Dictionary<string, ProcedureExportEntry>? entries = null;
         if (File.Exists(IndexPath(database)))
         {
             using var document = JsonDocument.Parse(File.ReadAllText(IndexPath(database)));
@@ -70,7 +70,7 @@ internal static partial class SQLiteProcedureScripts
     {
         if (!variables.Any(v => v.Name == assignment.Target) || !new[] { "=", "<>", "!=", "<", ">", "<=", ">=" }.Contains(assignment.Operator)) throw new NotSupportedException("Invalid conditional assignment.");
         string expressions = SQLiteToTSql.Body("SELECT " + assignment.Left + ", " + assignment.Right + ", " + assignment.Expression, variables.Select(v => v.Name).ToArray());
-        return "IF " + SQLiteToTSql.Expression(assignment.Left) + " " + assignment.Operator + " " + SQLiteToTSql.Expression(assignment.Right) + " SET " + assignment.Target + " = " + SQLiteToTSql.Expression(assignment.Expression) + ";";
+        return "IF " + SQLiteToTSql.Expression(assignment.Left) + " " + assignment.Operator + " " + SQLiteToTSql.Expression(assignment.Right!) + " SET " + assignment.Target + " = " + SQLiteToTSql.Expression(assignment.Expression!) + ";";
     }
     private static string ReverseType(DbType type) => type switch
     {

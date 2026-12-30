@@ -20,7 +20,7 @@ internal static class SQLiteTextColumns
     internal static void MarkConverted(IDbConnection connection)
         => connection.Execute("PRAGMA application_id=" + ConvertedFromSqlServer.ToString(CultureInfo.InvariantCulture));
 
-    internal static bool IsConverted(IDbConnection connection, IDbTransaction transaction = null)
+    internal static bool IsConverted(IDbConnection connection, IDbTransaction? transaction = null)
         => Convert.ToInt64(connection.Scalar("PRAGMA application_id", transaction), CultureInfo.InvariantCulture) == ConvertedFromSqlServer;
 
     /// <summary>The text columns of the table that have a length, and their declared types. Empty if the database was not converted.</summary>
@@ -33,7 +33,7 @@ internal static class SQLiteTextColumns
     /// <summary>The value to store in a column of this type. As in SQL Server, a text that is too long is refused unless only spaces are cut off.</summary>
     internal static object Fit(object value, string declaredType)
     {
-        string text = value switch
+        string? text = value switch
         {
             string given => given,
             sbyte or byte or short or ushort or int or uint or long or ulong or decimal => Convert.ToString(value, CultureInfo.InvariantCulture),

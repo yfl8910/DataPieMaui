@@ -32,7 +32,7 @@ internal static class UnifiedAdvancedSearchChecks
                 Check(session.TotalRows == 105 && session.Data.Rows.Count == 100 && session.HasNext, "Advanced search did not cover the full table");
                 session.LoadPage(1); Check(session.Data.Rows.Count == 5 && session.AdvancedFilters != null, "Paging lost advanced filters");
                 string path = Path.Combine(root, "advanced-editor.xlsx"); session.ExportExcel(path);
-                using (var exported = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true)) Check(exported.Rows.Count == 105, "Export did not retain advanced search");
+                using (var exported = TestWorkbook.Load(path, useHeaderRow: true)) Check(exported.Rows.Count == 105, "Export did not retain advanced search");
                 try { session.SearchAdvanced(config with { Groups = new[] { new AnalysisFilterGroup(new[] { Rule("bad", "Qty", "Range", "bad", "10") }) } }); throw new Exception("Expected invalid number rejection"); }
                 catch (ArgumentException) { }
                 Check(session.Page == 1 && session.TotalRows == 105 && session.AdvancedFilters != null, "Failed search discarded existing state");

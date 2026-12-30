@@ -177,7 +177,7 @@ internal static class MultiResultChecks
             await Within(context.Structure.BackupDatabaseAsync()); Check(context.State.ChineseStatus!.StartsWith("数据库已备份到") && Directory.GetFiles(root, "cancel*").Length == 2, "Backup after a cancellation failed");
         });
 
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("SQL Server batches show every result and do not wait for large ones", async () =>
+        if (TestServer.Connection() is { Length: > 0 } server) await test("SQL Server batches show every result and do not wait for large ones", async () =>
         {
             await Task.Yield();
             var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(server) { Pooling = false, InitialCatalog = "tempdb" }; string text = builder.ToString();

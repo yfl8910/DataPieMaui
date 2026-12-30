@@ -19,7 +19,7 @@ internal static partial class SQLiteProcedureScripts
     internal enum StepKind { Sql, Set, Read, If, Else, EndIf, Return }
 
     /// <summary>One statement. Next is the step after a condition that is not met, or after the first part of an IF.</summary>
-    internal sealed record Step(StepKind Kind, string Sql, string[] Targets) { public int Next { get; set; } }
+    internal sealed record Step(StepKind Kind, string? Sql, string[] Targets) { public int Next { get; set; } }
 
     internal static List<Step> ReadSteps(string script)
     {
@@ -77,7 +77,7 @@ internal static partial class SQLiteProcedureScripts
 
     /// <summary>Runs the script in the transaction and returns the number of changed rows. <paramref name="read"/> gets the rows of its queries.</summary>
     internal static int Run(DbConnection connection, DbTransaction transaction, Script script, IEnumerable<IDbDataParameter> bound,
-        CancellationToken cancellation, Action<DbDataReader> read = null)
+        CancellationToken cancellation, Action<DbDataReader>? read = null)
     {
         var steps = ReadSteps(script.Sql);
         bool simple = steps.All(step => step.Kind == StepKind.Sql);
@@ -95,13 +95,14 @@ internal static partial class SQLiteProcedureScripts
         int Execute(string sql)
         {
             using var command = Command(sql);
-            if (read == null) return DbCommandCancellation.ExecuteNonQuery(command, cancellation);
-            using var reader = command.ExecuteReader();
-            do if (reader.FieldCount > 0) read(reader); while (reader.NextResult());
-            return Math.Max(reader.RecordsAffected, 0);
+            return read == null ? DbCommandCancellation.ExecuteNonQuery(command, cancellation)
+                : DbCommandCancellation.ExecuteReader(command, CommandBehavior.Default, reader =>
+                {
+                    do if (reader.FieldCount > 0) read((DbDataReader)reader); while (reader.NextResult());
+                }, cancellation);
         }
         // The last row counts, as in SQL Server. Null if there is none.
-        object[] LastRow(string sql, int columns)
+        object[]? LastRow(string sql, int columns)
         {
             using var command = Command(sql);
             cancellation.ThrowIfCancellationRequested();
@@ -110,7 +111,7 @@ internal static partial class SQLiteProcedureScripts
             {
                 using var reader = command.ExecuteReader();
                 if (reader.FieldCount != columns) throw new InvalidInputException("The query must return one column for each variable: " + sql, "查询返回的列数必须与变量个数一致：" + sql);
-                object[] row = null;
+                object[]? row = null;
                 while (reader.Read()) row = Enumerable.Range(0, columns).Select(column => StoredValue(reader, column)).ToArray();
                 return row;
             }
@@ -127,14 +128,14 @@ internal static partial class SQLiteProcedureScripts
             {
                 case StepKind.Return: return changed;
                 case StepKind.Else: i = step.Next - 1; break;
-                case StepKind.If: if (Convert.ToInt64(LastRow(step.Sql, 1)[0], CultureInfo.InvariantCulture) == 0) i = step.Next - 1; break;
+                case StepKind.If: if (Convert.ToInt64(LastRow(step.Sql!, 1)![0], CultureInfo.InvariantCulture) == 0) i = step.Next - 1; break;
                 case StepKind.Set or StepKind.Read:
-                    var row = LastRow(step.Sql, step.Targets.Length);
+                    var row = LastRow(step.Sql!, step.Targets.Length);
                     if (row == null) break;
                     for (int target = 0; target < row.Length; target++)
-                        variables[step.Targets[target]] = new SQLiteParameter(step.Targets[target], DbType.Object) { Value = Fit(row[target], Find(script.Metadata.Parameters.Concat(script.Metadata.Locals), step.Targets[target])) };
+                        variables[step.Targets[target]] = new SQLiteParameter(step.Targets[target], DbType.Object) { Value = Fit(row[target], Find(script.Metadata.Parameters.Concat(script.Metadata.Locals), step.Targets[target])!) };
                     break;
-                case StepKind.Sql: changed += Math.Max(Execute(step.Sql), 0); break;
+                case StepKind.Sql: changed += Math.Max(Execute(step.Sql!), 0); break;
             }
         }
         return changed;

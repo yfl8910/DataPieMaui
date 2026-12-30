@@ -24,7 +24,7 @@ internal static class BatchedChangeChecks
             return Task.CompletedTask;
         });
 
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is not { Length: > 0 } server) return;
+        if (TestServer.Connection(6) is not { Length: > 0 } server) return;
         string name = "DataPieBatch" + Guid.NewGuid().ToString("N")[..8], db = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
         object? Server(string sql, string? target = null) { using var connection = new SqlConnection(target ?? db); connection.Open(); using var command = connection.CreateCommand(); command.CommandTimeout = 120; command.CommandText = sql; return command.ExecuteScalar(); }
         long Count(string sql) => Convert.ToInt64(Server(sql));

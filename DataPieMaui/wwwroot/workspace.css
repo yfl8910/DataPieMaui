@@ -345,6 +345,18 @@ details[open] > summary > .more-chevron { transform:rotate(225deg) translate(-1p
 .run-moves button { display: grid; place-items: center; width: 30px; min-height: 30px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
 .run-moves button:disabled { opacity: .25; }
 .run-moves .icon { width: 16px; height: 16px; }
+.run-plan { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.app-dialog .run-plan label { flex: none; margin: 0; color: var(--muted); font-size: 13px; }
+.run-plan input { flex: 1; min-width: 0; }
+.run-plan button { flex: none; }
+.export-toolbar #procedure-plan { flex: none; width: auto; max-width: 220px; }
+.app-dialog.execution-dialog { width: min(680px, 92vw); max-height: 88vh; }
+.run-outcomes { max-height: 58vh; overflow: auto; }
+.run-outcome { padding: 12px 0; border-top: 1px solid var(--border-light); }
+.run-outcome-head { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.app-dialog .run-outcome p { margin: 8px 0; font-size: 13px; }
+.procedure-result { display: flex; max-height: 34vh; font-size: 13px; }
+.procedure-result th { padding: 8px 12px; }
 .import-workflow { max-width: 960px; }
 .import-target-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 20px; }
 .import-target-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }

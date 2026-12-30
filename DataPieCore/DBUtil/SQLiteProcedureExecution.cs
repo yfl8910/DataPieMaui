@@ -33,10 +33,10 @@ public partial class SQLiteDbAccess
     }
 
     /// <summary>Runs a converted procedure in one transaction. Nothing is changed when it fails or is canceled.</summary>
-    public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<IDataParameter> values, System.Threading.CancellationToken cancellation = default)
+    public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<IDataParameter> values, System.Threading.CancellationToken cancellation = default, ProcedureOutput? output = null)
     {
         if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new RefusedOperationException("Procedure parameters changed. Close and reopen the parameter window.", "存储过程的参数已改变，请关闭参数窗口后重新打开。");
-        int rows = RunProcedure(target.Name, values.Select(value => (IDataParameter)new SQLiteParameter(value.ParameterName, value.Value)).ToArray(), cancellation);
+        int rows = RunProcedure(target.Name, values.Select(value => (IDataParameter)new SQLiteParameter(value.ParameterName, value.Value)).ToArray(), cancellation, output);
         return new(rows, null, new Dictionary<string, object>());
     }
 }

@@ -14,7 +14,7 @@ public sealed record AnalysisFilterField(string Name, string Kind, string Displa
 public static class AnalysisFilters
 {
     public static readonly string[] Operations = { "Equals", "NotEquals", "Contains", "Range", "In", "IsNull", "IsNotNull", "Greater", "GreaterOrEqual", "Less", "LessOrEqual" };
-    public static AnalysisFilterConfig Snapshot(AnalysisFilterConfig config)
+    public static AnalysisFilterConfig? Snapshot(AnalysisFilterConfig? config)
     {
         if (config == null) return null;
         if (config.Groups == null || config.Groups.Any(g => g?.Rules == null
@@ -26,7 +26,7 @@ public static class AnalysisFilters
         return new(config.Groups.Select(g => new AnalysisFilterGroup(g.Rules.Select(r =>
             r with { Values = r.Values?.ToArray() ?? Array.Empty<string>() }).ToArray())).ToArray());
     }
-    public static AnalysisFilterConfig Migrate(IReadOnlyList<SearchCondition> conditions, IReadOnlyList<AnalysisFilterField> fields)
+    public static AnalysisFilterConfig Migrate(IReadOnlyList<SearchCondition>? conditions, IReadOnlyList<AnalysisFilterField> fields)
     {
         var rules = (conditions ?? Array.Empty<SearchCondition>()).Where(c => !string.IsNullOrEmpty(c.Text)).Select(c =>
         {
@@ -42,7 +42,7 @@ public static class AnalysisFilters
         // Reuse the database compiler for validation and type checking before changing the active preview.
         Build(config, DatabaseTypes.SQLite, resolve, allText);
         var usedColumns = new HashSet<string>(StringComparer.Ordinal);
-        Func<AnalysisFilterRule, Func<Func<string, object>, bool>> compile = rule =>
+        Func<AnalysisFilterRule, Func<Func<string, object>, bool>?> compile = rule =>
         {
             var column = string.IsNullOrEmpty(rule.Column) ? null : resolve(rule.Column);
             var input = rule.Values ?? Array.Empty<string>();
@@ -74,12 +74,12 @@ public static class AnalysisFilters
                 return rule.Operation switch { "Equals" => comparison == 0, "NotEquals" => comparison != 0, "Greater" => comparison > 0, "GreaterOrEqual" => comparison >= 0, "Less" => comparison < 0, "LessOrEqual" => comparison <= 0, _ => false };
             };
         };
-        var groups = config.Groups.Select(g => g.Rules.Select(compile).Where(f => f != null).ToArray()).Where(g => g.Length > 0).ToArray();
+        var groups = config.Groups.Select(g => g.Rules.Select(compile).OfType<Func<Func<string, object>, bool>>().ToArray()).Where(g => g.Length > 0).ToArray();
         matchColumns = usedColumns;
         return get => groups.All(g => g.All(f => f(get)));
     }
     public static SearchPredicate Build(AnalysisFilterConfig config, string provider, Func<string, SearchColumn> resolve,
-        IReadOnlyList<SearchColumn> allText = null)
+        IReadOnlyList<SearchColumn>? allText = null)
     {
         if (config?.Groups == null || config.Groups.Any(g => g?.Rules == null || g.Rules.Any(r => r == null)))
             throw new ArgumentException("Invalid filter configuration.");
@@ -143,7 +143,7 @@ public static class AnalysisFilters
                 if (rule.Operation == "Contains")
                 {
                     string parameter = Add(SearchConditions.ContainsValue(input[0], provider));
-                    clauses.Add(all ? "(" + string.Join(" OR ", allText.Select(c => c.Expression + " LIKE " + parameter + " ESCAPE '!'")) + ")" : expression + " LIKE " + parameter + " ESCAPE '!'"); continue;
+                    clauses.Add(all ? "(" + string.Join(" OR ", allText!.Select(c => c.Expression + " LIKE " + parameter + " ESCAPE '!'")) + ")" : expression + " LIKE " + parameter + " ESCAPE '!'"); continue;
                 }
                 string op = rule.Operation switch { "Equals" => "=", "NotEquals" => "<>", "Greater" => ">", "GreaterOrEqual" => ">=", "Less" => "<", "LessOrEqual" => "<=", _ => throw new ArgumentException("Invalid filter operator.") };
                 clauses.Add(date ? CompareDate(op, input[0]) : expression + op + Add(Parse(input[0])));

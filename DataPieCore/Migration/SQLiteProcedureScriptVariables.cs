@@ -135,7 +135,7 @@ internal static partial class SQLiteProcedureScripts
             bool now = function == "GETDATE";
             bool complete = reader.Take("(") && (now || reader.Take("GETDATE") && reader.Take("(") && reader.Take(")")) && reader.Take(")");
             if (!complete) throw new NotSupportedException("Only GETDATE() and YEAR/MONTH/DAY(GETDATE()) initializers are supported.");
-            string type = local.SqlType.ToUpperInvariant();
+            string type = local.SqlType!.ToUpperInvariant();
             if (now ? type is not ("DATETIME" or "DATETIME2") : type is not ("INT" or "BIGINT"))
                 throw new NotSupportedException("Date initializers require datetime/datetime2; date parts require int/bigint.");
             local.Initializer = function;
@@ -155,7 +155,7 @@ internal static partial class SQLiteProcedureScripts
     }
 
     // Reads the size of a type, such as (50), (18, 2) or (MAX). Null if there is none.
-    private static string ReadSize(TokenReader reader, string unsupported, string invalid)
+    private static string? ReadSize(TokenReader reader, string unsupported, string invalid)
     {
         if (!reader.Take("(")) return null;
         string text = "(";
@@ -193,7 +193,7 @@ internal static partial class SQLiteProcedureScripts
 
     private static object DefaultValue(Parameter parameter)
     {
-        string value = parameter.DefaultValue;
+        string? value = parameter.DefaultValue;
         if (value == null) return DBNull.Value;
         return parameter.Type switch
         {
@@ -220,7 +220,7 @@ internal static partial class SQLiteProcedureScripts
         _ => throw new NotSupportedException($"Unsupported parameter type: {type}")
     };
 
-    private static Parameter Find(IEnumerable<Parameter> variables, string name)
+    private static Parameter? Find(IEnumerable<Parameter> variables, string name)
         => variables.FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsNumeric(DbType type) => type is DbType.Int64 or DbType.Decimal or DbType.Double;

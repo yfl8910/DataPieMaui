@@ -10,16 +10,16 @@ namespace DataPieCore
     {
         private readonly Func<IDbAccess> createAccess;
         private readonly string sql;
-        private IDbAccess access;
-        private IDataReader reader;
-        private string[] names;
-        private Type[] types;
+        private IDbAccess? access;
+        private IDataReader? reader;
+        private string[]? names;
+        private Type[]? types;
         private bool closed;
 
         private readonly System.Threading.CancellationToken cancellation;
-        private readonly Action onOpen;
+        private readonly Action? onOpen;
 
-        public DeferredDataReader(Func<IDbAccess> createAccess, string sql, System.Threading.CancellationToken cancellation = default, Action onOpen = null)
+        public DeferredDataReader(Func<IDbAccess> createAccess, string sql, System.Threading.CancellationToken cancellation = default, Action? onOpen = null)
         {
             this.cancellation = cancellation;
             this.createAccess = createAccess;
@@ -53,13 +53,13 @@ namespace DataPieCore
         }
 
         private void EnsureSchema() { if (names == null) _ = Reader; }
-        public override int FieldCount { get { EnsureSchema(); return names.Length; } }
-        public override string GetName(int i) { EnsureSchema(); return names[i]; }
-        public override Type GetFieldType(int i) { EnsureSchema(); return types[i]; }
+        public override int FieldCount { get { EnsureSchema(); return names!.Length; } }
+        public override string GetName(int i) { EnsureSchema(); return names![i]; }
+        public override Type GetFieldType(int i) { EnsureSchema(); return types![i]; }
         public override int GetOrdinal(string name)
         {
             EnsureSchema();
-            int ordinal = Array.FindIndex(names, n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+            int ordinal = Array.FindIndex(names!, n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
             return ordinal >= 0 ? ordinal : throw new IndexOutOfRangeException(name);
         }
         public override bool Read()

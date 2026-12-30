@@ -31,7 +31,7 @@ internal static class SearchConditionChecks
                 using var editor = new TableEditor { Session = session, Desktop = desktop };
                 await editor.ExportExcelAsync();
                 Check(File.Exists(output) && desktop.SaveCalls == 1 && !session.IsBusy, "Export button did not save or release busy state");
-                using var exported = MiniExcelLibs.MiniExcel.QueryAsDataTable(output, useHeaderRow: true);
+                using var exported = TestWorkbook.Load(output, useHeaderRow: true);
                 Check(exported.Rows.Count == 167, "Export button did not preserve active filters");
                 desktop.SavePath = null;
                 await editor.ExportExcelAsync();
@@ -48,7 +48,7 @@ internal static class SearchConditionChecks
             Check(session.Data.Rows.Count == 67 && session.Data.Rows.Cast<DataRow>().All(r => Convert.ToInt64(r["Id"]) % 6 == 0), "Paging lost an AND condition");
             string editorExport = Path.Combine(root, "editor-filtered.xlsx");
             session.ExportExcel(editorExport);
-            using (var exported = MiniExcelLibs.MiniExcel.QueryAsDataTable(editorExport, useHeaderRow: true))
+            using (var exported = TestWorkbook.Load(editorExport, useHeaderRow: true))
                 Check(exported.Rows.Count == 167 && exported.Rows.Cast<DataRow>().All(r => Convert.ToInt64(r["Id"]) % 6 == 0), "Editor export lost filters or exported only the current page");
             Check(session.Page == 1 && session.Conditions.Count == 2, "Export changed the editor page or filters");
             session.Search(new[] { new SearchCondition("Customer", "A"), new("Id", "12"), new("SoldAt", "2026-10-19"), new("Flag", "false") });
@@ -60,7 +60,7 @@ internal static class SearchConditionChecks
             session.Search(Array.Empty<SearchCondition>());
             Check(session.TotalRows == 1006 && session.Page == 0 && session.Conditions.Count == 0, "Clear search did not restore the full table");
             session.ExportExcel(editorExport);
-            using (var exported = MiniExcelLibs.MiniExcel.QueryAsDataTable(editorExport, useHeaderRow: true))
+            using (var exported = TestWorkbook.Load(editorExport, useHeaderRow: true))
                 Check(exported.Rows.Count == 1006, "Unfiltered editor export did not include the whole table");
             session.Data.Dispose(); return Task.CompletedTask;
         });

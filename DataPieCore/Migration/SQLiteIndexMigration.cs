@@ -14,7 +14,7 @@ internal static class SQLiteIndexMigration
 {
     /// <summary>Creates the indexes after the rows were copied. Adds those that differ or are missing to the issues; returns the number created.</summary>
     internal static int Create(DbConnection connection, DbSchema schema, List<MigrationIssue> issues,
-        Action<string> progress = null, CancellationToken cancellation = default)
+        Action<string>? progress = null, CancellationToken cancellation = default)
     {
         var usedNames = ReadNames(connection);
         int created = 0;
@@ -30,7 +30,7 @@ internal static class SQLiteIndexMigration
                     continue;
                 }
                 progress?.Invoke(source);
-                string filter = ConvertFilter(index.Filter);
+                string? filter = ConvertFilter(index.Filter);
                 // Without its condition, a unique index would refuse rows that SQL Server allows.
                 bool filterLost = filter == null && !string.IsNullOrEmpty(index.Filter);
                 bool unique = index.IsUnique && !filterLost;
@@ -74,7 +74,7 @@ internal static class SQLiteIndexMigration
             index.Columns.Select(column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(columns));
 
     // Only conditions that mean the same in both databases: text and dates are compared or stored differently in SQLite.
-    private static string ConvertFilter(string filter)
+    private static string? ConvertFilter(string? filter)
     {
         if (string.IsNullOrEmpty(filter)) return null;
         var tokens = SQLiteViewMigration.Tokenize(filter);

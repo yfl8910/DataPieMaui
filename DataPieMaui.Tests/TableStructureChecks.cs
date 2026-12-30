@@ -29,7 +29,7 @@ internal static class TableStructureChecks
         }
         Column Read(string table, string column) { using var access = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE"); return access.ReadSchemaColumns(table).Single(c => c.Name == column); }
         ColumnSpec Spec(Column c, string? name = null, string? type = null, bool? nullable = null, string? value = null)
-            => new(name ?? c.Name, type ?? c.Type, nullable ?? c.IsNullable, value ?? c.Default);
+            => new(name ?? c.Name, type ?? c.Type, nullable ?? c.IsNullable, value ?? c.Default!);
         Query("""
             CREATE TABLE Customers(Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT);
             CREATE TABLE Orders (
@@ -227,7 +227,7 @@ internal static class TableStructureChecks
             });
         });
         // Runs only when a disposable server is supplied, for example a private LocalDB instance.
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("SQL Server columns and indexes change in one transaction and keep defaults and collation", () => SqlServer(server));
+        if (TestServer.Connection() is { Length: > 0 } server) await test("SQL Server columns and indexes change in one transaction and keep defaults and collation", () => SqlServer(server));
     }
 
     private static Task SqlServer(string server)
@@ -252,7 +252,7 @@ internal static class TableStructureChecks
             var table = new TableStructure(connection, "SQLSERVER", "s'x", "T](1)");
             Column Read(string column) { using var access = (SqlServerDbAccess)DbAccessFactory.Create(connection, "SQLSERVER"); return access.ReadTable("s'x", "T](1)").Columns.Single(c => c.Name == column); }
             var code = Read("Code");
-            table.Execute(table.EditColumn(code, new("Co'de]", "nvarchar(50)", false, code.Default)));
+            table.Execute(table.EditColumn(code, new("Co'de]", "nvarchar(50)", false, code.Default!)));
             code = Read("Co'de]");
             Check(code.DisplayType("SQLSERVER") == "nvarchar(50)" && !code.IsNullable && code.Default == "(N'a')", "Column was not altered");
             Check((string)On(name, "SELECT c.collation_name+'|'+d.name FROM sys.columns c JOIN sys.default_constraints d ON d.parent_object_id=c.object_id AND d.parent_column_id=c.column_id WHERE c.name='Co''de]'")! == "Latin1_General_BIN2|DF_Code", "Collation or default name was lost");
@@ -268,7 +268,7 @@ internal static class TableStructureChecks
             table.Execute(table.EditColumn(Read("Tel"), new("Tel", tel.DisplayType("SQLSERVER"), false, "N'0'")));
             Check((string)On(name, "SELECT ty.name FROM sys.columns c JOIN sys.types ty ON ty.user_type_id=c.user_type_id WHERE c.name='Tel'")! == "Phone", "Alias type was replaced");
             // The first statement drops the default; the failing one must bring it back.
-            Rejects(() => table.Execute(table.EditColumn(code, new("Co'de]", "int", false, code.Default))), "Invalid conversion succeeded");
+            Rejects(() => table.Execute(table.EditColumn(code, new("Co'de]", "int", false, code.Default!))), "Invalid conversion succeeded");
             Check(Read("Co'de]").Default == "(N'a')", "Failed change was not rolled back");
             table.Execute(table.AddColumn(new("Added", "int", true, "5")));
             Check(Convert.ToInt32(On(name, "SELECT SUM(Added) FROM [s'x].[T]](1)]")) == 10, "Existing rows did not receive the default");

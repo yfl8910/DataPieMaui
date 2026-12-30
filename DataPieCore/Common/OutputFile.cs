@@ -26,7 +26,7 @@ namespace DataPieCore
         public static void WriteAll(IReadOnlyList<string> paths, Action<string[]> write, CancellationToken cancellation = default)
         {
             cancellation.ThrowIfCancellationRequested();
-            var temporary = paths.Select(path => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), "~" + Guid.NewGuid().ToString("N") + Path.GetExtension(path))).ToArray();
+            var temporary = paths.Select(path => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "~" + Guid.NewGuid().ToString("N") + Path.GetExtension(path))).ToArray();
             try
             {
                 write(temporary);

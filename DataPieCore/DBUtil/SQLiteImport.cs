@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Collections.Generic;
@@ -17,14 +20,14 @@ public partial class SQLiteDbAccess
     private sealed class ImportColumn
     {
         public int Ordinal { get; init; }
-        public string Name { get; init; }
-        public Column Target { get; init; }
+        public string Name { get; init; } = null!;
+        public Column? Target { get; init; }
         public ImportKind Kind { get; init; }
         public bool BlankAsNull { get; init; }
-        public Func<string, object> Converter { get; init; }
-        public Func<bool?> DaysHaveTime { get; init; }
+        public Func<string, object>? Converter { get; init; }
+        public Func<bool?>? DaysHaveTime { get; init; }
         /// <summary>Set if texts have to keep the declared length.</summary>
-        public string TextType { get; init; }
+        public string? TextType { get; init; }
 
         public object ToStore(object value)
         {
@@ -64,7 +67,7 @@ public partial class SQLiteDbAccess
         {
             cancellation.ThrowIfCancellationRequested();
             rowNumber++;
-            ImportColumn current = null;
+            ImportColumn? current = null;
             try
             {
                 for (int i = 0; i < columns.Count; i++)
@@ -125,7 +128,7 @@ public partial class SQLiteDbAccess
     /// <summary>Whether texts are read from a file, in which binary values, GUIDs and booleans are written as text. They are stored like the other values of the column.</summary>
     internal bool ReadExportedTexts { get; set; }
 
-    private static Func<string, object> ConverterFor(Column column, IDbConnection connection, IDbTransaction transaction, string tableName)
+    private static Func<string, object>? ConverterFor(Column column, IDbConnection connection, IDbTransaction transaction, string tableName)
     {
         string type = column.Type.ToUpperInvariant();
         if (type.Contains("INT") || type.Contains("CHAR") || type.Contains("CLOB") || type.Contains("TEXT")) return null;

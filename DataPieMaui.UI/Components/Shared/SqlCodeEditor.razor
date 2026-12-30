@@ -66,16 +66,28 @@
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
     }
-    /// <summary>The selected SQL, or null to use everything.</summary>
-    public async Task<Selection?> SelectionAsync() => await JS.InvokeAsync<Selection?>("dataPie.sqlEditor.selection", input);
+    /// <summary>The selected SQL, or null to use everything. Throws OperationCanceledException when that is unknown, so that nothing runs by mistake.</summary>
+    public async Task<Selection?> SelectionAsync()
+    {
+        try { return await JS.InvokeAsync<Selection?>("dataPie.sqlEditor.selection", input); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException) { throw new OperationCanceledException("The selection could not be read.", ex); }
+    }
     /// <summary>Selects a part of the SQL and brings it into view.</summary>
-    public async Task SelectAsync(int start, int length) => await JS.InvokeVoidAsync("dataPie.sqlEditor.select", input, start, start + length);
+    public async Task SelectAsync(int start, int length)
+    {
+        try { await JS.InvokeVoidAsync("dataPie.sqlEditor.select", input, start, start + length); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
+    }
     [JSInvokable] public Task FileShortcut(bool save) => Busy ? Task.CompletedTask : InvokeAsync(() => OnFile.InvokeAsync(save));
     /// <summary>F5, also outside the editor.</summary>
     [JSInvokable] public Task RunShortcut() => Busy ? Task.CompletedTask : InvokeAsync(OnRun.InvokeAsync);
     [JSInvokable] public Task NewShortcut() => InvokeAsync(OnNew.InvokeAsync);
     /// <summary>Opens the find bar above the editor.</summary>
-    public async Task FindAsync() => await JS.InvokeVoidAsync("dataPie.sqlEditor.find", input);
+    public async Task FindAsync()
+    {
+        try { await JS.InvokeVoidAsync("dataPie.sqlEditor.find", input); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
+    }
     /// <summary>Brings the active query into view and optionally starts typing.</summary>
     public async Task ShowQueryAsync(bool focus)
     {

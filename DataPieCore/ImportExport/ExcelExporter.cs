@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -77,7 +80,7 @@ public sealed class ExcelExporter : IDisposable
     /// <summary>Adds the looks of the Report and Grid styles, in the order of ExcelStyle.</summary>
     private void AddStyles()
     {
-        XElement List(string name) => styles.Root.Element(XName.Get(name, Ns));
+        XElement? List(string name) => styles.Root.Element(XName.Get(name, Ns));
         int Add(string list, string xml)
         {
             var parent = List(list); parent.Add(XElement.Parse($"<x xmlns=\"{Ns}\">{xml}</x>").Elements());
@@ -104,12 +107,12 @@ public sealed class ExcelExporter : IDisposable
         using var stream = zip.CreateEntry(name).Open();
         using var writer = new StreamWriter(stream, new UTF8Encoding(false)); writer.Write(text);
     }
-    public static void Save(string path, IDataReader reader, string sheetName = "Sheet1", ExcelExportOptions options = null)
+    public static void Save(string path, IDataReader reader, string sheetName = "Sheet1", ExcelExportOptions? options = null)
     {
         using var workbook = new ExcelExporter(path);
         workbook.WriteSheet(sheetName, reader, options); workbook.Complete();
     }
-    public void WriteSheet(string name, IDataReader reader, ExcelExportOptions options = null)
+    public void WriteSheet(string name, IDataReader reader, ExcelExportOptions? options = null)
     {
         if (disposed || faulted) throw new InvalidOperationException("Workbook is closed or a previous write failed.");
         try { WriteSheetCore(name, reader, options ?? new ExcelExportOptions()); }

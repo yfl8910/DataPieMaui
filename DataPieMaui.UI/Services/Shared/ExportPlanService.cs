@@ -7,9 +7,9 @@ namespace DataPieMaui.Services.Shared;
 /// <summary>Manages saved export plans and the custom export choices they restore.</summary>
 internal sealed class ExportPlanService(WorkspaceContext context, ExportService export) : WorkspacePageActions(context)
 {
-    public IReadOnlyList<SavedExportPlan> Plans { get; private set; } = [];
+    public IReadOnlyList<SavedPlan<ExportPlan>> Plans { get; private set; } = [];
     public int PlanId { get; private set; }
-    public SavedExportPlan? CurrentPlan => Plans.FirstOrDefault(p => p.Id == PlanId);
+    public SavedPlan<ExportPlan>? CurrentPlan => Plans.FirstOrDefault(p => p.Id == PlanId);
     /// <summary>Objects of the current plan that the database no longer has.</summary>
     public IReadOnlyList<string> Missing { get; private set; } = [];
     private ExportPlanStore Store => new(Context.StorePath);

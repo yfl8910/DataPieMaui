@@ -11,7 +11,11 @@ Changes since 3.1.0, to be included in the next version.
 - Imports no longer start with the first table selected, to avoid importing into the wrong one. All pages sort tables by schema and name.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched, shows the number of procedures on each tab, and opens the tab that has any.
-- The execution order of several selected procedures can be changed. They run in the order you select them; in the window shown before the run, drag them, use the buttons or the Up and Down keys, or sort them by name.
+- The execution order of several selected procedures can be changed. They run in the order you select them; in the window shown before the run, drag them, use the buttons or the Up and Down keys, or sort them by name. The selection and its order can be saved as a plan.
+- After procedures run, a window shows what they printed or returned (up to 100 rows for each result), and which ones failed or did not run.
+- Procedures have the same time limit with and without parameters.
+- On a Windows that is not in English, common SQL Server errors are recognized again, for example text that is too long during an import.
+- If the selection in the SQL editor cannot be read, nothing runs, instead of the risk of running the whole script.
 - Definitions of views and procedures can be edited from the **Database objects** page. If a SQL Server definition has no schema name, saving adds it instead of refusing.
 - The Up and Down keys go through the object and table lists.
 - The window remembers its size, its place and whether it was maximized. The first time it opens in the middle of the screen, no longer partly hidden by the taskbar.
@@ -23,7 +27,6 @@ Changes since 3.1.0, to be included in the next version.
 
 - F5 also runs the query, as in SSMS.
 - While SQL that changes data runs, or when it fails, the status bar says so instead of calling it a query.
-- F5 also runs the query, as in SSMS.
 - Creating a table from Excel, editing saved SQL, and editing the definition of a view or procedure now have syntax colors, line numbers, and find and replace (Ctrl+F).
 - Typing in long SQL no longer lags: with 1,000 lines, each key takes about 0.15 s instead of about 2 s.
 - When the SQL in the editor cannot be saved on this computer, the page says so and it is tried again later. Very long SQL is saved as well.

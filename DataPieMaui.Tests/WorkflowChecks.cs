@@ -125,8 +125,8 @@ internal static class WorkflowChecks
             // The other procedure runs at once, and its report is translated.
             running = context.ProcedureActions.RunSingleAsync(Named("Loop")); await Until(() => context.Dialogs.Current != null, "Not asked"); context.Dialogs.Complete(true);
             await Until(() => context.Dialogs.Current != null || running.IsCompleted, "No report");
-            string report = context.Dialogs.Current?.ChineseMessage ?? "";
-            Check(report.StartsWith("总耗时 ") && report.Contains("Loop · 已跳过部分语句：不支持这里的流程语句（例如循环、TRY 或事务），从此处到结尾都已跳过"), report);
+            var report = (ProcedureReportForm)context.Dialogs.Current!.Form!;
+            Check(report.ChineseSummary.StartsWith("总耗时 ") && report.Outcomes.Single() is { Name: "Loop", State: ProcedureState.Partial, ChineseDetails: "已跳过部分语句：不支持这里的流程语句（例如循环、TRY 或事务），从此处到结尾都已跳过" }, report.ChineseSummary + report.Outcomes[0]);
             context.Dialogs.Complete(true); await running;
             using var definitions = DbAccessFactory.Create(Connection(path), "SQLITE");
             var definition = definitions.ReadDefinition(Named("Loop"));
@@ -156,7 +156,7 @@ internal static class WorkflowChecks
                 && !SqlRisk.MayChangeSchema("CREATE TABLE #t(A int); INSERT INTO #t VALUES(1); SELECT * INTO #u FROM A; DROP TABLE IF EXISTS #t; INSERT INTO T SELECT 'DROP TABLE x' -- CREATE", "SQLSERVER"), "Schema changes are recognized wrongly");
         });
 
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("SQL Server import names the wrong value and reports the rows", () =>
+        if (TestServer.Connection() is { Length: > 0 } server) await test("SQL Server import names the wrong value and reports the rows", () =>
         {
             string name = "DataPieWorkflow_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
             using var master = new SqlConnection(server); master.Open();
@@ -183,9 +183,9 @@ internal static class WorkflowChecks
             return Task.CompletedTask;
         });
 
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } rules) await test("SQL Server imports read dates and numbers the same in every language", () => { ServerRules(rules, root); return Task.CompletedTask; });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } precision) await test("Migration reports the columns whose numbers were rounded", () => { ServerPrecision(precision, root); return Task.CompletedTask; });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } constraints) await test("SQL Server imports refuse rows that break constraints", () => { ServerConstraints(constraints, root); return Task.CompletedTask; });
+        if (TestServer.Connection() is { Length: > 0 } rules) await test("SQL Server imports read dates and numbers the same in every language", () => { ServerRules(rules, root); return Task.CompletedTask; });
+        if (TestServer.Connection() is { Length: > 0 } precision) await test("Migration reports the columns whose numbers were rounded", () => { ServerPrecision(precision, root); return Task.CompletedTask; });
+        if (TestServer.Connection() is { Length: > 0 } constraints) await test("SQL Server imports refuse rows that break constraints", () => { ServerConstraints(constraints, root); return Task.CompletedTask; });
     }
 
     private static string WriteCsv(string root, string name, string text) { string path = Path.Combine(root, name); File.WriteAllText(path, text, new System.Text.UTF8Encoding(true)); return path; }

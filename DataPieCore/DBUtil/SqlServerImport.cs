@@ -11,7 +11,7 @@ namespace DBUtil;
 
 /// <summary>How the values of a column are changed and checked before they are written.</summary>
 /// <param name="MaxLength">The longest text, or 0 if it is not checked.</param>
-internal sealed record ImportRule(bool BlankAsNull = false, int MaxLength = 0, Func<string, object> Convert = null);
+internal sealed record ImportRule(bool BlankAsNull = false, int MaxLength = 0, Func<string, object>? Convert = null);
 
 public partial class SqlServerDbAccess
 {
@@ -21,7 +21,7 @@ public partial class SqlServerDbAccess
     public long BulkInsert(string tableName, IDataReader reader, string sourceFile, CancellationToken cancellation = default)
         => BulkInsert(tableName, reader, sourceFile, true, cancellation);
 
-    private long BulkInsert(string tableName, IDataReader reader, string sourceFile, bool validateFieldLengths, CancellationToken cancellation)
+    private long BulkInsert(string tableName, IDataReader reader, string? sourceFile, bool validateFieldLengths, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
@@ -131,7 +131,7 @@ public partial class SqlServerDbAccess
     }
 
     /// <summary>Tells which value the server or a rule refused. Null for other errors.</summary>
-    private static RefusedOperationException Explain(Exception ex, string tableName, ImportValueReader values)
+    private static RefusedOperationException? Explain(Exception ex, string tableName, ImportValueReader? values)
     {
         if (Cause<FieldValueException>(ex) is { } invalid && values?.WrongColumn != null)
             return new($"Import into {tableName} failed at data row {values.RowNumber} (header not counted), column {values.WrongColumn}: {invalid.Message}",
@@ -146,7 +146,7 @@ public partial class SqlServerDbAccess
         return new($"Import into {tableName} failed at {location}column {wrong.Column}: \"{wrong.Value}\" is " + (tooLong ? "too long for the column." : $"not a valid {wrong.Type} value."),
             $"导入 {tableName} 失败，出错位置：{chineseLocation}{wrong.Column} 列。原因：“{wrong.Value}”" + (tooLong ? "太长，超过了此列的长度上限。" : $"不是有效的 {wrong.Type} 值。"), ex);
 
-        static T Cause<T>(Exception ex) where T : Exception => ex as T ?? ex.InnerException as T;
+        static T? Cause<T>(Exception ex) where T : Exception => ex as T ?? ex.InnerException as T;
     }
 
     internal static bool BlankImportValuesBecomeNull(string type) => type.ToLowerInvariant() is

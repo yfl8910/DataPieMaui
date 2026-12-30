@@ -80,7 +80,7 @@ internal static partial class SQLiteProcedureScripts
     private static void WriteText(string path, string text) => File.WriteAllText(path, text, new UTF8Encoding(false));
 
     /// <summary>Converts one procedure and fills in its metadata. Statements that are not supported stay as comments.</summary>
-    private static string ConvertScript(DbConnection connection, string definition, Metadata metadata, HashSet<string> objects, DbSchema schema)
+    private static string ConvertScript(DbConnection connection, string? definition, Metadata metadata, HashSet<string> objects, DbSchema schema)
     {
         var statements = ConvertProcedure(definition, metadata, objects, schema);
         SkipStatementsThatDoNotCompile(connection, statements, metadata);
@@ -102,7 +102,7 @@ internal static partial class SQLiteProcedureScripts
         {
             if (IsSkipped(statements[i])) continue;
             if (statements[i] is "ELSE" or "END IF" or "RETURN") continue;
-            string sql = !IsFlow(statements[i]) ? null : ReadSteps(statements[i] + (statements[i].StartsWith("IF ", StringComparison.Ordinal) ? "; END IF" : ""))[0].Sql;
+            string? sql = !IsFlow(statements[i]) ? null : ReadSteps(statements[i] + (statements[i].StartsWith("IF ", StringComparison.Ordinal) ? "; END IF" : ""))[0].Sql;
             try
             {
                 using var command = connection.Command("EXPLAIN " + (sql ?? statements[i]));
@@ -130,8 +130,8 @@ internal static partial class SQLiteProcedureScripts
                 .Where(IsVariable));
         // A variable can only be set from an earlier one.
         for (int i = metadata.Locals.Count - 1; i >= 0; i--)
-            if (used.Contains(metadata.Locals[i].Name) && metadata.Locals[i].SourceVariable != null)
-                used.Add(metadata.Locals[i].SourceVariable);
+            if (used.Contains(metadata.Locals[i].Name) && metadata.Locals[i].SourceVariable is { } source)
+                used.Add(source);
         metadata.Parameters.RemoveAll(parameter => !used.Contains(parameter.Name));
         metadata.Locals.RemoveAll(local => !used.Contains(local.Name));
     }

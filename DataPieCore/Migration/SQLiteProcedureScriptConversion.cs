@@ -12,7 +12,7 @@ internal static partial class SQLiteProcedureScripts
 {
     private static readonly HashSet<string> Queries = new(StringComparer.OrdinalIgnoreCase) { "SELECT", "INSERT", "UPDATE", "DELETE" };
 
-    private static List<string> ConvertProcedure(string definition, Metadata metadata, HashSet<string> objects, DbSchema schema)
+    private static List<string> ConvertProcedure(string? definition, Metadata metadata, HashSet<string> objects, DbSchema schema)
     {
         if (string.IsNullOrWhiteSpace(definition))
             throw new NotSupportedException("Definition unavailable: permissions, encryption or CLR procedure.");
@@ -62,7 +62,7 @@ internal static partial class SQLiteProcedureScripts
     // For char and nchar, the length is the number of characters that the variable always has.
     private static Column AsColumn(Parameter variable) => new()
     {
-        Name = variable.Name, Type = variable.SqlType,
+        Name = variable.Name, Type = variable.SqlType!,
         MaxLength = variable.SqlType?.ToLowerInvariant() is not ("char" or "nchar") ? 0 : int.TryParse(variable.Size?.Trim('(', ')') ?? "1", out int length) ? length : 0
     };
 

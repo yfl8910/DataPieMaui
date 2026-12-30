@@ -19,8 +19,20 @@
     <div class="export-toolbar">
         <input type="search" aria-label="@L("Search procedures", "搜索存储过程")" placeholder="@L("Search by procedure or schema name", "搜索存储过程名或架构名")"
                @bind="Form.ProcedureSearch" @bind:event="oninput" />
+        @if (!ParameterizedTab && Plans.Plans.Count > 0)
+        {
+            <select id="procedure-plan" aria-label="@L("Run plan", "执行方案")" value="@Plans.PlanId" disabled="@IsOperationRunning" @onchange="e => ChoosePlan(e.Value)">
+                <option value="0">@L("No plan", "不使用方案")</option>
+                @foreach (var plan in Plans.Plans) { <option value="@plan.Id">@plan.Name</option> }
+            </select>
+            @if (Plans.CurrentPlan != null) { <button data-delete-plan @onclick="Plans.DeletePlanAsync" disabled="@IsOperationRunning">@L("Delete plan", "删除方案")</button> }
+        }
         <span class="muted" role="status">@(searching ? L($"{items.Count:N0} of {count:N0}", $"匹配 {items.Count:N0} / {count:N0} 项") : L(Plural.Of(count, "procedure"), $"共 {count:N0} 项"))</span>
     </div>
+    @if (!ParameterizedTab && Plans.Missing.Count > 0)
+    {
+        <div class="callout danger" role="status">@L("Skipped, because they no longer exist or have parameters now: ", "以下存储过程已不存在，或现在需要参数，已跳过：")@string.Join(L(", ", "、"), Plans.Missing)</div>
+    }
     <ObjectSelection Items="items" EmptyMessage="@(searching && count > 0 ? L("No matches. Try another keyword or clear the search.", "没有匹配项。请更换关键词或清空搜索。") : EmptyTabMessage)" Label="@L("Procedures", "存储过程")" AllowSelection="@(!ParameterizedTab)" OnSelectionChanged="Notify" OnDefinition="Context.Definitions.ShowAsync" OnRunParameters="ParameterAction" />
     @if (!ParameterizedTab)
     {
@@ -35,7 +47,7 @@
                 else
                 {
                     <strong role="status">@L($"Selected: {selected.Length:N0}", $"已选 {selected.Length:N0} 项")</strong>
-                    @if (selected.Length > 1) { <span class="muted">@L("You can change the order before they run.", "运行前可在弹窗中调整执行顺序。")</span> }
+                    @if (selected.Length > 1) { <span class="muted">@L("You can change the order and save it as a plan before they run.", "运行前可在弹窗中调整执行顺序，并保存为方案。")</span> }
                 }
             </div>
             <div class="actions">
@@ -47,6 +59,18 @@
 </section>
 
 @code {
+    private ProcedurePlanService Plans => Context.ProcedurePlans;
+    protected override async Task OnInitializedAsync()
+    {
+        try { await Plans.LoadPlansAsync(); }
+        // Procedures can run without plans.
+        catch (Exception ex)
+        {
+            ErrorLog.Write("Loading run plans failed", ex);
+            State.SetStatus("The run plans could not be loaded. " + ex.Message, "无法读取执行方案。" + ex.Chinese());
+        }
+    }
+    private void ChoosePlan(object? value) { if (int.TryParse(value?.ToString(), out int id)) Plans.SelectPlan(id); }
     // SQLite only has converted procedures, and often none with parameters.
     private bool ShowTabs => Model.State.DatabaseType == DatabaseTypes.SqlServer || Procedures.Any(HasParameters);
     private static bool HasParameters(SelectableObject item) => item.DefinitionObject?.HasParameters == true;

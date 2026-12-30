@@ -26,15 +26,17 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
                 ? (file.ReadProcedureParameters(target), file.GetProcs().FirstOrDefault(p => p.Name == target.Name)?.ScriptWarning ?? "")
                 : (((SqlServerDbAccess)access).ReadProcedureParameters(target), "");
         });
-        var session = new ProcedureExecutionSession(DatabaseLabel(connection), target, parameters, async (values, cancellation) =>
+        ProcedureExecutionSession session = null!;
+        session = new ProcedureExecutionSession(DatabaseLabel(connection), target, parameters, async (values, cancellation) =>
         {
             if (!ReferenceEquals(connection, Database.Connection)) throw new UserException("Connection changed. Reopen this window.", "数据库连接已变化，请重新打开此窗口。");
             State.SetStatus($"Running procedure {target.DisplayName}…", $"正在运行存储过程 {target.DisplayName}…");
+            var output = session.Output;
             return await Task.Run(() =>
             {
                 using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
-                return access is SQLiteDbAccess file ? file.ExecuteProcedure(target, parameters, values, cancellation)
-                    : ((SqlServerDbAccess)access).ExecuteProcedure(target, parameters, values, cancellation);
+                return access is SQLiteDbAccess file ? file.ExecuteProcedure(target, parameters, values, cancellation, output)
+                    : ((SqlServerDbAccess)access).ExecuteProcedure(target, parameters, values, cancellation, output);
             });
         }) { RollsBack = sqlite, Skipped = skipped };
         session.BecameIdle += () =>
@@ -73,7 +75,11 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         if (selected.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");
         if (selected.Length > 1)
         {
-            var form = new ProcedureRunForm(State.Connection, selected);
+            var plans = Context.ProcedurePlans;
+            var form = new ProcedureRunForm(State.Connection, selected)
+            {
+                SavePlan = plans.SaveAsync, PlanNames = () => plans.Plans.Select(p => p.Name), PlanName = plans.CurrentPlan?.Name ?? ""
+            };
             bool accepted = await Dialogs.ShowAsync(form);
             selected = form.Items.ToArray();
             ordered?.Invoke(selected);
@@ -85,31 +91,35 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         string displayNames = string.Join(", ", selected.Select(p => p.DisplayName));
         watch.Start();
         bool sqlite = Type == DatabaseTypes.SQLite;
-        // One procedure can be named in the message; several are listed in a window.
         bool canceled = false;
         var outcomes = await Context.Operations.RunCancelableAsync(cancellation =>
         {
             using var access = Database.OpenAccess();
             var scripts = access is SQLiteDbAccess file ? file.GetProcs() : new List<Proc>();
-            var results = new List<(string Name, string? Warning, Exception? Failure)>();
+            var results = new List<ProcedureOutcome>();
             foreach (var (name, index) in names.Select((name, index) => (name, index)))
             {
                 if (cancellation.IsCancellationRequested) { canceled = true; break; }
                 if (names.Length > 1) State.SetStatus($"Running {selected[index].DisplayName} ({index + 1} of {names.Length})…", $"正在运行 {selected[index].DisplayName}（{index + 1} / {names.Length}）…");
+                var output = new ProcedureOutput();
+                void Add(ProcedureState state, string details = "", string chineseDetails = "") => results.Add(new(selected[index].DisplayName, state, details, chineseDetails, output));
                 try
                 {
-                    access.RunProcedure(name, cancellation);
-                    results.Add((selected[index].DisplayName, scripts.FirstOrDefault(p => p.Name == name)?.ScriptWarning, null));
+                    access.RunProcedure(name, cancellation, output);
+                    if (scripts.FirstOrDefault(p => p.Name == name)?.ScriptWarning is { Length: > 0 } warning)
+                        Add(ProcedureState.Partial, "Some statements were left out: " + warning, "已跳过部分语句：" + MigrationMessages.ChineseList(warning));
+                    else Add(ProcedureState.Succeeded);
                 }
-                catch (OperationCanceledException ex) when (cancellation.IsCancellationRequested)
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                 {
                     canceled = true;
-                    results.Add((selected[index].DisplayName, null, ex));
+                    if (sqlite) Add(ProcedureState.Canceled, "Nothing was changed.", "未修改数据。");
+                    else Add(ProcedureState.Canceled, "An uncommitted transaction was rolled back; check for changes.", "未提交的事务已撤销，请核对已产生的更改。");
                     break;
                 }
                 catch (Exception ex)
                 {
-                    results.Add((selected[index].DisplayName, null, ex));
+                    Add(ProcedureState.Failed, "Check for changes: " + ex.Message, "请核对已产生的更改：" + ex.Chinese());
                     break;
                 }
             }
@@ -118,33 +128,27 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         watch.Stop();
         string elapsed = $"{watch.Elapsed.TotalSeconds:F1} s";
         string chineseElapsed = $"耗时 {watch.Elapsed.TotalSeconds:F1} 秒";
-        if (canceled && names.Length == 1)
+        bool printed = outcomes.Any(item => item.Output is { IsEmpty: false });
+        if (canceled && names.Length == 1 && !printed)
         {
             State.SetStatus(sqlite ? $"Procedure {displayNames} was canceled. Nothing was changed." : $"Procedure {displayNames} was canceled. Check the database before retrying.",
                 sqlite ? $"已取消运行存储过程 {displayNames}，未修改任何数据。" : $"已取消运行存储过程 {displayNames}，重试前请检查数据库。");
             return;
         }
-        bool failed = outcomes.Any(item => item.Failure != null);
-        bool warnings = outcomes.Any(item => !string.IsNullOrEmpty(item.Warning));
-        if (failed || warnings || canceled)
-        {
-            string Report(bool chinese) => (canceled ? "" : (chinese ? "总" + chineseElapsed + "。" : $"Total time: {elapsed}.") + Environment.NewLine)
-                + string.Join(Environment.NewLine, outcomes.Select(item =>
-                item.Name + " · " + (item.Failure is OperationCanceledException && canceled
-                    ? sqlite ? (chinese ? "已取消，未修改数据" : "Canceled; nothing was changed") : (chinese ? "已取消，未提交的事务已撤销，请核对已产生的更改" : "Canceled; an uncommitted transaction was rolled back, check for changes")
-                    : item.Failure != null
-                    ? (chinese ? "失败，请核对已产生的更改：" + item.Failure.Chinese() : "Failed; check for changes: " + item.Failure.Message)
-                    : string.IsNullOrEmpty(item.Warning) ? (chinese ? "成功" : "Succeeded")
-                    : chinese ? "已跳过部分语句：" + MigrationMessages.ChineseList(item.Warning) : "Some statements were left out: " + item.Warning))
-                .Concat(selected.Skip(outcomes.Count).Select(item => item.DisplayName + (chinese ? " · 未执行" : " · Not run"))));
-            if (canceled) State.SetStatus("Running the procedures was canceled.", "已取消运行存储过程。");
-            else State.SetStatus(failed ? $"Procedure batch stopped on failure after {elapsed}." : $"Procedures completed in {elapsed} with skipped SQL statements.",
+        bool failed = outcomes.Any(item => item.State == ProcedureState.Failed);
+        bool warnings = outcomes.Any(item => item.State == ProcedureState.Partial);
+        if (canceled) State.SetStatus("Running the procedures was canceled.", "已取消运行存储过程。");
+        else if (failed || warnings)
+            State.SetStatus(failed ? $"Procedure batch stopped on failure after {elapsed}." : $"Procedures completed in {elapsed} with skipped SQL statements.",
                 failed ? $"存储过程批次因失败而停止，{chineseElapsed}。" : $"存储过程已完成，{chineseElapsed}，部分 SQL 语句已跳过。");
-            await Dialogs.AlertAsync(failed || canceled ? "Procedure execution results" : "Partial execution warning", Report(false),
-                failed || canceled ? "存储过程执行结果" : "部分语句未执行", Report(true));
-        }
         else State.SetStatus($"Run stored procedures completed in {elapsed} · {outcomes.Count} succeeded · {displayNames}",
             $"存储过程执行完成 · {chineseElapsed} · {outcomes.Count} 项成功 · {displayNames}");
+        // Without problems, the window opens only when there is something to read.
+        if (!canceled && !failed && !warnings && !printed) return;
+        await Dialogs.ShowAsync(new ProcedureReportForm(
+            canceled ? "The run was canceled." : failed ? $"Stopped after a failure. Total time: {elapsed}." : $"Total time: {elapsed}.",
+            canceled ? "已取消运行。" : failed ? $"因失败而停止，总{chineseElapsed}。" : $"总{chineseElapsed}。",
+            [.. outcomes, .. selected.Skip(outcomes.Count).Select(item => new ProcedureOutcome(item.DisplayName, ProcedureState.NotRun))]));
     });
 
 }

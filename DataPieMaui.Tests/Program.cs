@@ -2,9 +2,11 @@ using System.Data.SQLite;
 using System.Text;
 
 // Runs all checks, or only those given as arguments: a group from the list below, or part of the names of single checks.
+// --localdb runs the checks for SQL Server in LocalDB.
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 string root = Path.Combine(Path.GetTempPath(), "DataPieMauiTests-" + Guid.NewGuid().ToString("N"));
 string[] filters = args.Where(arg => !arg.StartsWith("--")).ToArray();
+if (args.Contains("--localdb")) TestServer.UseLocalDb();
 bool wholeGroup = true;
 int passed = 0;
 
@@ -69,6 +71,8 @@ try
         return 1;
     }
     Console.WriteLine($"{passed} regression checks passed.");
+    // The names of skipped checks are not known, so this says nothing about single ones.
+    if (wholeGroup && TestServer.SkippedText is { } skipped) Console.WriteLine(skipped);
     return 0;
 }
 catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

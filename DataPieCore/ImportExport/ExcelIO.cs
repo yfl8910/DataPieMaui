@@ -16,7 +16,7 @@ namespace DataPieCore
 
     public static class ExcelIO
     {
-        public static long ExcelDataReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
+        public static long ExcelDataReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string? worksheetName = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
@@ -25,7 +25,7 @@ namespace DataPieCore
             return rows;
         }
 
-        public static long MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string worksheetName = null, CancellationToken cancellation = default)
+        public static long MiniExcelReaderImport(string filePath, string tableName, IDbAccess dbAccess, bool validateFieldLengths = false, string? worksheetName = null, CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(filePath);
             ArgumentNullException.ThrowIfNull(dbAccess);
@@ -81,7 +81,7 @@ namespace DataPieCore
             using var stream = OpenReadStream(path, cancellation);
             using var reader = OpenExcel(stream);
             SelectWorksheet(reader, worksheet);
-            using var headerReader = new HeaderRowDataReader(reader, i => reader.GetValue(i) ?? (reader.GetCellError(i) is { } error ? throw ErrorCell(ErrorText(error)) : null));
+            using var headerReader = new HeaderRowDataReader(reader, i => reader.GetValue(i) ?? (reader.GetCellError(i) is { } error ? throw ErrorCell(ErrorText(error)) : null!));
             read(headerReader);
         }
 
@@ -132,7 +132,7 @@ namespace DataPieCore
             finally { file.ReadExportedTexts = false; }
         }
 
-        public static void ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default, Action<int> reportSheet = null)
+        public static void ExportSheetsWithMiniExcel(IReadOnlyList<(string Name, string Query)> sources, string filePath, IDbAccess dbAccess, CancellationToken cancellation = default, Action<int>? reportSheet = null)
         {
             if (filePath is null) throw new ArgumentNullException(nameof(filePath));
             if (sources is null || sources.Count == 0) throw new ArgumentException("A sheet source is required.", nameof(sources));
@@ -256,7 +256,7 @@ namespace DataPieCore
             private readonly string[] fieldNames;
             private readonly Func<int, object> read;
 
-            public HeaderRowDataReader(IDataReader innerReader, Func<int, object> read = null)
+            public HeaderRowDataReader(IDataReader innerReader, Func<int, object>? read = null)
             {
                 this.read = read ?? innerReader.GetValue;
                 Reader = innerReader ?? throw new ArgumentNullException(nameof(innerReader));

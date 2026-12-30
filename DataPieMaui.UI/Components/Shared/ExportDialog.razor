@@ -235,7 +235,7 @@
     private int planChoice;
     private ElementReference panel;
     private bool focusPanel, fallback;
-    private SavedExportPlan? CurrentPlan => PlanService.CurrentPlan;
+    private SavedPlan<ExportPlan>? CurrentPlan => PlanService.CurrentPlan;
     // Show the options without a click when one of them is not the default.
     private bool MoreOptions => moreOptions ?? (Service.Output.Csv ? Service.Output is not { Encoding: "utf-8", Separator: "," } : Service.Output.Engine != "standard");
     private string FileName => Service.Output.OnePerObject ? Service.Output.ItemName : Service.Output.FileName;

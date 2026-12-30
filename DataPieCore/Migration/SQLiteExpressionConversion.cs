@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,7 +26,7 @@ internal sealed partial class SQLiteExpressionConversion
         public bool IsStored { get; init; }
         public bool IsName { get; init; }
         /// <summary>For other kinds, the type of the column, for example time.</summary>
-        public string Type { get; init; }
+        public string Type { get; init; } = null!;
         public string Sql => string.Join(" ", Tokens);
         public bool IsDate => Kind is ValueKind.DateTime or ValueKind.Date;
         public bool IsNumber => Kind is ValueKind.Bit or ValueKind.Integer or ValueKind.Decimal or ValueKind.Money;
@@ -42,11 +45,11 @@ internal sealed partial class SQLiteExpressionConversion
     // Whether a column was read that distinguishes upper and lower case.
     private bool caseSensitive;
     // What was converted, but can return other values.
-    private List<string> notes;
+    private List<string>? notes;
 
     private SQLiteExpressionConversion(SQLiteExpressionTypes types) => this.types = types;
 
-    internal static string Convert(List<string> statement, DbSchema schema, IEnumerable<Column> variables, List<string> notes = null)
+    internal static string Convert(List<string> statement, DbSchema? schema, IEnumerable<Column>? variables, List<string>? notes = null)
         => new SQLiteExpressionConversion(new(statement, schema, variables)) { notes = notes }.ReadStatement(statement);
 
     private bool At(string word) => position < tokens.Count && tokens[position].Equals(word, StringComparison.OrdinalIgnoreCase);
@@ -65,13 +68,13 @@ internal sealed partial class SQLiteExpressionConversion
     /// <summary>Converts a list of tokens. The result has a kind if they are a single expression.</summary>
     /// <param name="source">The tokens.</param>
     /// <param name="inserted">For an INSERT, the columns that its values are written to.</param>
-    private Value ReadAll(List<string> source, List<Column> inserted = null)
+    private Value ReadAll(List<string> source, List<Column>? inserted = null)
     {
         var (outer, outerPosition) = (tokens, position);
         var outerTypes = types;
         (tokens, position) = (source, 0);
         var result = new List<string>();
-        Value single = null;
+        Value? single = null;
         bool update = At("UPDATE");
         // The number of the column in the list of SELECT or SET, or -1 outside these lists.
         int item = -1;
@@ -99,7 +102,7 @@ internal sealed partial class SQLiteExpressionConversion
             else if (itemStarts && !At("DISTINCT") && !At("ALL"))
             {
                 itemStarts = false;
-                string name = null;
+                string? name = null;
                 // SQLite does not accept the name of the table here.
                 if (update && position + 3 < tokens.Count && tokens[position + 1] == "." && tokens[position + 3] == "=") position += 2;
                 if (position + 1 < tokens.Count && tokens[position + 1] == "=" && (SqlTokens.IsName(tokens[position]) || SqlTokens.IsText(tokens[position])))
@@ -181,7 +184,7 @@ internal sealed partial class SQLiteExpressionConversion
     }
 
     // An expression, and what it is compared with. A constant that is compared with a date becomes a date.
-    private Value ReadCondition()
+    private Value? ReadCondition()
     {
         var left = ReadSum();
         if (left == null) return null;
@@ -232,7 +235,7 @@ internal sealed partial class SQLiteExpressionConversion
     private static List<Value> MatchDates(List<Value> values)
         => values.Any(value => value.IsDate) ? values.Select(value => value.Kind is ValueKind.Text or ValueKind.Integer ? ToDate(value) : value).ToList() : values;
 
-    private Value ReadSum()
+    private Value? ReadSum()
     {
         var left = ReadProduct();
         while (left != null && (At("+") || At("-")))
@@ -270,7 +273,7 @@ internal sealed partial class SQLiteExpressionConversion
     private static ValueKind NumberKind(Value left, Value right) => left.Kind == ValueKind.Decimal || right.Kind == ValueKind.Decimal ? ValueKind.Decimal
         : left.Kind == ValueKind.Money || right.Kind == ValueKind.Money ? ValueKind.Money : ValueKind.Integer;
 
-    private Value ReadProduct()
+    private Value? ReadProduct()
     {
         var left = ReadSigned();
         // A star after a name can also stand for all columns, but then nothing follows that could be multiplied.
@@ -297,7 +300,7 @@ internal sealed partial class SQLiteExpressionConversion
         return left;
     }
 
-    private Value ReadSigned()
+    private Value? ReadSigned()
     {
         if (!At("-") && !At("+")) return ReadPrimary();
         int start = position;
@@ -307,7 +310,7 @@ internal sealed partial class SQLiteExpressionConversion
         return new([sign, .. value.Tokens], value.Kind, value.Scale);
     }
 
-    private Value ReadPrimary()
+    private Value? ReadPrimary()
     {
         if (position >= tokens.Count) return null;
         string token = tokens[position];
@@ -427,7 +430,7 @@ internal sealed partial class SQLiteExpressionConversion
     /// <summary>A text constant that is used where a number is expected. Empty text is 0.</summary>
     private static Value ToNumber(Value value, bool integer)
     {
-        string text = value.Constant?.Trim();
+        string? text = value.Constant?.Trim();
         if (integer && text == "") return new("0", ValueKind.Integer);
         if (text == null || !Regex.IsMatch(text, integer ? @"^-?\d{1,9}$" : @"^-?\d{1,9}(?:\.\d+)?$"))
             throw new NotSupportedException("Numbers and text are mixed: " + value.Sql);
@@ -462,13 +465,13 @@ internal sealed partial class SQLiteExpressionConversion
     }
 
     /// <summary>Finds the columns of a subquery, or returns null if they are not known.</summary>
-    internal static List<Column> Describe(List<string> query, SQLiteExpressionTypes outer)
+    internal static List<Column>? Describe(List<string> query, SQLiteExpressionTypes outer)
     {
         try
         {
             query = [.. query];
             SQLiteViewMigration.ConvertTop(query);
-            List<Column> columns = null;
+            List<Column>? columns = null;
             for (int start = 0; start < query.Count;)
             {
                 if (!query[start].Equals("SELECT", StringComparison.OrdinalIgnoreCase)) return null;
@@ -485,7 +488,7 @@ internal sealed partial class SQLiteExpressionConversion
         catch (NotSupportedException) { return null; }
     }
 
-    private static List<Column> DescribeBranch(List<string> branch, SQLiteExpressionTypes types)
+    private static List<Column>? DescribeBranch(List<string> branch, SQLiteExpressionTypes types)
     {
         int start = 1, depth = 0;
         while (start < branch.Count && branch[start].ToUpperInvariant() is "DISTINCT" or "ALL") start++;
@@ -508,7 +511,7 @@ internal sealed partial class SQLiteExpressionConversion
                 columns.AddRange(all);
                 continue;
             }
-            string name = null;
+            string? name = null;
             var expression = item;
             bool IsAlias(string token) => SqlTokens.IsName(token) || SqlTokens.IsText(token);
             if (item.Count > 2 && item[1] == "=" && IsAlias(item[0])) (name, expression) = (item[0], item.Skip(2).ToList());

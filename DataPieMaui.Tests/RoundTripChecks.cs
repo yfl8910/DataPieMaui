@@ -102,7 +102,7 @@ internal static class RoundTripChecks
             catch (Exception ex) when ((ex as ILocalizedError ?? ex.InnerException as ILocalizedError) is { } known) { Check(known.ChineseMessage.Contains("32,767"), known.ChineseMessage); }
             return Task.CompletedTask;
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("SQL Server values return from Excel and CSV files as they were", () =>
+        if (TestServer.Connection() is { Length: > 0 } server) await test("SQL Server values return from Excel and CSV files as they were", () =>
         {
             string name = "DataPieRoundTrip_" + Guid.NewGuid().ToString("N")[..8];
             var builder = new SqlConnectionStringBuilder(server) { Pooling = false };

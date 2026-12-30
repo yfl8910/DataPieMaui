@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>DataPieMaui</RootNamespace>
+    <!-- The checks create components without a renderer and call the page scripts through a stand-in. -->
+    <NoWarn>$(NoWarn);BL0005;BL0016</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DataPieMaui.UI\DataPieMaui.UI.csproj" />

@@ -34,8 +34,9 @@
     internal static readonly Dictionary<Type, (Type Component, string Class)> Views = new()
     {
         [typeof(Services.Shared.DefinitionEditorSession)] = (typeof(DefinitionEditorView), ""),
-        [typeof(Services.Shared.ProcedureExecutionSession)] = (typeof(ProcedureExecutionView), ""),
+        [typeof(Services.Shared.ProcedureExecutionSession)] = (typeof(ProcedureExecutionView), "execution-dialog"),
         [typeof(Services.Shared.ProcedureRunForm)] = (typeof(ProcedureRunView), "run-dialog"),
+        [typeof(Services.Shared.ProcedureReportForm)] = (typeof(ProcedureReportView), "report-dialog"),
         [typeof(Services.Shared.TableImportOptions)] = (typeof(TableImportView), ""),
         [typeof(Services.Shared.StructureForm)] = (typeof(TableStructureForm), ""),
         [typeof(Services.Shared.RestoreForm)] = (typeof(RestoreView), ""),

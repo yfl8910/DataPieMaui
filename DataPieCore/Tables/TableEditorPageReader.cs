@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -79,7 +82,7 @@ internal sealed class TableEditorPageReader(string connectionString, string data
             schemaVersion = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
 
-        List<Column> schemaColumns = null;
+        List<Column>? schemaColumns = null;
         List<Column> SchemaColumns() => schemaColumns ??= SQLiteDbAccess.ReadSchemaColumns(access.conn, sourceTableName);
         SearchConditions.Bind(command, predicate.Parameters);
         string filter = predicate.Sql.Length == 0 ? "" : " WHERE " + predicate.Sql;

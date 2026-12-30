@@ -88,17 +88,17 @@ namespace DBUtil
         /// <summary>
         /// 执行存储过程，返回影响行数
         /// </summary>
-        public int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default)
+        public int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default, ProcedureOutput? output = null)
         {
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
             using var connection = new SqlConnection(ConnectionString);
             using var command = new SqlCommand(storedProcName, connection)
             {
                 CommandType = CommandType.StoredProcedure,
-                CommandTimeout = 100000
+                CommandTimeout = ProcedureTimeout
             };
             connection.Open();
-            return DbCommandCancellation.ExecuteNonQuery(command, cancellation);
+            return Execute(command, output, cancellation);
         }
     }
 }

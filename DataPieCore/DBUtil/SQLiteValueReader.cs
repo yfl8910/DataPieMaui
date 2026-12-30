@@ -56,11 +56,11 @@ internal sealed class SQLiteValueReader(SQLiteDataReader reader) : ConvertingDat
         return found;
     }
 
-    public override DataTable GetSchemaTable()
+    public override DataTable? GetSchemaTable()
     {
         var schema = reader.GetSchemaTable();
         if (schema == null) return null;
-        schema.Columns["DataType"].ReadOnly = false;
+        schema.Columns["DataType"]!.ReadOnly = false;
         for (int i = 0; i < FieldCount; i++) if (FormOf(i) == Form.Time) schema.Rows[i]["DataType"] = typeof(string);
         return schema;
     }

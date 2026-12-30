@@ -18,8 +18,8 @@ public static class QueryPreview
     }
 
     internal static (QueryPreviewResult Preview, QueryResultArchive Archive) LoadFull(string connectionString, string databaseType,
-        string sql, int limit, Action<QueryPreviewResult> previewReady, CancellationToken cancellation, int resultIndex = 0,
-        QueryCaptureTiming timing = null)
+        string sql, int limit, Action<QueryPreviewResult>? previewReady, CancellationToken cancellation, int resultIndex = 0,
+        QueryCaptureTiming? timing = null)
     {
         cancellation.ThrowIfCancellationRequested();
         ConnectionAccess.EnsureQueryAllowed(connectionString, databaseType, sql);
@@ -28,18 +28,18 @@ public static class QueryPreview
     }
 
     public static (QueryPreviewResult Preview, QueryResultArchive Archive) LoadFull(IDbAccess access, string sql, int limit,
-        Action<QueryPreviewResult> previewReady = null, CancellationToken cancellation = default, int resultIndex = 0)
+        Action<QueryPreviewResult>? previewReady = null, CancellationToken cancellation = default, int resultIndex = 0)
         => LoadFullCore(access, sql, limit, previewReady, cancellation, resultIndex, null, bounded: false);
 
     private static (QueryPreviewResult Preview, QueryResultArchive Archive) LoadFullCore(IDbAccess access, string sql, int limit,
-        Action<QueryPreviewResult> previewReady, CancellationToken cancellation, int resultIndex, QueryCaptureTiming timing, bool bounded)
+        Action<QueryPreviewResult>? previewReady, CancellationToken cancellation, int resultIndex, QueryCaptureTiming? timing, bool bounded)
     {
         ValidateLimit(limit);
-        QueryResultArchive archive = null;
+        QueryResultArchive? archive = null;
         try
         {
             var statements = access is SQLiteDbAccess ? SQLiteScript.Parts(sql) : SqlServerScript.Parts(sql);
-            QueryPreviewResult preview = null;
+            QueryPreviewResult? preview = null;
             int skip = resultIndex;
             // Statements after the wanted result are not run again.
             for (int i = 0, run = 0; preview == null;)
@@ -65,7 +65,7 @@ public static class QueryPreview
                     return first;
                 }, timing);
             }
-            return (preview, archive);
+            return (preview, archive!);
         }
         catch
         {
@@ -99,7 +99,7 @@ public static class QueryPreview
 
     /// <summary>The reader is not wrapped: SQL Server values depend on the columns of each result.</summary>
     internal static T Execute<T>(IDbConnection connection, string sql, int timeout, CancellationToken cancellation,
-        Func<IDbCommand, IDataReader, T> read, QueryCaptureTiming timing = null, bool sequential = false)
+        Func<IDbCommand, IDataReader, T> read, QueryCaptureTiming? timing = null, bool sequential = false)
     {
         if (timeout < 0) throw new ArgumentOutOfRangeException(nameof(timeout));
         cancellation.ThrowIfCancellationRequested();

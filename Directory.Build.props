@@ -13,6 +13,10 @@
     <EnableMsixTooling>true</EnableMsixTooling>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- DataPie recognizes errors by their English text and explains them in Chinese itself. Translated messages of the libraries would hide them. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
   <ItemGroup>
     <!-- SqlClient 8 no longer tries Named Pipes for remote servers unless this is off. Servers without TCP need it. -->
     <RuntimeHostConfigurationOption Include="Switch.Microsoft.Data.SqlClient.EnableMultiSubnetFailoverByDefault" Value="false" />

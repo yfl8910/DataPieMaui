@@ -12,7 +12,7 @@ public sealed record ObjectDefinition(string Sql, string Notice = "")
     public string ChineseEditRestriction { get; init; } = "此对象不能编辑。";
     /// <summary>The notice repeats the restriction when there is no definition to show.</summary>
     public string ChineseNotice { get => chineseNotice ?? (Notice.Length > 0 && Notice == EditRestriction ? ChineseEditRestriction : Notice); init => chineseNotice = value; }
-    private readonly string chineseNotice;
+    private readonly string? chineseNotice;
     public bool QuotedIdentifier { get; init; } = true;
     public bool AnsiNulls { get; init; } = true;
     public string Version { get; init; } = "";

@@ -37,7 +37,7 @@ namespace DataPieCore
         }
 
         /// <summary>The quoted name of a table with its schema. SQLite has no schema.</summary>
-        public static string QuoteTable(string schema, string name, string databaseType)
+        public static string QuoteTable(string? schema, string name, string databaseType)
             => IsSqlServer(databaseType) && !string.IsNullOrEmpty(schema) ? SqlServerName(schema) + "." + SqlServerName(name) : QuoteIdentifier(name, databaseType);
 
         internal static string SqlServerName(string name) => "[" + name.Replace("]", "]]") + "]";

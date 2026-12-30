@@ -41,6 +41,8 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
     public string Summary { get; private set; } = "";
     public string ChineseSummary { get; private set; } = "";
     public ProcedureExecutionResult? Result { get; private set; }
+    /// <summary>The messages and results of the last run, also when it failed.</summary>
+    public ProcedureOutput Output { get; private set; } = new();
     public double ElapsedSeconds { get; private set; }
     private SqlParameter[] approved = [];
     public void Review()
@@ -67,7 +69,7 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
     public async Task ConfirmAsync()
     {
         if (!Reviewing || Running || Result != null) return;
-        Running = true; Error = ""; Canceled = false;
+        Running = true; Error = ""; Canceled = false; Output = new();
         using var source = new CancellationTokenSource();
         cancellation = source;
         var watch = Stopwatch.StartNew();

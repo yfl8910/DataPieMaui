@@ -12,11 +12,11 @@ namespace DBUtil;
 public sealed record ProcedureParameter(string Name, SqlDbType Type, int Size, byte Precision, byte Scale, ParameterDirection Direction)
 {
     /// <summary>The type to show instead of that of SQL Server.</summary>
-    public string TypeName { get; init; }
+    public string? TypeName { get; init; }
     /// <summary>Whether the parameter can be omitted. SQL Server does not tell.</summary>
     public bool? HasDefault { get; init; }
     /// <summary>The default value. Null means NULL.</summary>
-    public string DefaultText { get; init; }
+    public string? DefaultText { get; init; }
     public bool Supported => Type is SqlDbType.BigInt or SqlDbType.Int or SqlDbType.SmallInt or SqlDbType.TinyInt or SqlDbType.Bit
         or SqlDbType.Decimal or SqlDbType.Money or SqlDbType.SmallMoney or SqlDbType.Float or SqlDbType.Real
         or SqlDbType.Date or SqlDbType.DateTime or SqlDbType.DateTime2 or SqlDbType.SmallDateTime or SqlDbType.DateTimeOffset or SqlDbType.Time
@@ -64,6 +64,18 @@ public sealed record ProcedureExecutionResult(int RowsAffected, int? ReturnValue
 
 public partial class SqlServerDbAccess
 {
+    // Procedures may run for hours. The user can cancel them.
+    internal const int ProcedureTimeout = 100000;
+
+    private static int Execute(SqlCommand command, ProcedureOutput? output, System.Threading.CancellationToken cancellation)
+    {
+        if (output == null) return DbCommandCancellation.ExecuteNonQuery(command, cancellation);
+        void Receive(object sender, SqlInfoMessageEventArgs e) { foreach (SqlError message in e.Errors) output.AddMessage(message.Message); }
+        command.Connection.InfoMessage += Receive;
+        try { return DbCommandCancellation.ExecuteReader(command, CommandBehavior.SequentialAccess, output.ReadAll, cancellation); }
+        finally { command.Connection.InfoMessage -= Receive; }
+    }
+
     public static string QualifiedProcedureName(DefinitionObject target)
     {
         if (target.Kind != "Procedure" || string.IsNullOrEmpty(target.Schema)) throw new ArgumentException("A schema-qualified procedure is required.");
@@ -85,18 +97,18 @@ public partial class SqlServerDbAccess
         return command.Parameters.Cast<SqlParameter>().Where(p => p.Direction != ParameterDirection.ReturnValue)
             .Select(p => new ProcedureParameter(p.ParameterName, p.SqlDbType, p.Size, p.Precision, p.Scale, p.Direction)).ToArray();
     }
-    public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<SqlParameter> values, System.Threading.CancellationToken cancellation = default)
+    public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<SqlParameter> values, System.Threading.CancellationToken cancellation = default, ProcedureOutput? output = null)
     {
         DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SqlServer);
         if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new RefusedOperationException("Procedure parameters changed. Close and reopen the parameter window.", "存储过程的参数已改变，请关闭参数窗口后重新打开。");
         using var connection = new SqlConnection(ConnectionString);
-        using var command = new SqlCommand(QualifiedProcedureName(target), connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = 120 };
+        using var command = new SqlCommand(QualifiedProcedureName(target), connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = ProcedureTimeout };
         foreach (var value in values) command.Parameters.Add((SqlParameter)((ICloneable)value).Clone());
         string returnName = "@__DataPieReturn";
         while (expected.Any(p => p.Name.Equals(returnName, StringComparison.OrdinalIgnoreCase))) returnName += "_";
         var result = command.Parameters.Add(returnName, SqlDbType.Int); result.Direction = ParameterDirection.ReturnValue;
         connection.Open();
-        int rows = DbCommandCancellation.ExecuteNonQuery(command, cancellation);
+        int rows = Execute(command, output, cancellation);
         var outputs = command.Parameters.Cast<SqlParameter>().Where(p => p.Direction is ParameterDirection.Output or ParameterDirection.InputOutput)
             .ToDictionary(p => p.ParameterName, p => p.Value);
         return new(rows, result.Value is int code ? code : 0, outputs);

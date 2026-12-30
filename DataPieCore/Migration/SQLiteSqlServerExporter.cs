@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
 using System;
@@ -15,7 +18,7 @@ public static class SQLiteSqlServerExporter
     private static bool IsText(string type) => !type.Contains("INT") &&
         (type.Contains("CHAR") || type.Contains("TEXT") || type.Contains("CLOB"));
     /// <summary>The type that the column had in SQL Server, or null if a converted database does not tell it. Integers were not kept apart.</summary>
-    private static string OriginalType(string declared)
+    private static string? OriginalType(string declared)
     {
         string type = declared.Split('(')[0].Trim().ToUpperInvariant();
         bool sized = declared.Contains('(');
@@ -34,7 +37,7 @@ public static class SQLiteSqlServerExporter
     }
 
     /// <summary>The declared type, if SQL Server has it. Other databases can hold any characters, and do not fill char columns.</summary>
-    private static string DeclaredTextType(string declared, bool converted)
+    private static string? DeclaredTextType(string declared, bool converted)
     {
         var (type, length) = SQLiteTextColumns.Declared(declared);
         if (!converted) type = "nvarchar";
@@ -96,7 +99,7 @@ public static class SQLiteSqlServerExporter
         var keys = new Dictionary<string, List<string[]>>(StringComparer.OrdinalIgnoreCase); int indexes = 0;
         foreach (var table in tables)
         {
-            string name = Convert.ToString(table[0]); string definition = Convert.ToString(table[1]);
+            string? name = Convert.ToString(table[0]); string definition = Convert.ToString(table[1]);
             var columns = Rows(db, "PRAGMA table_xinfo(" + SQLiteName(name) + ")");
             if (columns.Count == 0 || columns.Any(c => Convert.ToInt32(c[6]) != 0) || definition.TrimStart().StartsWith("CREATE VIRTUAL", StringComparison.OrdinalIgnoreCase))
             { issues.Add(new(MigrationKind.Table, name, MigrationOutcome.Skipped, "generated/hidden columns or virtual table require manual conversion.")); continue; }
@@ -106,7 +109,7 @@ public static class SQLiteSqlServerExporter
             var fields = new List<string>(); var targets = new List<SQLiteIndexExport.Column>();
             foreach (var column in columns)
             {
-                string columnName = Convert.ToString(column[1]); string type = Convert.ToString(column[2]).ToUpperInvariant();
+                string? columnName = Convert.ToString(column[1]); string type = Convert.ToString(column[2]).ToUpperInvariant();
                 string target = type.Contains("INT") ? "BIGINT" : converted && OriginalType(type) is { } original ? original : IsText(type) ? textTypes[columnName]
                     : type.Contains("BLOB") || type.Contains("BINARY") || type.Length == 0 ? "VARBINARY(MAX)" : type.Contains("REAL") || type.Contains("FLOA") || type.Contains("DOUB") ? "FLOAT"
                     : type.Contains("DATE") || type.Contains("TIME") ? "DATETIME2" : type.Contains("BOOL") ? "BIT" : "DECIMAL(38,10)";
@@ -123,11 +126,11 @@ public static class SQLiteSqlServerExporter
             if (System.Text.RegularExpressions.Regex.IsMatch(definition, @"\bCHECK\s*\(", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) issues.Add(new(MigrationKind.Table, name, MigrationOutcome.Different, "CHECK constraints omitted."));
             foreach (var index in Rows(db, "PRAGMA index_list(" + SQLiteName(name) + ")").Where(row => Convert.ToString(row[3]) != "pk").OrderBy(row => Convert.ToString(row[1]), StringComparer.OrdinalIgnoreCase))
             {
-                string indexName = Convert.ToString(index[1]);
+                string? indexName = Convert.ToString(index[1]);
                 var columnsOfIndex = Rows(db, "PRAGMA index_xinfo(" + SQLiteName(indexName) + ")").Where(row => Convert.ToInt32(row[5]) == 1).Select(row => new SQLiteIndexExport.Key(row[2] == DBNull.Value ? null : Convert.ToString(row[2]), Convert.ToInt32(row[3]) == 1)).ToList();
                 bool constraint = Convert.ToString(index[3]) == "u";
-                string indexDefinition = constraint ? null : Convert.ToString(Rows(db, "SELECT sql FROM sqlite_master WHERE type='index' AND name=" + TextValue(indexName))[0][0]);
-                string create = SQLiteIndexExport.Create(name, indexName, constraint, Convert.ToInt32(index[2]) == 1, columnsOfIndex, indexDefinition, targets, issues, out bool isKey);
+                string? indexDefinition = constraint ? null : Convert.ToString(Rows(db, "SELECT sql FROM sqlite_master WHERE type='index' AND name=" + TextValue(indexName))[0][0]);
+                string? create = SQLiteIndexExport.Create(name, indexName, constraint, Convert.ToInt32(index[2]) == 1, columnsOfIndex, indexDefinition, targets, issues, out bool isKey);
                 if (create == null) continue;
                 sql.AppendLine(create).AppendLine("GO").AppendLine(); indexes++;
                 if (isKey) keys[name].Add(columnsOfIndex.Select(key => key.Name).ToArray());
@@ -154,7 +157,7 @@ public static class SQLiteSqlServerExporter
     // SQL Server needs a unique key on the referenced columns and the same types on both sides. The length of texts can differ.
     private static bool CanReference(List<SQLiteIndexExport.Column> child, List<SQLiteIndexExport.Column> parent, List<string[]> keys, List<object[]> parts)
     {
-        string Type(List<SQLiteIndexExport.Column> columns, object name) => columns.FirstOrDefault(c => c.Name.Equals(Convert.ToString(name), StringComparison.OrdinalIgnoreCase)) is not { } column ? null : column.Kind == SqlKind.Text && !column.IsLong ? column.Type.Split('(')[0] : column.Type;
+        string? Type(List<SQLiteIndexExport.Column> columns, object name) => columns.FirstOrDefault(c => c.Name.Equals(Convert.ToString(name), StringComparison.OrdinalIgnoreCase)) is not { } column ? null : column.Kind == SqlKind.Text && !column.IsLong ? column.Type.Split('(')[0] : column.Type;
         return parts.All(p => Type(child, p[3]) is { } type && type == Type(parent, p[4])) && keys.Any(key => key.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(parts.Select(p => Convert.ToString(p[4]))));
     }
 
@@ -164,7 +167,7 @@ public static class SQLiteSqlServerExporter
         var columns = tables.ToDictionary(table => table.Key, table => (IReadOnlyList<SqlColumn>)table.Value.Select(c => new SqlColumn(c.Name, c.Kind)).ToList(), StringComparer.OrdinalIgnoreCase);
         var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase); int count = 0;
         // A view that another one uses must be created before it.
-        IReadOnlyList<SqlColumn> ColumnsOf(string name)
+        IReadOnlyList<SqlColumn>? ColumnsOf(string name)
         {
             if (definitions.TryGetValue(name, out string definition) && done.Add(name)) Add(definitions.Keys.First(key => key.Equals(name, StringComparison.OrdinalIgnoreCase)), definition);
             return columns.GetValueOrDefault(name);

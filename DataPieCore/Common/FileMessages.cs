@@ -13,12 +13,12 @@ internal static class FileMessages
     private static readonly Regex TemporaryPattern = new(@"^(?:~[0-9a-f]{32}\.[^\\]*|(?<name>.+)\.[0-9a-f]{32}(?:\.[^\\.]*)?)$", RegexOptions.CultureInvariant);
 
     /// <summary>The explanation, or null for other errors.</summary>
-    public static string Chinese(Exception ex)
+    public static string? Chinese(Exception ex)
     {
         if (ex is not (IOException or UnauthorizedAccessException or Win32Exception)) return null;
         // Win32 errors carry the number of Windows itself; the others carry it in the lower half of an 0x8007xxxx result.
         int code = ex is Win32Exception windows ? windows.NativeErrorCode : (ex.HResult & 0xFFFF0000) == 0x80070000 ? ex.HResult & 0xFFFF : 0;
-        string path = Shown((ex as FileNotFoundException)?.FileName ?? (PathPattern.Match(ex.Message) is { Success: true } match ? match.Groups[1].Value : null));
+        string? path = Shown((ex as FileNotFoundException)?.FileName ?? (PathPattern.Match(ex.Message) is { Success: true } match ? match.Groups[1].Value : null));
         string named = path == null ? "" : $"“{path}”";
         return code switch
         {
@@ -39,10 +39,10 @@ internal static class FileMessages
     }
 
     /// <summary>The file or folder that the user knows, instead of the temporary file in it.</summary>
-    private static string Shown(string path)
+    private static string? Shown(string? path)
     {
         if (string.IsNullOrEmpty(path) || TemporaryPattern.Match(Path.GetFileName(path)) is not { Success: true } match) return string.IsNullOrEmpty(path) ? null : path;
-        string folder = Path.GetDirectoryName(path);
+        string? folder = Path.GetDirectoryName(path);
         return match.Groups["name"].Success ? Path.Combine(folder ?? "", match.Groups["name"].Value) : folder;
     }
 }

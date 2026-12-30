@@ -230,7 +230,7 @@ dotnet run --project DataPieMaui.Tests/DataPieMaui.Tests.csproj -c Release
 
 只运行部分检查时，在命令末尾加上 `Program.cs` 中的分组名，或检查名称的一部分：`-- SavedSql` 或 `-- "Failed exports"`。
 
-设置环境变量 `DATAPIE_TEST_SQLSERVER`（可丢弃的 SQL Server 或独立 LocalDB 实例的连接字符串）后，会额外在临时数据库中检查 SQL Server 结构修改；未设置时跳过。
+设置环境变量 `DATAPIE_TEST_SQLSERVER`（可丢弃的 SQL Server 或独立 LocalDB 实例的连接字符串），或加上参数 `-- --localdb` 使用 Visual Studio 自带的 LocalDB 后，会额外运行需要 SQL Server 的检查；这些检查自行创建并删除临时数据库。没有服务器时，最后一行会说明跳过了多少项。
 
 控制台检查覆盖查询快照、排序和搜索、连接、空白数据库创建和文件保护、导入导出及长度校验、建表和 Id 自增、删除表及外键保护、过程参数、定义编辑、转换取消、操作确认、页面输入保留及 Razor 渲染。
 

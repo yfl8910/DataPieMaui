@@ -74,7 +74,7 @@ internal static class ExportChecks
             Rejected(() => Ids(access, new("SQLITE", null, "Mixed"), new("Day", "ThisMonth")), "2026/1/3");
             return Task.CompletedTask;
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Export filters work in SQL Server, also on a read-only connection", () => { SqlServer(server); return Task.CompletedTask; });
+        if (TestServer.Connection() is { Length: > 0 } server) await test("Export filters work in SQL Server, also on a read-only connection", () => { SqlServer(server); return Task.CompletedTask; });
 
         var desktop = new Desktop();
         string store = Path.Combine(root, "store.db");

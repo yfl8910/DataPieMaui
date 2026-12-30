@@ -49,10 +49,10 @@ public static class DatabaseMessages
     private static readonly Regex DatePattern = new(@"^String '(.*)' was not recognized as a valid DateTime\.", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     /// <summary>The value that SQLite could not read as a date, or null for other errors.</summary>
-    internal static string UnreadableDate(Exception ex) => ex is FormatException && DatePattern.Match(ex.Message) is { Success: true } match ? match.Groups[1].Value : null;
+    internal static string? UnreadableDate(Exception ex) => ex is FormatException && DatePattern.Match(ex.Message) is { Success: true } match ? match.Groups[1].Value : null;
 
     /// <summary>Explains an error of SQL Server by its number, because the text depends on the language of the server.</summary>
-    internal static string SqlServer(int number, string message)
+    internal static string? SqlServer(int number, string message)
     {
         // Names are quoted with ', " or typographic marks.
         string[] names = Regex.Matches(message, "['\"\u201c\u2018]([^'\"\u201d\u2019]+)['\"\u201d\u2019]").Select(m => m.Groups[1].Value).ToArray();

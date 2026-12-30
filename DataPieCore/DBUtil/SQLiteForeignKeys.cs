@@ -43,8 +43,8 @@ internal static class SQLiteForeignKeys
         private readonly string table;
         private readonly List<Key> keys;
         // Null for a table without row numbers. All of its rows are counted before and after the import.
-        private readonly string rowId;
-        private readonly long[] before;
+        private readonly string? rowId;
+        private readonly long[]? before;
         private long first;
 
         public ImportCheck(IDbConnection connection, IDbTransaction transaction, string table, IReadOnlyCollection<string> columns)
@@ -87,7 +87,7 @@ internal static class SQLiteForeignKeys
     }
 
     /// <summary>The foreign keys of a table, or only those to one parent. Keys to missing tables or columns cannot be checked.</summary>
-    private static List<Key> Keys(IDbConnection connection, IDbTransaction transaction, string child, string parent)
+    private static List<Key> Keys(IDbConnection connection, IDbTransaction transaction, string child, string? parent)
     {
         var parts = connection.Rows($"SELECT id, \"table\", \"from\", \"to\" FROM pragma_foreign_key_list({TextValue(child)}) ORDER BY id, seq", reader => (Id: Convert.ToInt32(reader[0]), Parent: reader.GetString(1), From: reader.GetString(2), To: reader.IsDBNull(3) ? null : reader.GetString(3)), transaction);
         var keys = new List<Key>();
@@ -97,7 +97,7 @@ internal static class SQLiteForeignKeys
             if (parent != null && !target.Equals(parent, StringComparison.OrdinalIgnoreCase)) continue;
             var columns = connection.Rows($"SELECT name, pk FROM pragma_table_info({TextValue(target)})", reader => (Name: reader.GetString(0), Key: Convert.ToInt32(reader[1])), transaction);
             // Without column names, the key references the primary key.
-            var to = group.All(part => part.To != null) ? group.Select(part => part.To).ToArray()
+            var to = group.All(part => part.To != null) ? group.Select(part => part.To!).ToArray()
                 : columns.Where(column => column.Key > 0).OrderBy(column => column.Key).Select(column => column.Name).ToArray();
             var from = group.Select(part => part.From).ToArray();
             if (to.Length == from.Length && to.All(name => columns.Any(column => column.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))) keys.Add(new(child, target, from, to));

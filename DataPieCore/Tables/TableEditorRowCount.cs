@@ -11,16 +11,16 @@ namespace DataPieCore;
 internal sealed class TableEditorRowCount(bool onDemand, Func<SearchPredicate, CancellationToken, long> read) : IDisposable
 {
     private readonly object gate = new();
-    private SearchPredicate currentFilter;
-    private CancellationTokenSource pending;
+    private SearchPredicate? currentFilter;
+    private CancellationTokenSource? pending;
     private bool disposed;
 
     public bool CountPending { get; private set; }
     public bool CountKnown { get; private set; }
-    public string CountError { get; private set; }
+    public string? CountError { get; private set; }
     public long TotalRows { get; private set; }
     public Task CountTask { get; private set; } = Task.CompletedTask;
-    public event Action CountChanged;
+    public event Action? CountChanged;
 
     public void SetPage(SearchPredicate filter, long? exactTotal, int? firstPageTotal)
     {
@@ -68,7 +68,7 @@ internal sealed class TableEditorRowCount(bool onDemand, Func<SearchPredicate, C
     private void Complete(SearchPredicate filter, CancellationTokenSource request)
     {
         long? total = null;
-        string error = null;
+        string? error = null;
         try
         {
             request.Token.ThrowIfCancellationRequested();

@@ -37,7 +37,7 @@ internal static class ExcelExporterChecks
                 Check(xml.Descendants(Ns + "row").Count() == 3, "Worksheet row count changed");
                 Check(xml.Descendants(Ns + "pane").Any() == formatted && xml.Descendants(Ns + "cols").Any() == formatted && xml.Descendants(Ns + "autoFilter").Any() == formatted, "Formatting mode did not control layout");
                 Check((string?)Cell("B2").Attribute("s") == (formatted ? "6" : "0") && (string?)Cell("A1").Attribute("s") == (formatted ? "1" : "0"), "Plain export retained decorative formats");
-                using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
+                using var loaded = TestWorkbook.Load(path, useHeaderRow: true);
                 Check(loaded.Rows.Count == 2 && Convert.ToString(loaded.Rows[0]["Id"]) == "1234567890123456789", "Workbook could not be read back");
             }
             return Task.CompletedTask;
@@ -151,7 +151,7 @@ internal static class ExcelExporterChecks
                 Check(sheets.Select(x => (string)x.Descendants(Ns + "pageSetup").Single().Attribute("orientation")!).SequenceEqual(["portrait", "landscape", "portrait"]), style + " prints the wrong way");
                 Check(sheets.Select(x => x.Descendants(Ns + "pageSetUpPr").Any()).SequenceEqual([true, false, true]), "A very wide table was squeezed onto one page");
                 Check(Read(zip, "xl/workbook.xml").Descendants(Ns + "definedName").Select(n => n.Value).SequenceEqual(["'T0'!$1:$1", "'T1'!$A:$A,'T1'!$1:$1", "'T2'!$1:$1"]), "Wrong rows or columns repeated in print");
-                using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
+                using var loaded = TestWorkbook.Load(path, useHeaderRow: true);
                 Check(loaded.Rows.Count == 3 && Convert.ToString(loaded.Rows[0][1]) == note, style + " could not be read back");
             }
             return Task.CompletedTask;
@@ -166,7 +166,7 @@ internal static class ExcelExporterChecks
                 using (var reader = table.CreateDataReader())
                     if (mode == "standard") ExcelExporter.Save(path, reader, "Data", new ExcelExportOptions { Formatted = false });
                     else ExcelIO.Save(path, reader, "Data", mode == "formatted" ? ExcelStyle.Compact : null);
-                using var loaded = MiniExcelLibs.MiniExcel.QueryAsDataTable(path, useHeaderRow: true);
+                using var loaded = TestWorkbook.Load(path, useHeaderRow: true);
                 var values = loaded.Rows.Cast<DataRow>().Select(row => row[0]).ToArray();
                 Check(values[0] is "1753-01-01" && values[1] is "1899-12-30 08:05:00", mode + " damaged a date before 1900: " + string.Join(" | ", values));
                 Check(mode == "mini" ? values[2] is DateTime : values[2] is "1900-01-01", mode + " changed 1900-01-01: " + values[2]);

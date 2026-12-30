@@ -22,7 +22,7 @@ internal static partial class SQLiteProcedureScripts
             var script = Load(connectionString, name);
             var bytes = File.ReadAllBytes(ScriptPath(connectionString, name));
             using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, true);
-            string header = reader.ReadLine();
+            string? header = reader.ReadLine();
             if (!TryReadMetadata(header, out var metadata)) throw new IOException("Invalid script header.");
             if (metadata == null || metadata.Error != null || !BelongsTo(metadata, DatabasePath(connectionString)))
                 throw new IOException("Script metadata changed or belongs to another database. Reopen the definition.");
@@ -52,9 +52,9 @@ internal static partial class SQLiteProcedureScripts
             using (var connection = SQLiteConnections.Create(connectionString))
             {
                 connection.Open();
-                foreach (string sql in ReadSteps(draft).Select(step => step.Sql).Where(sql => sql != null))
+                foreach (string sql in ReadSteps(draft).Select(step => step.Sql).OfType<string>())
                 {
-                    using var command = connection.Command("EXPLAIN " + sql, null, parameters.Select(parameter => (parameter, (object)null)).ToArray());
+                    using var command = connection.Command("EXPLAIN " + sql, null, parameters.Select(parameter => (parameter, (object)DBNull.Value)).ToArray());
                     command.CommandTimeout = 30;
                     using var reader = command.ExecuteReader();
                     while (reader.Read()) { }
@@ -65,7 +65,7 @@ internal static partial class SQLiteProcedureScripts
             if (Revision(bytes) != original.Version) throw new IOException("Script changed during validation. Reopen it.");
             // Preserve the metadata header exactly, including fields from newer converters.
             using var source = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, true);
-            string header = source.ReadLine();
+            string? header = source.ReadLine();
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             string backup = path + "." + Guid.NewGuid().ToString("N") + ".bak";
             try

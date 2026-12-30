@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -14,14 +17,14 @@ public sealed record SqlServerScriptResult(string Sql, int Tables, int Views, in
 public static class SqlServerScriptExporter
 {
     internal sealed record ScriptColumn(string Name, string Type, int Length, int Precision, int Scale, bool Nullable,
-        string Collation = null, string IdentitySeed = null, string IdentityIncrement = null, bool IdentityNotForReplication = false,
-        string Computed = null, bool Persisted = false, string DefaultName = null, string DefaultSql = null, bool RowGuid = false, bool Sparse = false);
+        string? Collation = null, string? IdentitySeed = null, string? IdentityIncrement = null, bool IdentityNotForReplication = false,
+        string? Computed = null, bool Persisted = false, string? DefaultName = null, string? DefaultSql = null, bool RowGuid = false, bool Sparse = false);
     internal sealed record PrimaryKey(string Name, bool Clustered, IReadOnlyList<(string Name, bool Descending)> Columns);
-    internal sealed record ScriptTable(int Id, string Schema, string Name, List<ScriptColumn> Columns, PrimaryKey Key = null, string Unsupported = null);
-    internal sealed record ScriptModule(int Id, string Schema, string Name, string Kind, string Sql, bool QuotedIdentifier, bool AnsiNulls, bool Unsupported = false);
+    internal sealed record ScriptTable(int Id, string Schema, string Name, List<ScriptColumn> Columns, PrimaryKey? Key = null, string? Unsupported = null);
+    internal sealed record ScriptModule(int Id, string Schema, string Name, string Kind, string? Sql, bool QuotedIdentifier, bool AnsiNulls, bool Unsupported = false);
     internal sealed record Dependency(int From, int? To, string Name, bool ObjectReference = true);
     internal sealed record Snapshot(string Database, List<string> Schemas, List<ScriptTable> Tables, List<ScriptModule> Modules,
-        List<Dependency> Dependencies, List<MigrationIssue> Issues, string DatabaseCollation = null);
+        List<Dependency> Dependencies, List<MigrationIssue> Issues, string? DatabaseCollation = null);
 
     public static SqlServerScriptResult Generate(string connectionString)
     {
@@ -173,7 +176,7 @@ public static class SqlServerScriptExporter
         {
             int id = reader.GetInt32(0);
             if (!tables.TryGetValue(id, out var table)) continue;
-            string Text(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
+            string? Text(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
             bool Flag(int i) => !reader.IsDBNull(i) && reader.GetBoolean(i);
             if (Flag(21)) tables[id] = table = table with { Unsupported = "unsupported CLR/typed XML/encrypted/hidden/generated/FILESTREAM/column-set or bound-default column " + Q(reader.GetString(1)) };
             if (Flag(18) && (Text(8) == null || Text(9) == null) || Text(13) != null && Text(14) == null)

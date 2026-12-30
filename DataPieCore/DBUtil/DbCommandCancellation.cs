@@ -26,12 +26,25 @@ internal static class DbCommandCancellation
 
     /// <summary>Runs statements that can be stopped. Uncommitted changes are rolled back; a normal return means that everything ran.</summary>
     public static int ExecuteNonQuery(IDbCommand command, CancellationToken cancellation)
+        => Run(command, command.ExecuteNonQuery, cancellation);
+
+    /// <summary>Runs statements and reads all their results. Can be stopped like <see cref="ExecuteNonQuery"/>.</summary>
+    public static int ExecuteReader(IDbCommand command, CommandBehavior behavior, Action<IDataReader> read, CancellationToken cancellation) => Run(command, () =>
     {
-        if (!cancellation.CanBeCanceled) return command.ExecuteNonQuery();
+        using var reader = command.ExecuteReader(behavior);
+        read(reader);
+        // An interrupted query sometimes ends as if there were no more rows.
+        cancellation.ThrowIfCancellationRequested();
+        return reader.RecordsAffected;
+    }, cancellation);
+
+    private static int Run(IDbCommand command, Func<int> execute, CancellationToken cancellation)
+    {
+        if (!cancellation.CanBeCanceled) return execute();
         cancellation.ThrowIfCancellationRequested();
         using var interrupter = new Interrupter(command, cancellation);
-        try { return command.ExecuteNonQuery(); }
-        catch (System.Data.Common.DbException ex) when (cancellation.IsCancellationRequested)
+        try { return execute(); }
+        catch (Exception ex) when (cancellation.IsCancellationRequested && ex is System.Data.Common.DbException or OperationCanceledException)
         {
             interrupter.Dispose();
             Rollback(command.Connection);
@@ -67,7 +80,7 @@ internal static class DbCommandCancellation
     }
 
     // SQL Server keeps a transaction opened by the script, and a pooled connection would hold its locks. SQLite rolls back when it closes.
-    internal static void Rollback(IDbConnection connection)
+    internal static void Rollback(IDbConnection? connection)
     {
         if (connection is not Microsoft.Data.SqlClient.SqlConnection { State: ConnectionState.Open } server) return;
         try { server.Execute("IF @@TRANCOUNT > 0 ROLLBACK"); }

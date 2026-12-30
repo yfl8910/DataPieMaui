@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -22,7 +25,7 @@ public sealed class QueryResultArchive : IDisposable
     internal Type ColumnType(int column) => types[column];
     internal bool IsTimeText(int column) => times != null && times[column];
     internal string StoragePath => stream.Name;
-    private bool[] times;
+    private bool[]? times;
     private QueryResultArchive(FileStream stream, string[] columns, Type[] types) { this.stream = stream; this.columns = columns; this.types = types; }
     private static FileStream CreateStream() => new(Path.Combine(Path.GetTempPath(), "datapie-query-" + Guid.NewGuid().ToString("N") + ".tmp"),
         FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, 65536, FileOptions.DeleteOnClose | FileOptions.SequentialScan);
@@ -45,7 +48,7 @@ public sealed class QueryResultArchive : IDisposable
         catch { stream.Dispose(); throw; }
     }
     internal static QueryResultArchive Capture(IDataReader reader, int previewLimit,
-        Action<QueryPreviewResult> previewReady, CancellationToken cancellation, out QueryPreviewResult preview, bool bounded = false)
+        Action<QueryPreviewResult>? previewReady, CancellationToken cancellation, out QueryPreviewResult preview, bool bounded = false)
     {
         if (previewReady != null && previewLimit < 1) throw new ArgumentOutOfRangeException(nameof(previewLimit));
         preview = null;
@@ -58,7 +61,7 @@ public sealed class QueryResultArchive : IDisposable
             bool shortened = false;
             var archive = new QueryResultArchive(stream, columns, types) { times = times };
             using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
-            byte[] buffer = null;
+            byte[]? buffer = null;
             var firstRows = new List<object[]>(Math.Min(Math.Max(previewLimit, 0), 1000));
             QueryPreviewResult MakePreview(bool truncated) => bounded
                 ? QueryPreviewResult.FromBoundedRows(columns, types, times, firstRows, truncated, shortened)
@@ -86,7 +89,7 @@ public sealed class QueryResultArchive : IDisposable
                             continue;
                         }
                         long length = reader.GetBytes(i, 0, null, 0, 0); if (length > int.MaxValue) throw new InvalidOperationException("A binary value is too large to preview.");
-                        byte[] retained = !retain ? null : new byte[bounded ? (int)Math.Min(length, QueryPreviewResult.PreviewBytes) : (int)length];
+                        byte[]? retained = !retain ? null : new byte[bounded ? (int)Math.Min(length, QueryPreviewResult.PreviewBytes) : (int)length];
                         if (length > 0) buffer ??= new byte[65536];
                         writer.Write((byte)14); writer.Write((int)length); long offset = 0;
                         while (offset < length)
@@ -158,7 +161,7 @@ public sealed class QueryResultArchive : IDisposable
         _ => throw new InvalidDataException("Invalid query snapshot value.")
     };
 
-    private static object ReadPreview(BinaryReader reader, ref bool shortened)
+    private static object? ReadPreview(BinaryReader reader, ref bool shortened)
     {
         byte type = reader.ReadByte();
         if (type != 14) return QueryPreviewResult.BoundValue(Read(reader, type), ref shortened);
@@ -167,16 +170,16 @@ public sealed class QueryResultArchive : IDisposable
         if (length > prefix.Length) reader.BaseStream.Seek(length - prefix.Length, SeekOrigin.Current);
         return QueryPreviewResult.BoundBinary(prefix, length > prefix.Length, ref shortened);
     }
-    public QueryPreviewResult Search(Func<Func<string, object>, bool> matcher, int limit = 1000,
-        IReadOnlyCollection<int> matchColumns = null, CancellationToken cancellation = default)
+    public QueryPreviewResult Search(Func<Func<string, object>, bool>? matcher, int limit = 1000,
+        IReadOnlyCollection<int>? matchColumns = null, CancellationToken cancellation = default)
         => SearchRows(matcher, limit, matchColumns, cancellation, bounded: false);
 
-    internal QueryPreviewResult SearchPreview(Func<Func<string, object>, bool> matcher, int limit,
-        IReadOnlyCollection<int> matchColumns, CancellationToken cancellation)
+    internal QueryPreviewResult SearchPreview(Func<Func<string, object>, bool>? matcher, int limit,
+        IReadOnlyCollection<int>? matchColumns, CancellationToken cancellation)
         => SearchRows(matcher, limit, matchColumns, cancellation, bounded: true);
 
-    private QueryPreviewResult SearchRows(Func<Func<string, object>, bool> matcher, int limit,
-        IReadOnlyCollection<int> matchColumns, CancellationToken cancellation, bool bounded)
+    private QueryPreviewResult SearchRows(Func<Func<string, object>, bool>? matcher, int limit,
+        IReadOnlyCollection<int>? matchColumns, CancellationToken cancellation, bool bounded)
     {
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
         cancellation.ThrowIfCancellationRequested();
@@ -186,7 +189,7 @@ public sealed class QueryResultArchive : IDisposable
         using var input = OpenReadStream();
         using var reader = new BinaryReader(input, Encoding.UTF8, true);
         var rows = new List<object[]>(limit); bool truncated = false;
-        bool[] selected = null;
+        bool[]? selected = null;
         int matchFieldCount = columns.Length;
         bool rereadPrefix = false;
         if (matcher != null && matchColumns != null)

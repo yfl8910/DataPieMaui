@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -16,18 +19,18 @@ internal static partial class SQLiteProcedureScripts
           "TRUNCATE", "CREATE", "ALTER", "DROP", "COMMIT", "ROLLBACK", "BREAK", "CONTINUE", "WAITFOR", "OPEN", "CLOSE", "DEALLOCATE" };
 
     /// <summary>Control flow that cannot be converted. The statement around it and all that follow are skipped.</summary>
-    private sealed class UnsupportedFlowException(Exception inner = null) : NotSupportedException(UnsupportedFlow, inner);
+    private sealed class UnsupportedFlowException(Exception? inner = null) : NotSupportedException(UnsupportedFlow, inner);
 
     /// <summary>Splits the body into statements. BEGIN, END, ELSE and IF with its condition are statements of their own.</summary>
     private static List<List<string>> SplitStatements(List<string> tokens)
     {
         var result = new List<List<string>>();
-        List<string> current = null;
+        List<string>? current = null;
         int depth = 0, cases = 0;
         bool insertSelect = false, updateSet = false;
         for (int i = 0; i < tokens.Count; i++)
         {
-            string token = tokens[i], keyword = token.ToUpperInvariant(), verb = current?[0].ToUpperInvariant();
+            string? token = tokens[i], keyword = token.ToUpperInvariant(), verb = current?[0].ToUpperInvariant();
             if (token == ";") { current = null; continue; }
             // ELSE and END also belong to CASE expressions.
             if (depth == 0 && cases == 0 && keyword is "BEGIN" or "ELSE" or "END")
@@ -189,7 +192,7 @@ internal static partial class SQLiteProcedureScripts
         private IEnumerable<string> AsTypeOf(string name, IEnumerable<string> expression)
         {
             var variable = variables.Find(name) ?? throw new NotSupportedException(UnsupportedAssignment);
-            string type = variable.SqlType;
+            string? type = variable.SqlType;
             var value = expression.ToList();
             // An integer or a variable of the same type stays as it is.
             if (value.Count == 1 && (variable.Type == DbType.Int64 && long.TryParse(value[0], out _) ||

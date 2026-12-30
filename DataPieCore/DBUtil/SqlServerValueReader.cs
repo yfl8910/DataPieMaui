@@ -88,8 +88,8 @@ namespace DBUtil
         public override DataTable GetSchemaTable()
         {
             var schema = reader.GetSchemaTable();
-            schema.Columns["DataType"].ReadOnly = false;
-            schema.Columns["ColumnSize"].ReadOnly = false;
+            schema.Columns["DataType"]!.ReadOnly = false;
+            schema.Columns["ColumnSize"]!.ReadOnly = false;
             for (int i = 0; i < binary.Length; i++)
             {
                 if (binary[i]) schema.Rows[i]["DataType"] = typeof(byte[]);

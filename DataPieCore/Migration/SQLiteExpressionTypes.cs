@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +22,7 @@ internal sealed class SQLiteExpressionTypes
     private readonly HashSet<string> dateColumns;
     private readonly HashSet<Column> tableColumns;
     private readonly DbSchema schema;
-    private readonly SQLiteExpressionTypes outer;
+    private readonly SQLiteExpressionTypes? outer;
 
     /// <summary>The types of a whole statement.</summary>
     internal SQLiteExpressionTypes(List<string> statement, DbSchema schema, IEnumerable<Column> variables)
@@ -57,14 +60,14 @@ internal sealed class SQLiteExpressionTypes
     private static bool IsSetOperator(string token) => token.ToUpperInvariant() is "UNION" or "INTERSECT" or "EXCEPT";
 
     /// <summary>The table that an UPDATE or INSERT changes, or null.</summary>
-    internal TableStruct Target { get; private set; }
+    internal TableStruct? Target { get; private set; }
 
-    internal Column TargetColumn(string token) => Target == null ? null : Find(Target.Columns, SqlText.Name(token));
+    internal Column? TargetColumn(string token) => Target == null ? null : Find(Target.Columns, SqlText.Name(token));
 
-    internal Column Variable(string name) => variables.GetValueOrDefault(name);
+    internal Column? Variable(string name) => variables.GetValueOrDefault(name);
 
     /// <summary>Finds a column by its name, which can start with the name or alias of its table.</summary>
-    internal Column Column(IReadOnlyList<string> parts)
+    internal Column? Column(IReadOnlyList<string> parts)
     {
         string name = parts[^1];
         if (parts.Count > 1) return sources.TryGetValue(parts[^2], out var table) ? table == null ? null : Find(table, name) : outer?.Column(parts);
@@ -76,7 +79,7 @@ internal sealed class SQLiteExpressionTypes
     }
 
     /// <summary>The columns of one table, or of all if there is no name. Returns null if they are not known.</summary>
-    internal IReadOnlyList<Column> All(string name)
+    internal IReadOnlyList<Column>? All(string name)
         => name != null ? sources.GetValueOrDefault(name) : sources.Count == 0 || sources.Values.Contains(null) ? null : sources.Values.SelectMany(columns => columns).ToList();
 
     /// <summary>Whether this is the column of a table, which has its own collation, and not that of a view or subquery.</summary>
@@ -89,7 +92,7 @@ internal sealed class SQLiteExpressionTypes
     /// <summary>Whether a column of this name, whose table is not known, could be a date.</summary>
     internal bool MayBeDate(string name) => dateColumns.Contains(name);
 
-    private static Column Find(IReadOnlyList<Column> columns, string name)
+    private static Column? Find(IReadOnlyList<Column> columns, string name)
         => columns.FirstOrDefault(column => column.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     internal static ValueKind KindOf(string type) => type?.Split('(')[0].Trim().ToLowerInvariant() switch
@@ -140,7 +143,7 @@ internal sealed class SQLiteExpressionTypes
         throw new NotSupportedException("Unbalanced function parentheses.");
     }
 
-    private IReadOnlyList<Column> ColumnsOf(List<string> parts)
+    private IReadOnlyList<Column>? ColumnsOf(List<string> parts)
     {
         if (parts.Count == 1)
             for (var query = this; query != null; query = query.outer)
@@ -150,7 +153,7 @@ internal sealed class SQLiteExpressionTypes
         return view?.Columns.Count > 0 ? view.Columns : null;
     }
 
-    private TableStruct TableOf(List<string> parts) => schema.Tables.FirstOrDefault(item => Matches(item.TableSchemaName, item.Name, parts));
+    private TableStruct? TableOf(List<string> parts) => schema.Tables.FirstOrDefault(item => Matches(item.TableSchemaName, item.Name, parts));
 
     private static bool Matches(string schemaName, string name, List<string> parts)
         => name.Equals(parts[^1], StringComparison.OrdinalIgnoreCase) && (parts.Count == 1 || schemaName.Equals(parts[^2], StringComparison.OrdinalIgnoreCase));
@@ -171,7 +174,7 @@ internal sealed class SQLiteExpressionTypes
             for (int position = i + 1; position < tokens.Count;)
             {
                 IReadOnlyList<Column> columns;
-                TableStruct table = null;
+                TableStruct? table = null;
                 string name = "";
                 if (tokens[position] == "(") columns = SQLiteExpressionConversion.Describe(ReadGroup(tokens, ref position), this);
                 else if (SqlTokens.IsName(tokens[position]))

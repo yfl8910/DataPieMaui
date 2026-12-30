@@ -22,7 +22,7 @@ internal sealed partial class SQLiteExpressionConversion
     }
 
     /// <summary>Makes the comparison of this value ignore the case, unless it is a column that does so already.</summary>
-    private Value WithCollation(Value value, Value other = null)
+    private Value WithCollation(Value value, Value? other = null)
     {
         bool text = value.Kind == ValueKind.Text || value.Kind == ValueKind.Unknown && other?.Kind == ValueKind.Text && value.Tokens.Count > 0 && !value.MayBeDate;
         // Without another value, the texts are sorted or combined, and a constant does not matter.
@@ -113,7 +113,7 @@ internal sealed partial class SQLiteExpressionConversion
     }
 
     /// <summary>A text constant as a number, or null.</summary>
-    private static Value AsNumber(Value value)
+    private static Value? AsNumber(Value value)
     {
         if (value.Constant == null) return null;
         try { return ToNumber(value, integer: value.Constant.Trim().Length == 0); }

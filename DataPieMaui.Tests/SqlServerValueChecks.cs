@@ -54,7 +54,7 @@ internal static class SqlServerValueChecks
                 Check(export.Sql.Contains(field), field + " is missing: " + export.Sql);
             return Task.CompletedTask;
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } scripts) await test("A converted database turns back into the original SQL Server types", async () =>
+        if (TestServer.Connection() is { Length: > 0 } scripts) await test("A converted database turns back into the original SQL Server types", async () =>
         {
             string name = "DataPieTypes_" + Guid.NewGuid().ToString("N")[..8];
             var builder = new SqlConnectionStringBuilder(scripts) { Pooling = false };
@@ -96,7 +96,7 @@ internal static class SqlServerValueChecks
             }
             finally { foreach (string database in new[] { name, name + "b" }) On("master", $"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{database}]"); }
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Every SQL Server type can be shown, edited around, exported and converted to SQLite", () => SqlServer(server, root));
+        if (TestServer.Connection() is { Length: > 0 } server) await test("Every SQL Server type can be shown, edited around, exported and converted to SQLite", () => SqlServer(server, root));
     }
 
     private static async Task SqlServer(string server, string root)

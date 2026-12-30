@@ -162,9 +162,9 @@ internal static class ConversionChecks
             var header=File.ReadLines(scriptPath,Encoding.UTF8).First();
             Check(header.Contains("DACH管理数据.db") && header.Contains("dbo.当月SO数据处理") && !header.Contains("\\u7BA1"),"Chinese header is still escaped");
             var parsed=System.Text.Json.JsonSerializer.Deserialize<SQLiteProcedureScripts.Metadata>(header.Substring("-- DataPie SQLite procedure: ".Length));
-            Check(parsed.DatabaseFile=="DACH管理数据.db" && parsed.Source=="dbo.当月SO数据处理","Readable JSON failed to round-trip");
+            Check(parsed!.DatabaseFile=="DACH管理数据.db" && parsed.Source=="dbo.当月SO数据处理","Readable JSON failed to round-trip");
             var legacy=System.Text.Json.JsonSerializer.Serialize(parsed);
-            Check(System.Text.Json.JsonSerializer.Deserialize<SQLiteProcedureScripts.Metadata>(legacy).Source==parsed.Source,"Legacy escaped header no longer reads");
+            Check(System.Text.Json.JsonSerializer.Deserialize<SQLiteProcedureScripts.Metadata>(legacy)!.Source==parsed.Source,"Legacy escaped header no longer reads");
             var loaded=SQLiteProcedureScripts.Load(Connection(database),"当月SO数据处理"); Check(loaded.Metadata.Source==parsed.Source,"Script loader rejected readable metadata");
             return Task.CompletedTask;
         });
@@ -186,7 +186,7 @@ internal static class ConversionChecks
             var file=Directory.GetFiles(Path.Combine(directory,"StoredProcedures"),".datapie-*.json").Single();
             var index=System.Text.Json.JsonSerializer.Deserialize<SQLiteProcedureScripts.ProcedureExportIndex>(File.ReadAllText(file));
             Check(!File.ReadAllText(file).Contains("OriginalSqlServerSql") && !File.ReadAllText(file).Contains("ConvertedSqlHash"),"Index still stores original SQL");
-            Check(index.Version==2 && index.DatabaseFile=="索引测试.db" && index.Procedures.Count==3,"Index identity or counts differ");
+            Check(index!.Version==2 && index.DatabaseFile=="索引测试.db" && index.Procedures.Count==3,"Index identity or counts differ");
             var success=index.Procedures.Single(p=>p.Name=="成功"); Check(success.Success && success.Status=="Success" && success.Source=="dbo.成功" && success.ScriptFile=="成功.txt","Success missing");
             var partial=index.Procedures.Single(p=>p.Name=="部分"); Check(!partial.Success && partial.Status=="Partial" && partial.Warnings.Count>0,"Partial was marked successful");
             var failed=index.Procedures.Single(p=>p.Name=="失败"); Check(!failed.Success && failed.Status=="Failed" && failed.Error!=null,"Failure context missing");

@@ -26,6 +26,15 @@
             </li>
         }
     </ol>
+    @if (Form.SavePlan != null)
+    {
+        <div class="run-plan">
+            <label for="run-plan-name">@L("Save as a plan", "保存为方案")</label>
+            <input id="run-plan-name" type="text" autocomplete="off" maxlength="100" placeholder="@L("For example: Month-end", "例如：月末结算")" @bind="Form.PlanName" @bind:event="oninput" />
+            <button type="button" data-save-plan disabled="@(Form.Saving || Form.Saved || Form.PlanName.Trim().Length == 0)" @onclick="Form.SaveAsync">@(Form.Saved ? L("Saved", "已保存") : Form.PlanExists ? L("Replace plan", "替换方案") : L("Save plan", "保存方案"))</button>
+        </div>
+        @if (Form.Error is { } error) { <p class="callout danger" role="alert">@L(error)</p> }
+    }
     <div class="actions dialog-actions">
         <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
         <button type="button" class="primary" data-accept @onclick="() => OnComplete.InvokeAsync(true)">@L($"Run {Form.Items.Count} procedures", $"按此顺序运行 {Form.Items.Count} 项")</button>

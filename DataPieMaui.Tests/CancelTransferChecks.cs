@@ -248,7 +248,7 @@ internal static class CancelTransferChecks
             }
             return Task.CompletedTask;
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Canceling SQL Server imports and exports rolls back and leaves no locks", async () =>
+        if (TestServer.Connection() is { Length: > 0 } server) await test("Canceling SQL Server imports and exports rolls back and leaves no locks", async () =>
         {
             string name = "DataPieCancel_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
             using var master = new SqlConnection(server); master.Open();

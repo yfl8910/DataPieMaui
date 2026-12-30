@@ -36,6 +36,7 @@ public sealed class WorkspaceContext
     public ProcedureActionService ProcedureActions { get; }
     public ExportService Exporting { get; }
     internal ExportPlanService ExportPlans { get; }
+    internal ProcedurePlanService ProcedurePlans { get; }
     public SqlHistoryService SqlHistory { get; }
     public SavedSqlService SavedSql { get; }
     public SqlRunService SqlRuns { get; }
@@ -69,6 +70,7 @@ public sealed class WorkspaceContext
         ProcedureActions = new ProcedureActionService(this);
         Exporting = new ExportService(this);
         ExportPlans = new ExportPlanService(this, Exporting);
+        ProcedurePlans = new ProcedurePlanService(this);
         SavedSql = new SavedSqlService(this);
         SqlHistory = new SqlHistoryService(this);
         SqlRuns = new SqlRunService(this);
@@ -124,7 +126,7 @@ public sealed class WorkspaceContext
         var previousProcedures = Procedures.Where(item => preserveSelection && item.Selected).ToDictionary(item => (item.Schema, item.Name), item => item.SelectionOrder);
         // Fields may have changed.
         foreach (var item in previousExports.Values) item.Export.Available = null;
-        if (!preserveSelection) ExportPlans.Reset();
+        if (!preserveSelection) { ExportPlans.Reset(); ProcedurePlans.Reset(); }
         bool sqlite = Database.Connection!.DatabaseType == DatabaseTypes.SQLite;
         Exports.Clear();
         Exports.AddRange(Database.Schema!.Tables.Select(table => new SelectableObject(table.Name, "Table")

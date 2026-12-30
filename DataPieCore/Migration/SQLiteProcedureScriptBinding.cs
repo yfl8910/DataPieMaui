@@ -34,7 +34,7 @@ internal static partial class SQLiteProcedureScripts
             if (step is Parameter local)
                 Add(local, AddOffset(local, local.SourceVariable != null ? variables[local.SourceVariable].Value : InitialValue(local, now)) ?? DBNull.Value);
             else if (step is ConditionalAssignment assignment && IsMet(assignment, variables))
-                variables[assignment.Target].Value = (object)Evaluate(assignment.Expression, variables) ?? DBNull.Value;
+                variables[assignment.Target!].Value = (object?)Evaluate(assignment.Expression!, variables) ?? DBNull.Value;
         return bound.ToArray();
     }
 
@@ -65,9 +65,9 @@ internal static partial class SQLiteProcedureScripts
     }
 
     /// <summary>The type if it limits the values. Without a size, texts have one character and decimals no decimals.</summary>
-    private static string DeclaredType(Parameter variable)
+    private static string? DeclaredType(Parameter variable)
     {
-        string type = variable.SqlType?.ToLowerInvariant();
+        string? type = variable.SqlType?.ToLowerInvariant();
         return type switch
         {
             "char" or "varchar" or "nchar" or "nvarchar" => variable.Size?.Contains("max", StringComparison.OrdinalIgnoreCase) == true ? null : type + (variable.Size ?? "(1)"),
@@ -112,7 +112,7 @@ internal static partial class SQLiteProcedureScripts
         _ => throw new NotSupportedException($"Unsupported local initializer: {local.Initializer}")
     };
 
-    private static object AddOffset(Parameter local, object value)
+    private static object? AddOffset(Parameter local, object? value)
     {
         if (value == DBNull.Value || value == null || local.Offset == 0) return value;
         return local.Type switch
@@ -127,7 +127,7 @@ internal static partial class SQLiteProcedureScripts
     // As in SQL Server, a comparison with NULL is not met.
     private static bool IsMet(ConditionalAssignment assignment, Dictionary<string, IDbDataParameter> variables)
     {
-        long? left = Evaluate(assignment.Left, variables), right = Evaluate(assignment.Right, variables);
+        long? left = Evaluate(assignment.Left, variables), right = Evaluate(assignment.Right!, variables);
         if (!left.HasValue || !right.HasValue) return false;
         return assignment.Operator switch
         {
@@ -146,7 +146,7 @@ internal static partial class SQLiteProcedureScripts
         {
             if (token == "+") continue;
             if (token == "-") { sign = -sign; continue; }
-            object value = IsVariable(token) ? variables[token].Value : token;
+            object? value = IsVariable(token) ? variables[token].Value : token;
             if (value == null || value == DBNull.Value) return null;
             total = checked(total + checked(sign * Convert.ToInt64(value, CultureInfo.InvariantCulture)));
             sign = 1;

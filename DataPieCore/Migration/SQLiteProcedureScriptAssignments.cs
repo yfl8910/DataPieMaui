@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -144,9 +147,9 @@ internal static partial class SQLiteProcedureScripts
         public HashSet<string> Unavailable { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The variable that holds the current value, or null if it was not declared.</summary>
-        public Parameter Find(string name) => SQLiteProcedureScripts.Find(All, current.GetValueOrDefault(name, name));
+        public Parameter? Find(string name) => SQLiteProcedureScripts.Find(All, current.GetValueOrDefault(name, name));
 
-        public Parameter FindAvailable(string name) => Unavailable.Contains(name)
+        public Parameter? FindAvailable(string name) => Unavailable.Contains(name)
             ? throw new NotSupportedException($"Variable depends on unsupported SQL: {name}") : Find(name);
 
         /// <summary>Returns the name to write into a statement.</summary>

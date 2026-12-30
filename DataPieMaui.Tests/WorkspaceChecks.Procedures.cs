@@ -160,6 +160,36 @@ internal static partial class WorkspaceChecks
             using var db = new SQLiteConnection(orderConnection); db.Open();
             using var command = new SQLiteCommand("SELECT group_concat(Name, '') FROM (SELECT Name FROM Log ORDER BY rowid)", db);
             Check((string)command.ExecuteScalar() == "CADB", "Ran in another order: " + command.ExecuteScalar() + " " + context.State.Status);
+
+            var plans = context.ProcedurePlans; await plans.LoadPlansAsync(); Check(plans.Plans.Count == 0, "Plans before saving");
+            running = page.RunProceduresAsync(); form = (DataPieMaui.Services.Shared.ProcedureRunForm)context.Dialogs.Current!.Form!;
+            await form.SaveAsync(); Check(form.Error is DataPieMaui.Services.Shared.UserException && !form.Saved, "A plan without a name was saved");
+            form.PlanName = " Month-end "; Check(!form.PlanExists, "Unknown plan exists"); await form.SaveAsync();
+            Check(form is { Error: null, Saved: true, PlanExists: true } && plans.CurrentPlan?.Name == "Month-end", "Plan was not saved: " + form.Error);
+            form.Move(Row("C"), 1); Check(!form.Saved, "The changed order counts as saved");
+            form.PlanName = "month-END"; Check(form.PlanExists, "The name of the plan was not recognized"); await form.SaveAsync();
+            Check(plans.Plans.Single().Plan.Items.Select(i => i.Name).SequenceEqual(["A", "C", "D", "B"]), "The plan was not replaced");
+            form.PlanName = "Two"; await form.SaveAsync(); context.Dialogs.Complete(false); await running;
+            Check(plans.Plans.Select(p => p.Name).SequenceEqual(["month-END", "Two"]), "Plans: " + string.Join(",", plans.Plans.Select(p => p.Name)));
+
+            page.ClearSelection(); int month = plans.Plans[0].Id; plans.SelectPlan(month);
+            Check(Order() == "ACDB" && plans is { Missing.Count: 0 } && plans.PlanId == month, "The plan was not selected in its order: " + Order());
+            var second = new DataPieMaui.Services.WorkspaceController(desktop, Path.Combine(root, "procedure-order", "store.db")).Context;
+            second.Form.SqlitePath = file; await second.ConnectionActions.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10)); await second.ProcedurePlans.LoadPlansAsync();
+            second.Procedures.Remove(second.Procedures.Single(p => p.Name == "D")); second.ProcedurePlans.SelectPlan(month);
+            Check(second.ProcedurePlans.Missing.SequenceEqual(["D"]) && string.Concat(second.Procedures.Where(p => p.Selected).OrderBy(p => p.SelectionOrder).Select(p => p.Name)) == "ACB", "A missing procedure was not reported");
+            running = plans.DeletePlanAsync(); context.Dialogs.Complete(true); await running;
+            Check(plans.Plans.Single().Name == "Two" && plans.PlanId == 0 && Order() == "ACDB", "Deleting the plan changed something else");
+            plans.SelectPlan(0); Check(Order() == "", "Leaving the plan kept the selection");
+
+            await using var htmlRenderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            Task<string> Html<T>(Dictionary<string, object?> parameters) where T : IComponent => htmlRenderer.Dispatcher.InvokeAsync(async () => (await htmlRenderer.RenderComponentAsync<T>(ParameterView.FromDictionary(parameters))).ToHtmlString());
+            context.Section = "Procedures"; string shown = await Html<Workspace>(new() { ["Controller"] = orderWorkspace });
+            Check(shown.Contains("id=\"procedure-plan\"") && shown.Contains(">Two</option>"), "The page does not offer the plans");
+            var output = new DBUtil.ProcedureOutput(); output.AddMessage("<b>printed</b>");
+            using (var select = new SQLiteCommand("SELECT Name AS Title FROM Log", db)) using (var reader = select.ExecuteReader()) output.Add(reader);
+            shown = await Html<DataPieMaui.Components.Shared.ProcedureReportView>(new() { ["Form"] = new DataPieMaui.Services.Shared.ProcedureReportForm("Total", "总计", [new("One", DataPieMaui.Services.Shared.ProcedureState.Succeeded, Output: output), new("Three", DataPieMaui.Services.Shared.ProcedureState.NotRun)]) });
+            Check(shown.Contains("&lt;b&gt;printed") && shown.Contains("Title") && shown.Contains("4 rows") && shown.Contains("Not run"), "The report is incomplete: " + shown);
         });
     }
 

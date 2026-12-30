@@ -21,8 +21,8 @@ namespace DBUtil
             if (item.Kind != "View" || item.Schema != "main") throw new ArgumentException("Unsupported definition object.");
             conn.EnsureOpen();
             string sql = conn.Scalar("SELECT sql FROM main.sqlite_schema WHERE type='view' AND name=@name", null, ("@name", item.Name)) as string ?? throw new RefusedOperationException("View no longer available. Reconnect to refresh the list.", "视图已不存在，请重新连接以刷新列表。");
-            string version = Convert.ToString(conn.Scalar("PRAGMA main.schema_version"));
-            return new(sql) { CanEdit = !new SQLiteConnectionStringBuilder(ConnectionString).ReadOnly, Version = version, EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" };
+            string? version = Convert.ToString(conn.Scalar("PRAGMA main.schema_version"));
+            return new(sql) { CanEdit = !new SQLiteConnectionStringBuilder(ConnectionString).ReadOnly, Version = version ?? "", EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" };
         }
 
         public ObjectDefinition SaveDefinition(DefinitionObject item, ObjectDefinition original, string draft)
@@ -74,7 +74,7 @@ namespace DBUtil
             return new DbSchema { Name = conn.Database, Tables = tables, DefinitionObjects = objects };
         }
 
-        internal TableStruct ReadTable(string name)
+        internal TableStruct? ReadTable(string name)
         {
             using var connection = SQLiteConnections.Create(ConnectionString);
             connection.Open();
@@ -91,7 +91,7 @@ namespace DBUtil
             return ReadSchemaColumns(connection, tableName);
         }
 
-        internal static List<Column> ReadSchemaColumns(IDbConnection connection, string tableName, IDbTransaction transaction = null)
+        internal static List<Column> ReadSchemaColumns(IDbConnection connection, string tableName, IDbTransaction? transaction = null)
         {
             // Hidden columns of virtual tables cannot be queried like fields.
             var columns = connection.Rows("PRAGMA main.table_xinfo(" + SQLiteName(tableName) + ")", row => (Hidden: Convert.ToInt32(row[6]), Column: new Column

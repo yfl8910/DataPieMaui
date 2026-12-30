@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -29,12 +32,12 @@ internal static partial class SQLiteProcedureScripts
 
     internal sealed class Parameter
     {
-        public string Name { get; set; }
+        public string Name { get; set; } = null!;
         public DbType Type { get; set; }
         public bool HasDefault { get; set; }
-        public string DefaultValue { get; set; }
-        public string Initializer { get; set; }
-        public string SourceVariable { get; set; }
+        public string? DefaultValue { get; set; }
+        public string? Initializer { get; set; }
+        public string? SourceVariable { get; set; }
         public long Offset { get; set; }
         /// <summary>For a local variable, the number of conditional assignments that run before it gets its value.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -44,20 +47,20 @@ internal static partial class SQLiteProcedureScripts
         public int MaxBytes { get; set; }
         /// <summary>The SQL Server type, if values have to be cut, rounded or filled with spaces for it, for example varchar(20).</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        public string Declared { get; set; }
+        public string? Declared { get; set; }
         /// <summary>The SQL Server type. Only known during the conversion.</summary>
         [JsonIgnore]
-        public string SqlType { get; set; }
+        public string? SqlType { get; set; }
         /// <summary>The size of the SQL Server type, for example (50). Null if there is none. Only known during the conversion.</summary>
         [JsonIgnore]
-        public string Size { get; set; }
+        public string? Size { get; set; }
     }
 
     internal sealed class Metadata
     {
-        public string DatabaseFile { get; set; }
-        public string Source { get; set; }
-        public string Error { get; set; }
+        public string DatabaseFile { get; set; } = null!;
+        public string Source { get; set; } = null!;
+        public string? Error { get; set; }
         public bool ReadOnly { get; set; }
         /// <summary>The number of statements that were left out. Only known during the conversion.</summary>
         [JsonIgnore]
@@ -74,36 +77,36 @@ internal static partial class SQLiteProcedureScripts
     internal sealed class ProcedureExportIndex
     {
         public int Version { get; set; } = 2;
-        public string DatabaseFile { get; set; }
+        public string DatabaseFile { get; set; } = null!;
         public DateTime GeneratedUtc { get; set; }
         public List<ProcedureExportEntry> Procedures { get; set; } = new();
     }
     internal sealed class ProcedureExportEntry
     {
-        public string Name { get; set; }
-        public string ScriptFile { get; set; }
-        public string Source { get; set; }
-        public string Status { get; set; }
+        public string Name { get; set; } = null!;
+        public string ScriptFile { get; set; } = null!;
+        public string Source { get; set; } = null!;
+        public string Status { get; set; } = null!;
         public bool Success { get; set; }
         public List<string> Warnings { get; set; } = new();
-        public string Error { get; set; }
-        public string SourceSchema { get; set; }
-        public string SourceName { get; set; }
+        public string? Error { get; set; }
+        public string SourceSchema { get; set; } = null!;
+        public string SourceName { get; set; } = null!;
     }
 
     internal sealed class ConditionalAssignment
     {
-        public string Left { get; set; }
-        public string Operator { get; set; }
-        public string Right { get; set; }
-        public string Target { get; set; }
-        public string Expression { get; set; }
+        public string Left { get; set; } = null!;
+        public string Operator { get; set; } = null!;
+        public string? Right { get; set; }
+        public string? Target { get; set; }
+        public string? Expression { get; set; }
     }
 
     internal sealed class Script
     {
-        public Metadata Metadata { get; set; }
-        public string Sql { get; set; }
+        public Metadata Metadata { get; set; } = null!;
+        public string Sql { get; set; } = null!;
     }
 
     internal static Script Load(string connectionString, string name)
@@ -153,7 +156,7 @@ internal static partial class SQLiteProcedureScripts
         return new Script { Metadata = metadata, Sql = reader.ReadToEnd() };
     }
 
-    private static bool TryReadMetadata(string firstLine, out Metadata metadata)
+    private static bool TryReadMetadata(string? firstLine, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Metadata? metadata)
     {
         bool found = firstLine != null && firstLine.StartsWith(Header, StringComparison.Ordinal);
         metadata = found ? JsonSerializer.Deserialize<Metadata>(firstLine.Substring(Header.Length)) : null;

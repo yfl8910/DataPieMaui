@@ -98,14 +98,87 @@ internal static class ProcedureExecutionChecks
             await CancelRun(context, Named("Second"));
             Check(context.Dialogs.Current == null && Count() == 0 && context.State.Status == "Procedure Second was canceled. Nothing was changed.", "Canceling one procedure: " + context.State.Status);
             var run = await CancelRun(context, Named("First", "Second", "Third"), () => context.State.Status.Contains("Second (2 of 3)"));
-            var report = context.Dialogs.Current?.Message.Split(Environment.NewLine) ?? [];
-            Check(report.SequenceEqual(["First · Succeeded", "Second · Canceled; nothing was changed", "Third · Not run"]), "Report: " + string.Join(" / ", report));
+            var report = ((ProcedureReportForm)context.Dialogs.Current!.Form!).Outcomes;
+            Check(report.Select(o => o.Name + " " + o.State).SequenceEqual(["First Succeeded", "Second Canceled", "Third NotRun"]) && report[1].Details == "Nothing was changed.", "Report: " + string.Join(" / ", report));
             context.Dialogs.Complete(true); await run.WaitAsync(TimeSpan.FromSeconds(5));
             Check(Count() == 1 && !context.State.Busy && context.State.Status == "Running the procedures was canceled.", "Canceling several procedures: " + Count() + " " + context.State.Status);
             run = context.ProcedureActions.RunProceduresAsync(Named("First")); await Until(() => context.Dialogs.Current != null, "Not asked"); context.Dialogs.Complete(true); await run;
             Check(Count() == 2, "A procedure cannot run after a cancellation: " + context.State.Status);
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Canceling a SQL Server procedure rolls back its transaction and frees its locks", async () =>
+        await test("Converted procedures show their results, also after a failure", async () =>
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "procedure-output")).FullName, database = Path.Combine(folder, "converted.db");
+            Proc Procedure(string name) => new() { Name = name, SchemaName = "dbo", CreateSql = $"CREATE PROCEDURE dbo.{name} AS BEGIN INSERT INTO dbo.Items (Id) VALUES (1); END" };
+            SqlServerToSQLite.CreateSQLiteDatabase(new DbSchema
+            {
+                Name = "Output", Procedures = new() { Procedure("Lists"), Procedure("Breaks"), Procedure("Quiet") },
+                Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo", Columns = new List<Column> { new Column { Name = "Id", Type = "int", Default = "" } } } }
+            }, database, null, true);
+            string connection = new DBConfig { ProviderName = "SQLITE", DataBase = database }.GetConstring();
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE"))
+            {
+                void Save(string name, string sql) { var item = access.ShowDbSchema().DefinitionObjects.Single(o => o.Name == name); access.SaveDefinition(item, access.ReadDefinition(item), sql); }
+                // The statements after a result that is cut off must run too.
+                Save("Lists", "WITH RECURSIVE n(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM n WHERE Id < 500) SELECT Id FROM n; INSERT INTO Items(Id) VALUES(7); SELECT Id, 'x' AS Name FROM Items;");
+                // The overflow is found only while it runs.
+                Save("Breaks", "SELECT 5 AS Five; INSERT INTO Items(Id) SELECT abs(-9223372036854775807 - 1);");
+            }
+            var context = await Open(new("SQLITE", connection, "Data"), folder);
+            DefinitionObject[] Named(params string[] names) => names.Select(n => context.Database.Schema!.DefinitionObjects.Single(o => o.Kind == "Procedure" && o.Name == n)).ToArray();
+            async Task<ProcedureReportForm?> Report(params string[] names)
+            {
+                var run = context.ProcedureActions.RunProceduresAsync(Named(names)); var question = context.Dialogs.Current; context.Dialogs.Complete(true);
+                await Until(() => run.IsCompleted || context.Dialogs.Current is { } dialog && dialog != question, "Did not end"); var form = context.Dialogs.Current?.Form as ProcedureReportForm;
+                if (form != null) context.Dialogs.Complete(true); await run.WaitAsync(TimeSpan.FromSeconds(10)); return form;
+            }
+            Check(await Report("Quiet") == null && context.State.Status.StartsWith("Run stored procedures completed"), "A window opened without anything to show: " + context.State.Status);
+            var lists = (await Report("Lists"))!.Outcomes.Single();
+            Check(lists is { State: ProcedureState.Succeeded, Output.Results: [{ RowCount: ProcedureOutput.MaxRows, Truncated: true }, { RowCount: 2, Truncated: false }] } && lists.Output.Results[1].FormatCell(1, 0) == "7", "Results are missing: " + lists.Output!.Results.Count);
+            var broken = (await Report("Breaks", "Quiet"))!.Outcomes;
+            Check(broken[0] is { State: ProcedureState.Failed, Output.Results: [{ RowCount: 1 }] } && broken[1].State == ProcedureState.NotRun && context.State.Status.StartsWith("Procedure batch stopped"), "The result before the failure was lost: " + context.State.Status);
+        });
+        if (TestServer.Connection() is { Length: > 0 } outputServer) await test("SQL Server procedures show messages and results and still run to the end", async () =>
+        {
+            string name = "DataPieOutput_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(outputServer) { InitialCatalog = name }.ToString();
+            using var master = new SqlConnection(outputServer); master.Open();
+            void Master(string sql) { using var command = new SqlCommand(sql, master); command.ExecuteNonQuery(); }
+            Master($"CREATE DATABASE [{name}]");
+            try
+            {
+                using var access = (SqlServerDbAccess)DbAccessFactory.Create(cs, "SQLSERVER");
+                access.ExecuteSql("CREATE TABLE Items(Id int PRIMARY KEY)\nGO\n"
+                    + "CREATE PROC Talks AS PRINT N'开始'; SELECT TOP 5000 a.object_id, REPLICATE(CONVERT(varchar(max),'x'),9000) AS Long, CONVERT(decimal(38,10),1.5) AS D, NULL AS N FROM sys.all_objects a CROSS JOIN sys.all_objects b; INSERT Items VALUES(1); SELECT 2 AS Two WHERE 1=0; RAISERROR('note',10,1); PRINT 'end'\nGO\n"
+                    // Without TRY, SQL Server goes on after this error.
+                    + "CREATE PROC Fails AS PRINT 'before'; SELECT 1 AS One; INSERT Items VALUES(1); INSERT Items VALUES(2); PRINT 'after'\nGO\n"
+                    + "CREATE PROC Early AS INSERT Items VALUES(1); INSERT Items VALUES(3); SELECT 3 AS Three\nGO\n"
+                    + "CREATE PROC WithOut @n int, @twice int OUTPUT AS PRINT 'with'; SELECT @n AS N; SET @twice=@n*2; RETURN 4\nGO\n"
+                    + "CREATE PROC Many AS SET NOCOUNT ON; DECLARE @i int=0; WHILE @i<1200 BEGIN PRINT @i; IF @i<25 SELECT @i AS I; SET @i+=1 END; INSERT Items VALUES(9)");
+                long Count(int id) { using var other = DbAccessFactory.Create(cs, "SQLSERVER"); return Convert.ToInt64(other.Rows($"SELECT COUNT(*) FROM Items WHERE Id={id}").Rows[0][0]); }
+                using (var source = new CancellationTokenSource())
+                foreach (bool cancelable in new[] { false, true })
+                {
+                    var token = cancelable ? source.Token : default;
+                    access.ExecuteSql("DELETE FROM Items"); var talks = new ProcedureOutput();
+                    int affected = access.RunProcedure("dbo.Talks", token, talks);
+                    Check(affected == 1 && Count(1) == 1 && talks.Messages.SequenceEqual(["开始", "note", "end"]), $"Messages: {affected} " + string.Join("|", talks.Messages));
+                    Check(talks.Results is [{ RowCount: 100, ColumnCount: 4, Truncated: true, ValuesShortened: true }, { RowCount: 0 }] && talks.Results[0].FormatCell(0, 2).StartsWith("1.5") && talks.Results[0].IsNull(0, 3), "Results are wrong");
+                    var fails = new ProcedureOutput();
+                    try { access.RunProcedure("dbo.Fails", token, fails); throw new Exception("No error"); } catch (SqlException ex) { Check(ex.Number == 2627, ex.Message); }
+                    Check(fails.Messages.Contains("before") && fails.Results.Count == 1 && Count(2) == 1, "Statements after an error did not run, or its output was lost: " + string.Join("|", fails.Messages));
+                    try { access.RunProcedure("dbo.Early", token, new()); throw new Exception("No error"); } catch (SqlException) { }
+                    Check(Count(3) == 1, "A statement after the first error did not run");
+                    var many = new ProcedureOutput(); access.RunProcedure("dbo.Many", token, many);
+                    Check(many is { Messages.Count: 1000, OmittedMessages: 200, Results.Count: 20, OmittedResults: 5 } && Count(9) == 1, $"Limits are wrong: {many.Messages.Count} {many.OmittedMessages} {many.Results.Count} {many.OmittedResults}");
+                }
+                var context = await Open(new("SQLSERVER", cs, "Server"), Directory.CreateDirectory(Path.Combine(root, "output-server")).FullName);
+                var run = context.ProcedureActions.RunWithParametersAsync(context.Database.Schema!.DefinitionObjects.Single(o => o.Name == "WithOut")); await Until(() => context.Dialogs.Current != null, "No parameter window: " + context.State.Status);
+                var session = (ProcedureExecutionSession)context.Dialogs.Current!.Form!; session.Inputs[0].Text = "21"; session.Review(); await session.ConfirmAsync();
+                Check(session is { Result.ReturnValue: 4, Output: { Messages: ["with"], Results: [{ RowCount: 1 }] } } && (int)session.Result.Outputs["@twice"] == 42, "Output with parameters: " + session.Error);
+                context.Dialogs.Complete(true); await run;
+            }
+            finally { SqlConnection.ClearAllPools(); Master($"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
+        });
+        if (TestServer.Connection() is { Length: > 0 } server) await test("Canceling a SQL Server procedure rolls back its transaction and frees its locks", async () =>
         {
             string name = "DataPieProcedure_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
             using var master = new SqlConnection(server); master.Open();

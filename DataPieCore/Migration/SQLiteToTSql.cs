@@ -107,7 +107,7 @@ internal static class SQLiteToTSql
         for (int i = tokens.Count - 2; i >= 0; i--) if (tokens[i].Equals("X", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(tokens[i + 1], "^'[0-9A-Fa-f]*'$")) { tokens[i] = "0x" + tokens[i + 1].Trim('\''); tokens.RemoveAt(i + 1); }
         if (tokens.Any(ForbiddenTokens.Contains)) throw new NotSupportedException("SQLite statement options, DDL or transaction commands require manual conversion.");
         foreach (var token in tokens.Where(t => t.StartsWith("@"))) if (!parameters.Contains(token, StringComparer.OrdinalIgnoreCase)) throw new NotSupportedException("Parameter metadata missing for " + token);
-        string statement = null;
+        string? statement = null;
         for (int i = 0; i < tokens.Count; i++)
         {
             if (tokens[i] == ";") { statement = null; continue; }

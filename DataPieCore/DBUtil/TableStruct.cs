@@ -7,7 +7,7 @@ namespace DBUtil;
 /// <summary>What is known about a database. The definitions, triggers and case sensitivity are only loaded to convert it.</summary>
 public sealed class DbSchema
 {
-    public string Name { get; set; }
+    public string Name { get; set; } = null!;
     public List<TableStruct> Tables { get; set; } = new();
     /// <summary>The views and procedures without their definitions.</summary>
     public IReadOnlyList<DefinitionObject> DefinitionObjects { get; set; } = [];
@@ -22,11 +22,11 @@ public sealed class DbSchema
 
 public sealed class TableStruct
 {
-    private IReadOnlyList<Column> columns;
+    private IReadOnlyList<Column> columns = null!;
 
     /// <summary>The schema of SQL Server. SQLite has none.</summary>
-    public string TableSchemaName { get; init; }
-    public string Name { get; init; }
+    public string TableSchemaName { get; init; } = null!;
+    public string Name { get; init; } = null!;
     /// <summary>The name with its schema, for example dbo.Items.</summary>
     public string FullName => string.IsNullOrEmpty(TableSchemaName) ? Name : TableSchemaName + "." + Name;
 
@@ -46,8 +46,8 @@ public sealed class TableStruct
 
 public sealed class Column
 {
-    public string Name { get; set; }
-    public string Type { get; set; }
+    public string Name { get; set; } = null!;
+    public string Type { get; set; } = null!;
     /// <summary>In bytes, or -1 without a limit. SQLite declares the length as part of the type.</summary>
     public int MaxLength { get; set; }
     public int? Precision { get; set; }
@@ -59,7 +59,7 @@ public sealed class Column
     /// <summary>Whether SQL Server distinguishes upper and lower case in this column, which it usually does not.</summary>
     public bool IsCaseSensitive { get; set; }
     /// <summary>The SQL of the default value, or empty.</summary>
-    public string Default { get; set; }
+    public string? Default { get; set; }
 
     /// <summary>The type as it is written in SQL, for example nvarchar(50).</summary>
     public string DisplayType(string databaseType)
@@ -78,19 +78,19 @@ public sealed class Column
 
 public sealed class IndexSchema
 {
-    public string Name { get; init; }
+    public string Name { get; init; } = null!;
     /// <summary>The kind of index as SQL Server names it, for example NONCLUSTERED.</summary>
     public string Type { get; init; } = "NONCLUSTERED";
     public bool IsUnique { get; init; }
     /// <summary>The condition of a filtered index.</summary>
-    public string Filter { get; init; }
+    public string? Filter { get; init; }
     public List<(string Name, bool Descending)> Columns { get; init; } = new();
 }
 
 public sealed class ForeignKeySchema
 {
     public List<string> ColumnNames { get; init; } = new();
-    public string ReferencedTableName { get; init; }
+    public string ReferencedTableName { get; init; } = null!;
     public List<string> ReferencedColumnNames { get; init; } = new();
     public string OnDelete { get; init; } = "NO ACTION";
     public string OnUpdate { get; init; } = "NO ACTION";
@@ -98,9 +98,10 @@ public sealed class ForeignKeySchema
 
 public sealed class ViewSchema
 {
-    public string SchemaName { get; init; }
-    public string ViewName { get; init; }
-    public string ViewSQL { get; init; }
+    public string SchemaName { get; init; } = null!;
+    public string ViewName { get; init; } = null!;
+    /// <summary>Null when it is encrypted or may not be read.</summary>
+    public string? ViewSQL { get; init; }
     /// <summary>The names and types of the columns.</summary>
     public List<Column> Columns { get; init; } = new();
 }
@@ -108,9 +109,10 @@ public sealed class ViewSchema
 /// <summary>A procedure of SQL Server with its definition, or the script of a converted one beside a SQLite file.</summary>
 public sealed class Proc
 {
-    public string SchemaName { get; init; }
-    public string Name { get; init; }
-    public string CreateSql { get; init; }
+    public string SchemaName { get; init; } = null!;
+    public string Name { get; init; } = null!;
+    /// <summary>Null when it is encrypted or may not be read.</summary>
+    public string? CreateSql { get; init; }
     public bool HasParameters { get; init; }
-    public string ScriptWarning { get; init; }
+    public string? ScriptWarning { get; init; }
 }

@@ -10,14 +10,14 @@ namespace DBUtil;
 internal sealed class ImportValueReader : ConvertingDataReader
 {
     protected override IDataReader Reader { get; }
-    private readonly string sourceFile;
-    private readonly ImportRule[] rules;
+    private readonly string? sourceFile;
+    private readonly ImportRule?[] rules;
     /// <summary>The data row being read, without the header.</summary>
     public long RowNumber { get; private set; }
     /// <summary>The column whose text could not be converted.</summary>
-    public string WrongColumn { get; private set; }
+    public string? WrongColumn { get; private set; }
 
-    public ImportValueReader(IDataReader reader, IReadOnlyDictionary<string, ImportRule> rulesByName, string sourceFile)
+    public ImportValueReader(IDataReader reader, IReadOnlyDictionary<string, ImportRule> rulesByName, string? sourceFile)
     {
         Reader = reader;
         this.sourceFile = sourceFile;

@@ -51,4 +51,3 @@ public sealed class ExportOutput
 
 public sealed record ExportPlanItem(string Kind, string? Schema, string Name, ExportSettings Settings);
 public sealed record ExportPlan(IReadOnlyList<ExportPlanItem> Items, ExportOutput Output);
-public sealed record SavedExportPlan(int Id, string Name, ExportPlan Plan);

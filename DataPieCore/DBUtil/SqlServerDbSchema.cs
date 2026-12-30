@@ -11,7 +11,7 @@ namespace DBUtil
     {
         public ObjectDefinition ReadDefinition(DefinitionObject item) => ReadDefinition(item, null);
 
-        private ObjectDefinition ReadDefinition(DefinitionObject item, IDbTransaction transaction)
+        private ObjectDefinition ReadDefinition(DefinitionObject item, IDbTransaction? transaction)
         {
             if (item.Kind is not ("View" or "Procedure")) throw new ArgumentException("Only views and procedures have definitions.");
             conn.EnsureOpen();

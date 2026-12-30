@@ -291,7 +291,7 @@ internal static class SqlProtectionChecks
                 await page.PreviewTextAsync("SELECT 1"); Check(tab is { Error: null, ErrorPlace: null }, "An old place stayed after a successful query");
             });
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } placeServer) await test("SQL Server errors show the line in the script", () =>
+        if (TestServer.Connection() is { Length: > 0 } placeServer) await test("SQL Server errors show the line in the script", () =>
         {
             SqlErrorPlace? Find(string sql, bool query, string? editor = null, int start = 0)
             {
@@ -362,7 +362,7 @@ internal static class SqlProtectionChecks
                 Check(context.State.ChineseStatus == "SQL 执行已取消。" && context.Database.Schema!.Tables.Any(t => t.Name == "BeforeStop"), "A table created before the cancellation is not in the list");
             });
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("Read-only SQL Server connections read but cannot change anything", () => SqlServer(server));
+        if (TestServer.Connection() is { Length: > 0 } server) await test("Read-only SQL Server connections read but cannot change anything", () => SqlServer(server));
     }
 
     private static async Task Until(Func<bool> reached)

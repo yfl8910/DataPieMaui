@@ -15,7 +15,7 @@ internal sealed class SQLiteMigrationOutput : IDisposable
     public SQLiteMigrationOutput(string path)
     {
         target = Path.GetFullPath(path);
-        string directory = Path.GetDirectoryName(target);
+        string directory = Path.GetDirectoryName(target)!;
         // SQLite adds journal suffixes to this path on Windows.
         staging = Path.Combine(directory, ".dp-" + Guid.NewGuid().ToString("N")[..16]);
         DatabasePath = Path.Combine(staging, Path.GetFileName(target));
@@ -62,7 +62,7 @@ internal sealed class SQLiteMigrationOutput : IDisposable
 
         // After the cancellation check, publish or roll back as a single logical operation.
         cancellation.ThrowIfCancellationRequested();
-        string scriptParent = Path.GetDirectoryName(scriptTarget);
+        string scriptParent = Path.GetDirectoryName(scriptTarget)!;
         bool newParent = !Directory.Exists(scriptParent);
         Directory.CreateDirectory(scriptParent);
         bool movedPrevious = false, movedNew = false;

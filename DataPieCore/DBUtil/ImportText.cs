@@ -13,7 +13,7 @@ namespace DBUtil;
 internal static class ImportText
 {
     /// <summary>Converts text for a column of the type, or null if text is written to the column as it is.</summary>
-    public static Func<string, object> ConverterFor(string type) => type.ToLowerInvariant() switch
+    public static Func<string, object>? ConverterFor(string type) => type.ToLowerInvariant() switch
     {
         "tinyint" or "smallint" or "int" or "bigint" => text => Integer(text) ?? throw Invalid(text, type),
         "decimal" or "numeric" or "money" or "smallmoney" => text => Number(text) ?? throw Invalid(text, type),
@@ -30,25 +30,25 @@ internal static class ImportText
     };
 
     /// <summary>The bytes that were exported as hexadecimal digits, or null for other texts.</summary>
-    internal static byte[] Bytes(string text)
+    internal static byte[]? Bytes(string text)
     {
         text = text.Trim();
         if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) text = text[2..];
         return text.Length % 2 == 0 && text.All(char.IsAsciiHexDigit) ? Convert.FromHexString(text) : null;
     }
 
-    private static FieldValueException Invalid(string text, string type, string example = null)
+    private static FieldValueException Invalid(string text, string type, string? example = null)
         => new($"\"{text}\" is not a valid {type} value." + (example == null ? "" : $" Write it like {example}."),
             $"“{text}”不是有效的 {type} 值" + (example == null ? "。" : $"，请使用 {example} 这样的写法。"), null);
 
-    private static object Integer(string text)
+    private static object? Integer(string text)
     {
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long whole)) return whole;
         return decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal number) && number == decimal.Truncate(number)
             && number is >= long.MinValue and <= long.MaxValue ? (long)number : null;
     }
 
-    private static object Number(string text)
+    private static object? Number(string text)
     {
         // System.Decimal holds 28 digits and rounds the rest, SQL Server up to 38.
         if (text.Count(char.IsAsciiDigit) > 28 && text.All(c => char.IsAsciiDigit(c) || c is '.' or '-' or '+' or ' '))
@@ -64,7 +64,7 @@ internal static class ImportText
     // The year comes first, so that day and month cannot be confused. A time alone would read as a time of today.
     private static bool StartsWithYear(string text) => text.Length >= 8 && text.Take(4).All(char.IsAsciiDigit) && text[4] is '-' or '/' or '.' or '年';
 
-    private static object Date(string text)
+    private static object? Date(string text)
     {
         if (DateTime.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return date;
         if (StartsWithYear(text))
@@ -73,7 +73,7 @@ internal static class ImportText
         return null;
     }
 
-    private static object DateWithOffset(string text)
+    private static object? DateWithOffset(string text)
     {
         if (DateTime.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return new DateTimeOffset(date);
         if (StartsWithYear(text))

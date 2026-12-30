@@ -24,8 +24,8 @@ namespace DBUtil
 
         int TruncateTable(string TableName);
 
-        /// <summary>Runs a procedure without parameters and returns the number of affected rows.</summary>
-        int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default);
+        /// <summary>Runs a procedure without parameters and returns the number of affected rows. <paramref name="output"/> receives its messages and results.</summary>
+        int RunProcedure(string storedProcName, System.Threading.CancellationToken cancellation = default, ProcedureOutput? output = null);
 
         /// <summary>The names of the tables, views and procedures. Columns and definitions are read later, for the selected object.</summary>
         DbSchema ShowDbSchema();

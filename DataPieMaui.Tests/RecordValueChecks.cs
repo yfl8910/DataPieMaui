@@ -267,7 +267,7 @@ internal static class RecordValueChecks
             return Task.CompletedTask;
         });
 
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("SQL Server explains frequent errors in Chinese and compares days", () =>
+        if (TestServer.Connection() is { Length: > 0 } server) await test("SQL Server explains frequent errors in Chinese and compares days", () =>
         {
             string name = "DataPieValues_" + Guid.NewGuid().ToString("N")[..8], cs = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ToString();
             using var master = new SqlConnection(server); master.Open();

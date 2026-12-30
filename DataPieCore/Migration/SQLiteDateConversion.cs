@@ -73,7 +73,7 @@ internal sealed partial class SQLiteExpressionConversion
     }
 
     /// <summary>DATEADD(month, DATEDIFF(month, 0, date), 0) is the usual way to find the start of a month.</summary>
-    private Value StartOfUnit(List<List<string>> raw)
+    private Value? StartOfUnit(List<List<string>> raw)
     {
         var count = raw[1];
         if (raw[2] is not ["0"] || count.Count < 8 || !count[0].Equals("DATEDIFF", StringComparison.OrdinalIgnoreCase) || count[1] != "(" ||

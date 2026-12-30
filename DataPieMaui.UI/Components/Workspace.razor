@@ -131,7 +131,12 @@
         if (theme == value) return;
         theme = value;
         SaveTheme?.Invoke(value);
-        await JS.InvokeVoidAsync("dataPieTheme.set", value);
+        await ShowThemeAsync();
+    }
+    private async Task ShowThemeAsync()
+    {
+        try { await JS.InvokeVoidAsync("dataPieTheme.set", theme); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
     }
     private string language = "en";
     private bool disposed;
@@ -202,7 +207,7 @@
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender) await JS.InvokeVoidAsync("dataPieTheme.set", theme);
+        if (firstRender) await ShowThemeAsync();
         bool hasTabs = Tabs.Items.Count > 0;
         if (!hasTabs && !hasRenderedTabs) return;
         hasRenderedTabs = hasTabs;

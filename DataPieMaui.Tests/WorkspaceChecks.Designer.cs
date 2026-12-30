@@ -1,3 +1,5 @@
+// The name of this file makes the compiler take it for generated code.
+#nullable enable
 using System.Data.SQLite;
 using DataPieMaui.Services;
 using Microsoft.AspNetCore.Components;

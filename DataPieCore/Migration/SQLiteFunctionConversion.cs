@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -13,7 +16,7 @@ internal sealed partial class SQLiteExpressionConversion
     private const string Failure = "abs(-9223372036854775808)";
 
     /// <summary>Converts the function at the current position. Returns null if it is written the same way in SQLite, or is not known.</summary>
-    private Value ReadFunction(string name)
+    private Value? ReadFunction(string name)
     {
         int start = position++;
         var raw = ReadArguments();
@@ -30,7 +33,7 @@ internal sealed partial class SQLiteExpressionConversion
         return value;
     }
 
-    private Value ConvertFunction(string name, List<List<string>> raw)
+    private Value? ConvertFunction(string name, List<List<string>> raw)
     {
         void Expect(int minimum, int maximum)
         {
@@ -178,7 +181,7 @@ internal sealed partial class SQLiteExpressionConversion
     {
         bool letters = search.Constant?.Any(char.IsLetter) != false;
         string wanted = letters ? $"lower({search.Sql})" : search.Sql, source = letters ? $"lower({text})" : text;
-        string first = start == null ? null : $"max(1, {Count(start)})";
+        string? first = start == null ? null : $"max(1, {Count(start)})";
         string found = start == null ? $"instr({source}, {wanted})"
             : $"CASE WHEN instr(substr({source}, {first}), {wanted}) = 0 THEN 0 ELSE instr(substr({source}, {first}), {wanted}) + {first} - 1 END";
         if (string.IsNullOrEmpty(search.Constant)) found = $"CASE WHEN {search.Sql} = '' THEN 0 * length({text}) ELSE {found} END";

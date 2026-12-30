@@ -1,3 +1,6 @@
+// Not checked for null yet; the signatures are annotated.
+#nullable enable annotations
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -51,7 +54,7 @@ public sealed class TableEditorSession : IDisposable
     public int Page => currentPage.Number;
     public bool HasNext => currentPage.HasNext;
     public long TotalRows => rowCount.TotalRows;
-    public string? SearchColumn { get; private set; }
+    public string SearchColumn { get; private set; }
     public IReadOnlyList<SearchCondition> Conditions { get; private set; } = Array.Empty<SearchCondition>();
     public AnalysisFilterConfig AdvancedFilters { get; private set; }
     public bool IsSearchable(string column) => Data.Columns.Contains(column)
@@ -119,7 +122,7 @@ public sealed class TableEditorSession : IDisposable
         if (databaseType == DatabaseTypes.SQLite)
         {
             var names = table.Columns.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            string candidate = new[] { "rowid", "_rowid_", "oid" }.FirstOrDefault(n => !names.Contains(n));
+            string? candidate = new[] { "rowid", "_rowid_", "oid" }.FirstOrDefault(n => !names.Contains(n));
             if (candidate == null) return;
             try { access.conn.Scalar($"SELECT {Quote(candidate)} FROM {destination} LIMIT 0"); sqliteRowId = candidate; }
             catch (System.Data.Common.DbException) { /* WITHOUT ROWID tables use their declared key/original values. */ }
@@ -149,7 +152,7 @@ public sealed class TableEditorSession : IDisposable
 
     public void Search(IReadOnlyList<SearchCondition> conditions, CancellationToken cancellation = default)
         => LoadPage(0, conditions.Where(c => !string.IsNullOrEmpty(c.Text)).ToArray(), null, cancellation: cancellation);
-    public void SearchAdvanced(AnalysisFilterConfig config, CancellationToken cancellation = default)
+    public void SearchAdvanced(AnalysisFilterConfig? config, CancellationToken cancellation = default)
         => LoadPage(0, Array.Empty<SearchCondition>(), AnalysisFilters.Snapshot(config), cancellation: cancellation);
     public void ValidateAdvanced(AnalysisFilterConfig config) => BuildPredicate(Array.Empty<SearchCondition>(), config);
 
@@ -367,7 +370,7 @@ public sealed class TableEditorSession : IDisposable
                 if (original.IsNull(c)) return Quote(c.ColumnName) + " IS NULL";
                 string value = Parameter(c.ColumnName, original[c]);
                 // SQL Server cannot compare the old text, ntext and image types directly.
-                string legacy = databaseType != DatabaseTypes.SqlServer ? null : Metadata[c.ColumnName].SqlType switch
+                string? legacy = databaseType != DatabaseTypes.SqlServer ? null : Metadata[c.ColumnName].SqlType switch
                     { "text" => "varchar(max)", "ntext" => "nvarchar(max)", "image" => "varbinary(max)", _ => null };
                 string field = legacy == null ? Quote(c.ColumnName) : $"CONVERT({legacy},{Quote(c.ColumnName)})";
                 if (c.DataType == typeof(string))

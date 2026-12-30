@@ -35,7 +35,7 @@ internal static class GoScriptChecks
             Check(!SqlRisk.MayChange("SELECT 1\nGO\nSELECT 2\nGO", "SQLSERVER") && SqlRisk.MayChange("SELECT 1\nGO\nUPDATE T SET A=1 WHERE Id=1", "SQLSERVER"), "Reading or changing was recognized wrongly");
             return Task.CompletedTask;
         });
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server) await test("GO scripts run batch by batch, stop at an error and show its place", () => { SqlServer(server); return Task.CompletedTask; });
+        if (TestServer.Connection() is { Length: > 0 } server) await test("GO scripts run batch by batch, stop at an error and show its place", () => { SqlServer(server); return Task.CompletedTask; });
     }
 
     private static void SqlServer(string server)

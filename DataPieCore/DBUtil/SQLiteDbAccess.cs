@@ -73,9 +73,9 @@ namespace DBUtil
             finally { conn.Close(); }
         }
 
-        public int RunProcedure(string storedProcName, CancellationToken cancellation = default) => RunProcedure(storedProcName, [], cancellation);
+        public int RunProcedure(string storedProcName, CancellationToken cancellation = default, ProcedureOutput? output = null) => RunProcedure(storedProcName, [], cancellation, output);
 
-        internal int RunProcedure(string storedProcName, IDataParameter[] parameters, CancellationToken cancellation = default)
+        internal int RunProcedure(string storedProcName, IDataParameter[] parameters, CancellationToken cancellation = default, ProcedureOutput? output = null)
         {
             ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             var script = SQLiteProcedureScripts.Load(ConnectionString, storedProcName);
@@ -84,7 +84,7 @@ namespace DBUtil
             {
                 conn.EnsureOpen();
                 using var transaction = (DbTransaction)conn.BeginTransaction();
-                int rows = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation);
+                int rows = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation, output == null ? null : reader => output.Add(reader));
                 transaction.Commit();
                 return rows;
             }

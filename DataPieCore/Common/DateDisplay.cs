@@ -6,7 +6,7 @@ namespace DataPieCore;
 /// <summary>One readable form for dates in results, copied cells and CSV files: 2026-01-02 or 2026-01-02 08:30:15.123.</summary>
 public static class DateDisplay
 {
-    public static string Format(object value) => value switch
+    public static string? Format(object value) => value switch
     {
         // A UTC or local time keeps its marker, so that it can be read back unchanged.
         DateTime { Kind: not DateTimeKind.Unspecified } date => date.ToString("O", CultureInfo.InvariantCulture),

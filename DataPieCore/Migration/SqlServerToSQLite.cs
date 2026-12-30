@@ -19,7 +19,7 @@ namespace DataPieCore
     }
 
     /// <summary>The table being copied, or the index being created once all rows were copied.</summary>
-    public sealed record SQLiteMigrationProgress(string Table, long RowsCopied, string Index = null);
+    public sealed record SQLiteMigrationProgress(string Table, long RowsCopied, string? Index = null);
 
     public static class SqlServerToSQLite
     {
@@ -30,12 +30,12 @@ namespace DataPieCore
         /// <param name="password">The password of the SQLite file, or null if it is not encrypted.</param>
         /// <param name="progress">Receives the number of rows copied so far.</param>
         /// <param name="issues">Receives the columns with numbers that could not be stored exactly.</param>
-        public static long CopySqlServerRowsToSQLiteDB(DbSchema schema, string sqlConnString, string sqlitePath, string password,
-            CancellationToken cancellation = default, Action<SQLiteMigrationProgress> progress = null, List<MigrationIssue> issues = null)
+        public static long CopySqlServerRowsToSQLiteDB(DbSchema schema, string sqlConnString, string sqlitePath, string? password,
+            CancellationToken cancellation = default, Action<SQLiteMigrationProgress>? progress = null, List<MigrationIssue>? issues = null)
         {
             ArgumentNullException.ThrowIfNull(schema);
             long rows = 0;
-            string currentTable = null;
+            string? currentTable = null;
             try
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -72,7 +72,7 @@ namespace DataPieCore
                         cancellation.ThrowIfCancellationRequested();
                         for (int i = 0; i < parameters.Length; i++)
                         {
-                            object value = reader.GetValue(i), stored = types[i] == DbType.Object ? value : StoredValue(value);
+                            object? value = reader.GetValue(i), stored = types[i] == DbType.Object ? value : StoredValue(value);
                             if (types[i] == DbType.Double && IsRounded(value, stored)) rounded[i]++;
                             parameters[i].Value = stored;
                         }
@@ -103,7 +103,7 @@ namespace DataPieCore
         }
 
         // SQLite has no types for decimals, times without a date, and times with a time zone.
-        private static object StoredValue(object value) => value switch
+        private static object? StoredValue(object value) => value switch
         {
             decimal number => (double)number,
             TimeSpan time => time.ToString("c", CultureInfo.InvariantCulture),
@@ -112,7 +112,7 @@ namespace DataPieCore
         };
 
         /// <summary>Whether a decimal lost digits. The reader returns decimals with more than 28 digits as text.</summary>
-        private static bool IsRounded(object value, object stored) => value switch
+        private static bool IsRounded(object value, object? stored) => value switch
         {
             // Most values have up to 15 digits, which a double always keeps. The other comparison is much slower.
             decimal exact => stored is double number && Math.Abs(number) < 7.9e28 && !HasFewDigits(exact)
@@ -137,7 +137,7 @@ namespace DataPieCore
         private static DbCommand InsertRow(TableStruct table, DbConnection connection, DbTransaction transaction)
         {
             var command = connection.Command($"INSERT INTO {QuoteSQLiteName(table.Name)} ({QuoteSQLiteNames(table.Columns.Select(column => column.Name))}) "
-                + $"VALUES ({string.Join(", ", table.Columns.Select((_, i) => "@p" + i))})", transaction, table.Columns.Select((_, i) => ("@p" + i, (object)null)).ToArray());
+                + $"VALUES ({string.Join(", ", table.Columns.Select((_, i) => "@p" + i))})", transaction, table.Columns.Select((_, i) => ("@p" + i, (object)DBNull.Value)).ToArray());
             for (int i = 0; i < table.Columns.Count; i++) command.Parameters[i].DbType = ParameterType(table.Columns[i].Type);
             command.Prepare();
             return command;
@@ -163,7 +163,7 @@ namespace DataPieCore
 
         /// <summary>Creates the SQLite file with the tables and, if wanted, the views that can be converted.</summary>
         /// <param name="password">The password of the SQLite file, or null if it is not encrypted.</param>
-        public static SQLiteMigrationResult CreateSQLiteDatabase(DbSchema schema, string sqlitePath, string password, bool createViews,
+        public static SQLiteMigrationResult CreateSQLiteDatabase(DbSchema schema, string sqlitePath, string? password, bool createViews,
             CancellationToken cancellation = default)
         {
             ArgumentNullException.ThrowIfNull(schema);
@@ -219,14 +219,14 @@ namespace DataPieCore
         /// Creates the indexes of the schema. Runs after the rows were copied, because filling tables with indexes is much slower.
         /// </summary>
         /// <returns>The number of indexes created. Those that differ or are missing are added to the issues.</returns>
-        public static int CreateIndexes(DbSchema schema, string sqlitePath, string password, List<MigrationIssue> issues,
-            Action<string> progress = null, CancellationToken cancellation = default)
+        public static int CreateIndexes(DbSchema schema, string sqlitePath, string? password, List<MigrationIssue> issues,
+            Action<string>? progress = null, CancellationToken cancellation = default)
         {
             using var connection = OpenSQLite(sqlitePath, password);
             return SQLiteIndexMigration.Create(connection, schema, issues, progress, cancellation);
         }
 
-        private static DbConnection OpenSQLite(string path, string password)
+        private static DbConnection OpenSQLite(string path, string? password)
         {
             var builder = new SQLiteConnectionStringBuilder { DataSource = path, Pooling = false, PageSize = 4096, UseUTF16Encoding = true };
             if (password != null) builder.Password = password;
@@ -288,7 +288,7 @@ namespace DataPieCore
         /// <summary>
         /// Converts a default value. Returns null if there is none, or if SQLite does not support it.
         /// </summary>
-        private static string ConvertDefault(Column column)
+        private static string? ConvertDefault(Column column)
         {
             string value = StripParentheses(column.Default ?? "");
             if (Regex.IsMatch(value, @"^[Nn]?'(?:''|[^'])*'$"))

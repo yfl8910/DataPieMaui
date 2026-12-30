@@ -244,7 +244,17 @@
     private async Task ExecuteEditorAsync() { var selected = await SelectionAsync(); await ExecuteTextAsync(selected?.Text, selected?.Start); }
     private async Task BatchEditorAsync() => await Context.Batches.RunAsync(await SelectedTextAsync() ?? Form.Sql, L);
     private async Task ExplainEditorAsync() => await ExplainTextAsync(await SelectedTextAsync());
-    private Task<SqlCodeEditor.Selection?> SelectionAsync() => editor?.SelectionAsync() ?? Task.FromResult<SqlCodeEditor.Selection?>(null);
+    private async Task<SqlCodeEditor.Selection?> SelectionAsync()
+    {
+        if (editor == null) return null;
+        try { return await editor.SelectionAsync(); }
+        catch (OperationCanceledException)
+        {
+            // The canceled event handler ends here. Running everything instead could change more than intended.
+            State.SetStatus("The selected SQL could not be read. Nothing was run.", "无法读取选中的 SQL，没有执行任何操作。");
+            throw;
+        }
+    }
     private async Task<string?> SelectedTextAsync() => (await SelectionAsync())?.Text;
     private async Task OpenSavedSqlAsync() => await UseSavedSqlAsync(await SelectedTextAsync());
     public async Task UseSavedSqlAsync(string? selection)

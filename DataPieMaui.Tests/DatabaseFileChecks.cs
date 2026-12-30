@@ -113,7 +113,7 @@ internal static class DatabaseFileChecks
             string secret = Create("compact-secret.db", "p1"); Scalar(secret, "DELETE FROM A"); long size = SQLiteCompaction.Measure(secret).Size; SQLiteCompaction.Run(secret); Check(SQLiteCompaction.Measure(secret) is var now && now.Free == 0 && now.Size < size / 5, "Encrypted file was not compacted");
         });
 
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } server)
+        if (TestServer.Connection() is { Length: > 0 } server)
             await test("A SQL Server plan is shown without running the SQL", () =>
             {
                 using var setup = new Microsoft.Data.SqlClient.SqlConnection(server); setup.Open();
@@ -139,7 +139,7 @@ internal static class DatabaseFileChecks
                 return Task.CompletedTask;
             });
 
-        if (Environment.GetEnvironmentVariable("DATAPIE_TEST_SQLSERVER") is { Length: > 0 } logServer)
+        if (TestServer.Connection() is { Length: > 0 } logServer)
             await test("A SQL Server log is shrunk after changing the recovery model", async () =>
             {
                 using var setup = new Microsoft.Data.SqlClient.SqlConnection(logServer); setup.Open();

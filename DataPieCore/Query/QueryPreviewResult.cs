@@ -16,7 +16,7 @@ public sealed class QueryPreviewResult
     private readonly string[] columns;
     private readonly Type[] types;
     private readonly object[][] rows;
-    private readonly bool[] times;
+    private readonly bool[]? times;
     public int RowCount => rows.Length;
     public int ColumnCount => columns.Length;
     public bool Truncated { get; }
@@ -34,7 +34,7 @@ public sealed class QueryPreviewResult
     public string FormatGridCell(int row, int column)
         => ShortGridText(rows[row][column]) ?? FormatDisplayCell(row, column);
 
-    public static string ShortGridText(object value) => value switch
+    public static string? ShortGridText(object value) => value switch
     {
         byte[] bytes when bytes.Length > 128 => Convert.ToHexString(bytes.AsSpan(0, 128)) + "…",
         string text when text.Length > 512 => text[..(char.IsHighSurrogate(text[511]) ? 511 : 512)] + "…",
@@ -65,12 +65,12 @@ public sealed class QueryPreviewResult
     private static double? Number(object value) => value is string text
         ? double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null
         : value is IConvertible and not (DateTime or bool) ? Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture) : null;
-    private QueryPreviewResult(string[] columns, Type[] types, object[][] rows, bool truncated, bool[] times, int totalColumns, bool valuesShortened)
+    private QueryPreviewResult(string[] columns, Type[] types, object[][] rows, bool truncated, bool[]? times, int totalColumns, bool valuesShortened)
     {
         this.times = times; this.columns = columns; this.types = types; this.rows = rows; Truncated = truncated;
         TotalColumns = totalColumns; ValuesShortened = valuesShortened;
     }
-    internal static QueryPreviewResult FromRows(string[] columns, Type[] types, IEnumerable<object[]> rows, bool truncated, bool[] times = null,
+    internal static QueryPreviewResult FromRows(string[] columns, Type[] types, IEnumerable<object[]> rows, bool truncated, bool[]? times = null,
         int? totalColumns = null, bool valuesShortened = false)
         => new(columns, types, rows.ToArray(), truncated, times, totalColumns ?? columns.Length, valuesShortened);
 
@@ -84,12 +84,13 @@ public sealed class QueryPreviewResult
 
     private sealed record BinaryPrefix(byte[] Bytes);
 
-    internal static object BoundValue(object value, ref bool shortened)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
+    internal static object? BoundValue(object? value, ref bool shortened)
     {
         if (value is string text && text.Length > PreviewCharacters)
         {
             shortened = true;
-            return ShortGridText(text);
+            return ShortGridText(text)!;
         }
         if (value is byte[] bytes && bytes.Length > PreviewBytes)
         {
@@ -136,8 +137,8 @@ public sealed class QueryPreviewResult
         bool shortened = false;
         var streamText = sequentialSqlServer ? Enumerable.Range(0, visible).Select(i => types[i] == typeof(string)
             && reader.GetDataTypeName(i) is "varchar" or "nvarchar" or "char" or "nchar" or "text" or "ntext").ToArray() : null;
-        byte[] binaryBuffer = null;
-        char[] textBuffer = null;
+        byte[]? binaryBuffer = null;
+        char[]? textBuffer = null;
         var rows = new List<object[]>(Math.Min(limit, 1000));
         while (rows.Count < limit && reader.Read())
         {
@@ -163,7 +164,7 @@ public sealed class QueryPreviewResult
                     var value = reader.GetValue(i) ?? DBNull.Value;
                     if (bounded) value = BoundValue(value, ref shortened);
                     // Some providers report object metadata for dynamically typed blobs.
-                    values[i] = value is byte[] binary ? binary.Clone() : value;
+                    values[i] = value is byte[] binary ? binary.Clone() : value!;
                     continue;
                 }
                 if (reader.IsDBNull(i)) { values[i] = DBNull.Value; continue; }

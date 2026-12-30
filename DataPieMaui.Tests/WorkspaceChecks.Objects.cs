@@ -273,7 +273,7 @@ internal static partial class WorkspaceChecks
                     await Task.WhenAll(preview, export).WaitAsync(TimeSpan.FromSeconds(10));
                 });
                 Check(File.Exists(output) && workspace.Context.State.Status.Contains(output), "Schema export or output path missing");
-                using var exported = MiniExcelLibs.MiniExcel.QueryAsDataTable(output, useHeaderRow: true);
+                using var exported = TestWorkbook.Load(output, useHeaderRow: true);
                 Check(exported.Rows.Count == 2 && Convert.ToString(exported.Rows[0]["Name"]) == "imported", "Schema export did not contain imported rows");
             }
             finally { desktop.Save = previousSave; }
