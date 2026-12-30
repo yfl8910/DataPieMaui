@@ -34,6 +34,7 @@ public sealed class WorkspaceContext
     public ServerToolsService ServerTools { get; }
     public ProcedureActionService ProcedureActions { get; }
     public ExportService Exporting { get; }
+    internal ExportPlanService ExportPlans { get; }
     public SqlHistoryService SqlHistory { get; }
     public SavedSqlService SavedSql { get; }
     public SqlRunService SqlRuns { get; }
@@ -66,6 +67,7 @@ public sealed class WorkspaceContext
         Batches = new BatchedChangeService(this);
         ProcedureActions = new ProcedureActionService(this);
         Exporting = new ExportService(this);
+        ExportPlans = new ExportPlanService(this, Exporting);
         SavedSql = new SavedSqlService(this);
         SqlHistory = new SqlHistoryService(this);
         SqlRuns = new SqlRunService(this);
@@ -105,7 +107,7 @@ public sealed class WorkspaceContext
         var settings = Exports.Where(_ => preserveSelection).ToDictionary(x => (x.Kind, x.Schema, x.Name), x => x.Export);
         // Fields may have changed.
         foreach (var item in settings.Values) item.Available = null;
-        if (!preserveSelection) Exporting.Reset();
+        if (!preserveSelection) ExportPlans.Reset();
         bool sqlite = Database.Connection!.DatabaseType == DatabaseTypes.SQLite;
         Exports.Clear();
         Exports.AddRange(Database.Schema!.Tables.Select(table => new SelectableObject(table.Name, "Table")

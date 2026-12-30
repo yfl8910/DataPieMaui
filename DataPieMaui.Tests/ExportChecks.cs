@@ -82,7 +82,7 @@ internal static class ExportChecks
         {
             var context = new WorkspaceController(desktop, store).Context;
             await context.Database.ConnectAsync(new("SQLITE", connection, "Shop")); context.State.DatabaseType = "SQLITE"; context.LoadExportObjects(false);
-            await context.Exporting.LoadPlansAsync();
+            await context.ExportPlans.LoadPlansAsync();
             return context;
         }
         async Task<WorkspaceDialog> Dialog(WorkspaceContext context)
@@ -110,15 +110,15 @@ internal static class ExportChecks
                 desktop.Save = query; await context.Preview.ExportAsync(context.Results, context.Results.Current!, csv: false);
                 TableEditorSession.Open(connection, "SQLITE", "", "Orders").ExportExcel(edited, context.Form.ExportStyle);
                 Check(new[] { table, query, edited }.All(path => Formatted(path) == formatted), mode + " was not applied to all exports");
-                context.Exporting.Begin(); Check(context.Exporting.Output.Engine == context.Form.ExcelExportMode && !context.Exporting.HasUnsavedSettings, "Custom export did not start with the chosen writer");
+                context.ExportPlans.Begin(); Check(context.Exporting.Output.Engine == context.Form.ExcelExportMode && !context.ExportPlans.HasUnsavedSettings, "Custom export did not start with the chosen writer");
             }
             // A plan saved before styles existed is compact.
             Check(System.Text.Json.JsonSerializer.Deserialize<ExportOutput>("{\"Engine\":\"formatted\"}")!.Style == ExcelStyle.Compact, "Older plan");
             var styles = new List<ExcelStyle>(); context.Form.ExcelStyleChanged += styles.Add;
             context.Form.ExcelStyle = ExcelStyle.Grid; Check(context.Form.ExportStyle == null, "A plain export got a style");
             context.Form.ExcelExportMode = "formatted"; saved.RemoveAt(saved.Count - 1); Check(context.Form.ExportStyle == ExcelStyle.Grid, "The style is not used");
-            context.Exporting.Begin(); Check(context.Exporting.Output.Style == ExcelStyle.Grid && !context.Exporting.HasUnsavedSettings, "Custom export did not start with the chosen style");
-            context.Exporting.Output.Style = ExcelStyle.Report; context.Exporting.Begin(); Check(context.Form.ExcelStyle == ExcelStyle.Grid, "Custom export changed the remembered style");
+            context.ExportPlans.Begin(); Check(context.Exporting.Output.Style == ExcelStyle.Grid && !context.ExportPlans.HasUnsavedSettings, "Custom export did not start with the chosen style");
+            context.Exporting.Output.Style = ExcelStyle.Report; context.ExportPlans.Begin(); Check(context.Form.ExcelStyle == ExcelStyle.Grid, "Custom export changed the remembered style");
             context.Form.ExcelStyle = (ExcelStyle)9; Check(styles.SequenceEqual([ExcelStyle.Grid, ExcelStyle.Compact]), "Styles were not reported for saving");
             Check(saved.SequenceEqual(["formatted", "mini", "standard"]), "The writer was not reported for saving: " + string.Join(",", saved));
             desktop.Save = null;
@@ -194,77 +194,77 @@ internal static class ExportChecks
         });
         await test("Export plans restore objects, settings and output, and report missing objects", async () =>
         {
-            var context = await Open(); var export = context.Exporting;
-            Check(export.Plans.Count == 0, "Unexpected plan");
+            var context = await Open(); var export = context.Exporting; var plans = context.ExportPlans;
+            Check(plans.Plans.Count == 0, "Unexpected plan");
             foreach (string name in new[] { "Orders", "Mixed" }) Item(context, name).Selected = true;
             Item(context, "Orders").Export = new() { Columns = ["Id", "Day"], FilterColumn = "Day", Operation = "LastMonth", Rows = 100 };
             export.Output.Csv = true; export.Output.Folder = output; export.Output.Separator = "\t"; export.Output.ItemName = "{name}_{date}";
-            Check(await export.SavePlanAsync(" 月报 ") && export.PlanId > 0, "Plan was not saved");
+            Check(await plans.SavePlanAsync(" 月报 ") && plans.PlanId > 0, "Plan was not saved");
             await context.RefreshSchemaAsync();
             Check(Item(context, "Orders") is { Selected: true, Export.Rows: 100 }, "Refreshing objects lost the export settings");
             Execute("DROP TABLE Mixed");
-            context = await Open(); export = context.Exporting;
-            Check(export.Plans.Single().Name == "月报" && !context.Exports.Any(x => x.Selected), "Plan was not listed after a restart");
-            Check(await export.SelectPlanAsync(export.Plans[0].Id) && !export.IsPlanModified, "Plan opened with changes or an unnecessary question");
+            context = await Open(); export = context.Exporting; plans = context.ExportPlans;
+            Check(plans.Plans.Single().Name == "月报" && !context.Exports.Any(x => x.Selected), "Plan was not listed after a restart");
+            Check(await plans.SelectPlanAsync(plans.Plans[0].Id) && !plans.IsPlanModified, "Plan opened with changes or an unnecessary question");
             Check(context.Exports.Count(x => x.Selected) == 1 && Item(context, "Orders").Export is { Columns: ["Id", "Day"], FilterColumn: "Day", Operation: "LastMonth", Rows: 100 }
-                && export.Output is { Csv: true, Separator: "\t", ItemName: "{name}_{date}" } && export.Output.Folder == output && export.Missing.SequenceEqual(["Mixed"]), "Plan was not restored");
+                && export.Output is { Csv: true, Separator: "\t", ItemName: "{name}_{date}" } && export.Output.Folder == output && plans.Missing.SequenceEqual(["Mixed"]), "Plan was not restored");
             // Editing the page must not change the stored plan.
             async Task<bool> Choose(int id, string title, bool accept)
             {
-                var choosing = export.SelectPlanAsync(id);
+                var choosing = plans.SelectPlanAsync(id);
                 Check((await Dialog(context)).Title == title, "Wrong question: " + context.Dialogs.Current!.Title); context.Dialogs.Complete(accept);
                 return await choosing;
             }
-            int monthly = export.PlanId;
-            Check(await export.SavePlanAsync("Second") && export.Plans.Count == 2 && !export.IsPlanModified, "Save as failed"); int second = export.PlanId;
-            export.Output.Separator = ";"; Item(context, "Orders").Export.Rows = 5; Check(export.IsPlanModified, "Change was not noticed");
-            Check(!await Choose(monthly, "Discard changes", false) && export.PlanId == second && Item(context, "Orders").Export.Rows == 5, "Declining lost the unsaved changes");
+            int monthly = plans.PlanId;
+            Check(await plans.SavePlanAsync("Second") && plans.Plans.Count == 2 && !plans.IsPlanModified, "Save as failed"); int second = plans.PlanId;
+            export.Output.Separator = ";"; Item(context, "Orders").Export.Rows = 5; Check(plans.IsPlanModified, "Change was not noticed");
+            Check(!await Choose(monthly, "Discard changes", false) && plans.PlanId == second && Item(context, "Orders").Export.Rows == 5, "Declining lost the unsaved changes");
             Check(await Choose(monthly, "Discard changes", true) && export.Output.Separator == "\t" && Item(context, "Orders").Export.Rows == 100, "Unsaved edits changed the plan");
-            Check(await export.SelectPlanAsync(second) && !export.IsPlanModified, "Switching unchanged plans failed"); Item(context, "Orders").Export.Rows = 5;
-            Check(!await Choose(0, "Discard changes", false) && export.PlanId == second && Item(context, "Orders") is { Selected: true, Export.Rows: 5 }, "Declining to leave a plan lost the changes");
-            bool Empty() => export.PlanId == 0 && !context.Exports.Any(x => x.Selected || !x.Export.IsDefault) && export.Output is { Csv: false, Folder: "", ItemName: "" };
+            Check(await plans.SelectPlanAsync(second) && !plans.IsPlanModified, "Switching unchanged plans failed"); Item(context, "Orders").Export.Rows = 5;
+            Check(!await Choose(0, "Discard changes", false) && plans.PlanId == second && Item(context, "Orders") is { Selected: true, Export.Rows: 5 }, "Declining to leave a plan lost the changes");
+            bool Empty() => plans.PlanId == 0 && !context.Exports.Any(x => x.Selected || !x.Export.IsDefault) && export.Output is { Csv: false, Folder: "", ItemName: "" };
             Check(await Choose(0, "Discard changes", true) && Empty(), "Leaving a changed plan kept its objects or settings");
-            Check(await export.SelectPlanAsync(second) && await export.SelectPlanAsync(0) && Empty(), "Leaving an unchanged plan kept its objects or settings");
+            Check(await plans.SelectPlanAsync(second) && await plans.SelectPlanAsync(0) && Empty(), "Leaving an unchanged plan kept its objects or settings");
             Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 5;
-            Check(!await Choose(monthly, "Replace selection", false) && export.PlanId == 0 && Item(context, "Orders").Export.Rows == 5, "Declining replaced the selection");
-            Check(await Choose(second, "Replace selection", true), "Plan was not opened"); var removing = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await removing;
+            Check(!await Choose(monthly, "Replace selection", false) && plans.PlanId == 0 && Item(context, "Orders").Export.Rows == 5, "Declining replaced the selection");
+            Check(await Choose(second, "Replace selection", true), "Plan was not opened"); var removing = plans.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await removing;
             foreach (var item in context.Exports) item.Selected = item.Name == "Words";
-            var saving = export.SavePlanAsync("月报"); await Dialog(context); context.Dialogs.Complete(false); Check(!await saving && export.Plans[0].Plan.Items.Any(x => x.Name == "Orders"), "Declined replacement changed the plan");
+            var saving = plans.SavePlanAsync("月报"); await Dialog(context); context.Dialogs.Complete(false); Check(!await saving && plans.Plans[0].Plan.Items.Any(x => x.Name == "Orders"), "Declined replacement changed the plan");
 
             var other = new WorkspaceController(desktop, store).Context; string otherPath = Path.Combine(root, "other.db"); File.Copy(path, otherPath);
-            await other.Database.ConnectAsync(new("SQLITE", new DBConfig { ProviderName = "SQLITE", DataBase = otherPath }.GetConstring(), "Other")); await other.Exporting.LoadPlansAsync();
-            Check(other.Exporting.Plans.Count == 0, "Plan was offered for another database");
+            await other.Database.ConnectAsync(new("SQLITE", new DBConfig { ProviderName = "SQLITE", DataBase = otherPath }.GetConstring(), "Other")); await other.ExportPlans.LoadPlansAsync();
+            Check(other.ExportPlans.Plans.Count == 0, "Plan was offered for another database");
 
             foreach (var item in context.Exports) item.Selected = false;
-            await export.SelectPlanAsync(export.Plans[0].Id); var deleting = export.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await deleting;
-            Check(export.Plans.Count == 0 && Empty(), "Plan was not deleted or its objects were kept");
+            await plans.SelectPlanAsync(plans.Plans[0].Id); var deleting = plans.DeletePlanAsync(); await Dialog(context); context.Dialogs.Complete(true); await deleting;
+            Check(plans.Plans.Count == 0 && Empty(), "Plan was not deleted or its objects were kept");
         });
         await test("Closing a custom export clears its objects and settings and asks only when something would be lost", async () =>
         {
-            var context = await Open(); var export = context.Exporting; desktop.Folder = output;
-            bool Cleared() => context.Exports.All(x => !x.Selected && x.Export.IsDefault) && export.Output is { Csv: false, Separate: false, Folder: "", FileName: "", ItemName: "" } && export.PlanId == 0 && export.Files.Count == 0;
+            var context = await Open(); var export = context.Exporting; var plans = context.ExportPlans; desktop.Folder = output;
+            bool Cleared() => context.Exports.All(x => !x.Selected && x.Export.IsDefault) && export.Output is { Csv: false, Separate: false, Folder: "", FileName: "", ItemName: "" } && plans.PlanId == 0 && export.Files.Count == 0;
             async Task<bool> Asked(bool accept)
             {
-                var closing = export.CloseAsync(); var dialog = await Dialog(context);
+                var closing = plans.CloseAsync(); var dialog = await Dialog(context);
                 Check(dialog.Title == "Close custom export" && dialog.ChineseCancel == "继续编辑", "Wrong question"); context.Dialogs.Complete(accept); return await closing;
             }
             Item(context, "Orders").Selected = Item(context, "Totals").Selected = true;
-            Check(await export.CloseAsync() && Cleared(), "A plain selection was kept or needed a confirmation");
+            Check(await plans.CloseAsync() && Cleared(), "A plain selection was kept or needed a confirmation");
             Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 2; export.Output.Csv = true;
             Check(!await Asked(false) && Item(context, "Orders") is { Selected: true, Export.Rows: 2 } && export.Output.Csv, "Continuing lost the settings");
             Check(await Asked(true) && Cleared(), "Settings were not cleared");
             export.Output.FileName = "x"; Check(await Asked(true) && Cleared(), "A changed file name was not noticed");
             // Exported settings are not lost work.
             Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 2; export.Output.Csv = true; export.Output.ItemName = "close"; await export.ExportAsync();
-            Check(export.Files.Count == 1 && await export.CloseAsync() && Cleared() && File.Exists(Path.Combine(output, "close.csv")), "Closing after an export failed");
+            Check(export.Files.Count == 1 && await plans.CloseAsync() && Cleared() && File.Exists(Path.Combine(output, "close.csv")), "Closing after an export failed");
             // A saved plan stays available.
-            Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 2; Check(await export.SavePlanAsync("Close"), "Plan was not saved"); int id = export.PlanId;
-            Check(await export.CloseAsync() && Cleared() && export.Plans.Any(p => p.Id == id), "Closing an unchanged plan failed");
-            await export.SelectPlanAsync(id); Check(Item(context, "Orders").Export.Rows == 2, "Closing changed the saved plan"); Item(context, "Orders").Export.Rows = 3;
-            Check(!await Asked(false) && export.PlanId == id && await Asked(true) && Cleared(), "Changed plan was closed without asking");
-            context.State.Busy = true; Check(!await export.CloseAsync(), "Closed during an operation"); context.State.Busy = false;
+            Item(context, "Orders").Selected = true; Item(context, "Orders").Export.Rows = 2; Check(await plans.SavePlanAsync("Close"), "Plan was not saved"); int id = plans.PlanId;
+            Check(await plans.CloseAsync() && Cleared() && plans.Plans.Any(p => p.Id == id), "Closing an unchanged plan failed");
+            await plans.SelectPlanAsync(id); Check(Item(context, "Orders").Export.Rows == 2, "Closing changed the saved plan"); Item(context, "Orders").Export.Rows = 3;
+            Check(!await Asked(false) && plans.PlanId == id && await Asked(true) && Cleared(), "Changed plan was closed without asking");
+            context.State.Busy = true; Check(!await plans.CloseAsync(), "Closed during an operation"); context.State.Busy = false;
         });
-        await test("Objects can be added inside the custom export window", async () =>
+        await test("The custom export window adds objects and saves and restores plans", async () =>
         {
             var controller = new WorkspaceController(desktop, store); var context = controller.Context;
             await context.Database.ConnectAsync(new("SQLITE", connection, "Shop")); context.State.DatabaseType = "SQLITE"; context.LoadExportObjects(false);
@@ -281,9 +281,18 @@ internal static class ExportChecks
                 await renderer.Fire(id, "data-pick", "Totals", "onchange", new ChangeEventArgs { Value = true });
                 await renderer.Fire(id, "data-pick-done", "True", "onclick", click);
                 Check(context.Exports.Where(x => x.Selected).Select(x => x.Name).SequenceEqual(["Orders", "Totals"]), "Objects were not added");
+                await renderer.Fire(id, "data-new-plan", "True", "onclick", click);
+                await renderer.Fire(id, "data-plan-name", "True", "oninput", new ChangeEventArgs { Value = "Window plan" });
+                await renderer.Fire(id, "class", "export-plan-name", "onsubmit", EventArgs.Empty);
+                int planId = context.ExportPlans.CurrentPlan is { Name: "Window plan" } saved ? saved.Id : 0;
+                Check(planId > 0, "The dialog did not save its selected objects as a plan");
                 await renderer.Fire(id, "data-dismiss", "True", "onclick", click);
                 bool open = true; try { await renderer.Fire(id, "data-add-objects", "True", "onclick", click); } catch (Exception ex) when (ex.Message.StartsWith("Missing event")) { open = false; }
                 Check(!open && !context.Exports.Any(x => x.Selected), "The window did not close or kept its selection");
+                await renderer.Fire(id, "data-custom-export", "True", "onclick", click);
+                await renderer.Fire(id, "id", "export-plan", "onchange", new ChangeEventArgs { Value = planId.ToString() });
+                Check(context.ExportPlans.CurrentPlan?.Id == planId && context.Exports.Where(x => x.Selected).Select(x => x.Name).SequenceEqual(["Orders", "Totals"]),
+                    "Reopening the saved plan did not restore the selection");
             });
         });
     }

@@ -102,9 +102,9 @@
     {
         <div class="export-heading" tabindex="-1" @ref="panel" @key="Service">
             <h2 id="export-dialog-title">@L("Custom export", "自定义导出")</h2>
-            <select id="export-plan" @key="planChoice" aria-label="@L("Export plan", "导出方案")" value="@Service.PlanId" disabled="@IsOperationRunning" @onchange="ChoosePlanAsync">
-                <option value="0">@(Service.Plans.Count == 0 ? L("No saved plans", "还没有方案") : L("No plan", "不使用方案"))</option>
-                @foreach (var plan in Service.Plans) { <option value="@plan.Id">@plan.Name</option> }
+            <select id="export-plan" @key="planChoice" aria-label="@L("Export plan", "导出方案")" value="@PlanService.PlanId" disabled="@IsOperationRunning" @onchange="ChoosePlanAsync">
+                <option value="0">@(PlanService.Plans.Count == 0 ? L("No saved plans", "还没有方案") : L("No plan", "不使用方案"))</option>
+                @foreach (var plan in PlanService.Plans) { <option value="@plan.Id">@plan.Name</option> }
             </select>
             @if (CurrentPlan != null && !IsOperationRunning)
             {
@@ -112,14 +112,14 @@
                     <summary aria-label="@L("Plan actions", "方案操作")">@L("More", "更多")<span class="more-chevron" aria-hidden="true"></span></summary>
                     <div>
                         <button data-save-as disabled="@(items.Count == 0)" @onclick="@(() => planName = "")">@L("Save as…", "另存为…")</button>
-                        <button data-delete-plan class="danger" @onclick="Service.DeletePlanAsync">@L("Delete plan", "删除方案")</button>
+                        <button data-delete-plan class="danger" @onclick="PlanService.DeletePlanAsync">@L("Delete plan", "删除方案")</button>
                     </div>
                 </details>
             }
         </div>
-        @if (Service.Missing.Count > 0)
+        @if (PlanService.Missing.Count > 0)
         {
-            <div class="callout danger" role="status">@L("Not in this database any more, skipped: ", "以下对象已不存在，已跳过：")@string.Join(L(", ", "、"), Service.Missing)</div>
+            <div class="callout danger" role="status">@L("Not in this database any more, skipped: ", "以下对象已不存在，已跳过：")@string.Join(L(", ", "、"), PlanService.Missing)</div>
         }
         <div class="export-items" role="group" aria-label="@L("Selected objects", "已选对象")">
             @if (items.Count == 0) { <p class="empty">@L("Add tables or views, or choose a plan above.", "请添加表或视图，或在上方选择方案。")</p> }
@@ -209,9 +209,9 @@
             {
                 <button data-new-plan disabled="@(items.Count == 0 || IsOperationRunning)" @onclick="@(() => planName = "")">@L("Save as plan", "保存为方案")</button>
             }
-            else if (Service.IsPlanModified || Service.Missing.Count > 0)
+            else if (PlanService.IsPlanModified || PlanService.Missing.Count > 0)
             {
-                <button data-save-changes disabled="@(items.Count == 0 || IsOperationRunning)" @onclick="() => Service.SavePlanAsync(plan.Name)">@L("Save changes", "保存修改")</button>
+                <button data-save-changes disabled="@(items.Count == 0 || IsOperationRunning)" @onclick="() => PlanService.SavePlanAsync(plan.Name)">@L("Save changes", "保存修改")</button>
             }
             <span class="muted" role="status">@(IsOperationRunning ? L(State.Status, State.ChineseStatus ?? State.Status) : "")</span>
             @if (Context.Operations.CanCancel) { <button class="danger" data-cancel-export @onclick="Context.Operations.Cancel">@L(Context.Operations.CancelText.English, Context.Operations.CancelText.Chinese)</button> }
@@ -224,6 +224,7 @@
 @code {
     [Parameter] public EventCallback OnClose { get; set; }
     private ExportService Service => Context.Exporting;
+    private ExportPlanService PlanService => Context.ExportPlans;
     private SelectableObject? open;
     private ExportException? settingsError;
     private string fieldSearch = "";
@@ -234,14 +235,20 @@
     private int planChoice;
     private ElementReference panel;
     private bool focusPanel, fallback;
-    private SavedExportPlan? CurrentPlan => Service.Plans.FirstOrDefault(p => p.Id == Service.PlanId);
+    private SavedExportPlan? CurrentPlan => PlanService.CurrentPlan;
     // Show the options without a click when one of them is not the default.
     private bool MoreOptions => moreOptions ?? (Service.Output.Csv ? Service.Output is not { Encoding: "utf-8", Separator: "," } : Service.Output.Engine != "standard");
     private string FileName => Service.Output.OnePerObject ? Service.Output.ItemName : Service.Output.FileName;
     private string DefaultName => Service.Output.OnePerObject ? L("{name}", "{名称}") : Database.Connection?.DisplayName + L("_{date}", "_{日期}");
     private string EffectiveName => string.IsNullOrWhiteSpace(FileName) ? DefaultName : FileName;
     private bool HasDate => EffectiveName.Contains("{date}") || EffectiveName.Contains("{日期}");
-    protected override Task OnInitializedAsync() { Context.Changed += Refresh; Service.DialogOpen = true; Service.Begin(); return Service.LoadPlansAsync(); }
+    protected override Task OnInitializedAsync()
+    {
+        Context.Changed += Refresh;
+        Service.DialogOpen = true;
+        PlanService.Begin();
+        return PlanService.LoadPlansAsync();
+    }
     public void Dispose() { Context.Changed -= Refresh; Service.DialogOpen = false; }
     // The page does not re-render the dialog while an export reports its progress.
     private void Refresh() => _ = InvokeAsync(StateHasChanged);
@@ -260,7 +267,7 @@
     }
     private async Task CloseAsync()
     {
-        if (!IsOperationRunning && await Service.CloseAsync()) await OnClose.InvokeAsync();
+        if (!IsOperationRunning && await PlanService.CloseAsync()) await OnClose.InvokeAsync();
     }
     private void StartPicking() { picking = true; pickSearch = ""; focusPanel = true; }
     private void FinishPicking() { picking = false; focusPanel = true; }
@@ -290,13 +297,13 @@
     private async Task ChoosePlanAsync(ChangeEventArgs e)
     {
         planName = null;
-        if (await Service.SelectPlanAsync(int.Parse((string)e.Value!))) moreOptions = null;
+        if (await PlanService.SelectPlanAsync(int.Parse((string)e.Value!))) moreOptions = null;
         // A new element shows the current plan again after a declined choice.
         planChoice++; focusPanel = true;
     }
     private async Task SaveNewPlanAsync()
     {
-        if (await Service.SavePlanAsync(planName ?? "")) planName = null;
+        if (await PlanService.SavePlanAsync(planName ?? "")) planName = null;
     }
     private Task BrowseAsync() => RunAsync("Select folder", async watch =>
     {

@@ -69,7 +69,7 @@ internal static class CancelTransferChecks
                     if (mode == "csv") { await Until(() => context.Dialogs.Current != null, "Replacing was not asked"); context.Dialogs.Complete(true); }
                     await Stop(context, run, $"Batch {mode} {name}", () => context.State.Status.StartsWith("Writing ")); Clean($"Batch {mode} {name}");
 
-                    var export = context.Exporting; export.Begin(); export.Output.Folder = folder; export.Output.Csv = mode == "csv"; if (mode != "csv") export.Output.Engine = mode;
+                    var export = context.Exporting; context.ExportPlans.Begin(); export.Output.Folder = folder; export.Output.Csv = mode == "csv"; if (mode != "csv") export.Output.Engine = mode;
                     export.Output.Separate = mode == "mini"; export.Output.FileName = "old";
                     foreach (var item in context.Exports) item.Selected = item.Name == "Items" || item.Name == name;
                     run = export.ExportAsync();
