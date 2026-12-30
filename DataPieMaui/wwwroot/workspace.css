@@ -328,6 +328,11 @@ details[open] > summary > .more-chevron { transform:rotate(225deg) translate(-1p
 .selection-details { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .selection-details ol { margin: 8px 0 0; padding-inline-start: 22px; }
 .selection-details summary { cursor: pointer; color: var(--text-soft); }
+.selection-details .run-order { max-height: 26vh; overflow: auto; padding-inline-start: 36px; }
+.run-order > li > div { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 0; }
+.run-order span { flex: 1; min-width: 0; margin-right: 12px; }
+.run-order button { flex: none; min-height: 28px; padding: 2px 9px; }
+.run-order-sort { min-height: 30px; margin-top: 6px; padding: 4px 12px; font-size: 13px; }
 .import-workflow { max-width: 960px; }
 .import-target-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 20px; }
 .import-target-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }

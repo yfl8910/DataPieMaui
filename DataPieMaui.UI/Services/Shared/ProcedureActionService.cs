@@ -72,8 +72,12 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
         var names = selected.Select(p => Type == DatabaseTypes.SqlServer ? SqlServerDbAccess.QualifiedProcedureName(p) : p.Name).ToArray();
         if (names.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");
         string displayNames = string.Join(", ", selected.Select(p => p.DisplayName));
-        if (!await Dialogs.ConfirmAsync("Run stored procedures", $"Run {displayNames} in {State.Connection}? They may modify data.", "Run",
-            "运行存储过程", $"在 {State.Connection} 中运行 {displayNames} 吗？这些过程可能修改数据。", "运行")) return;
+        string steps = string.Concat(selected.Select((p, index) => $"{Environment.NewLine}{index + 1}. {p.DisplayName}"));
+        bool several = selected.Length > 1;
+        if (!await Dialogs.ConfirmAsync("Run stored procedures",
+            several ? $"Run these {selected.Length} procedures in {State.Connection} in this order? They may modify data. If one fails, the rest do not run.{steps}" : $"Run {displayNames} in {State.Connection}? They may modify data.", "Run",
+            "运行存储过程",
+            several ? $"在 {State.Connection} 中按以下顺序运行这 {selected.Length} 个存储过程吗？这些过程可能修改数据；如果某个过程失败，后面的不再执行。{steps}" : $"在 {State.Connection} 中运行 {displayNames} 吗？这些过程可能修改数据。", "运行")) return;
         watch.Start();
         bool sqlite = Type == DatabaseTypes.SQLite;
         // One procedure can be named in the message; several are listed in a window.

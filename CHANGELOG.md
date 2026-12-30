@@ -11,6 +11,7 @@ Changes since 3.1.0, to be included in the next version.
 - Imports no longer start with the first table selected, to avoid importing into the wrong one. All pages sort tables by schema and name.
 - The connection list marks the current connection. Status messages are cleared when you change pages.
 - **Clear data** moved from **More** to above the table. The **Stored procedures** page can be searched, shows the number of procedures on each tab, and opens the tab that has any.
+- The execution order of several selected procedures can be changed. They run in the order you select them; move them up, down, or to the top, or sort them by name. The confirmation lists them in order.
 - Definitions of views and procedures can be edited from the **Database objects** page. If a SQL Server definition has no schema name, saving adds it instead of refusing.
 - The Up and Down keys go through the object and table lists.
 - The window remembers its size, its place and whether it was maximized. The first time it opens in the middle of the screen, no longer partly hidden by the taskbar.

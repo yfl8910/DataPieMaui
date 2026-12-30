@@ -25,7 +25,7 @@
     @if (!ParameterizedTab)
     {
         // Selected procedures run even when the search hides them.
-        var selected = TabProcedures.Where(item => item.Selected).ToArray();
+        var selected = SelectedProcedures;
         <div class="selection-toolbar">
             <div class="selection-details">
                 @if (selected.Length == 0)
@@ -35,10 +35,27 @@
                 else
                 {
                     <strong role="status">@L($"Selected: {selected.Length:N0}", $"已选 {selected.Length:N0} 项")</strong>
-                    <details>
-                        <summary>@L("Review execution order", "查看执行顺序")</summary>
-                        <ol>@foreach (var item in selected) { <li>@item.DisplayName</li> }</ol>
-                    </details>
+                    @if (selected.Length > 1)
+                    {
+                        <details open>
+                            <summary>@L("Execution order", "执行顺序")</summary>
+                            <ol class="run-order">
+                                @for (int i = 0; i < selected.Length; i++)
+                                {
+                                    var item = selected[i];
+                                    <li @key="item">
+                                        <div>
+                                            <span>@item.DisplayName</span>
+                                            <button disabled="@(i == 0 || IsOperationRunning)" title="@L("Move to top", "移到最前")" aria-label="@L($"Move to top: {item.DisplayName}", $"移到最前：{item.DisplayName}")" @onclick="() => MoveFirst(item)">⤒</button>
+                                            <button disabled="@(i == 0 || IsOperationRunning)" title="@L("Move up", "上移")" aria-label="@L($"Move up: {item.DisplayName}", $"上移：{item.DisplayName}")" @onclick="() => Move(item, -1)">↑</button>
+                                            <button disabled="@(i == selected.Length - 1 || IsOperationRunning)" title="@L("Move down", "下移")" aria-label="@L($"Move down: {item.DisplayName}", $"下移：{item.DisplayName}")" @onclick="() => Move(item, 1)">↓</button>
+                                        </div>
+                                    </li>
+                                }
+                            </ol>
+                            <button class="run-order-sort" disabled="@IsOperationRunning" @onclick="SortByName">@L("Sort by name", "按名称排序")</button>
+                        </details>
+                    }
                 }
             </div>
             <div class="actions">
@@ -77,7 +94,33 @@
         Notify();
     }
 
+    /// <summary>The selected procedures of the tab in the order in which they run.</summary>
+    public SelectableObject[] SelectedProcedures => TabProcedures.Where(item => item.Selected).OrderBy(item => item.SelectionOrder).ToArray();
+    public void Move(SelectableObject item, int offset)
+    {
+        var selected = SelectedProcedures;
+        int from = Array.IndexOf(selected, item), to = from + offset;
+        if (IsOperationRunning || from < 0 || to < 0 || to >= selected.Length) return;
+        var other = selected[to];
+        (item.SelectionOrder, other.SelectionOrder) = (other.SelectionOrder, item.SelectionOrder);
+        Notify();
+    }
+    public void MoveFirst(SelectableObject item)
+    {
+        var selected = SelectedProcedures;
+        if (IsOperationRunning || Array.IndexOf(selected, item) <= 0) return;
+        item.SelectionOrder = selected[0].SelectionOrder - 1;
+        Notify();
+    }
+    public void SortByName()
+    {
+        if (IsOperationRunning) return;
+        // The list itself is sorted by schema and name.
+        var orders = SelectedProcedures.Select(item => item.SelectionOrder).ToArray();
+        foreach (var (item, order) in TabProcedures.Where(item => item.Selected).Zip(orders).ToArray()) item.SelectionOrder = order;
+        Notify();
+    }
+
     public Task RunProceduresAsync() => ParameterizedTab ? Task.CompletedTask : Context.ProcedureActions.RunProceduresAsync(
-        Procedures.Where(x => x.Selected && !HasParameters(x))
-            .Select(x => x.DefinitionObject ?? throw new InvalidOperationException(L("Procedure metadata is missing. Reconnect.", "缺少存储过程的元数据，请重新连接。"))).ToArray());
+        SelectedProcedures.Select(x => x.DefinitionObject ?? throw new InvalidOperationException(L("Procedure metadata is missing. Reconnect.", "缺少存储过程的元数据，请重新连接。"))).ToArray());
 }

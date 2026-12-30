@@ -102,6 +102,17 @@ public sealed class SelectableObject(string name, string kind)
     // SQLite reports every object in "main", which tells the user nothing.
     public bool HideSchema { get; init; }
     public string DisplayName => HideSchema || string.IsNullOrEmpty(Schema) ? Name : Schema + "." + Name;
-    public bool Selected { get; set; }
+    private static long selections;
+    public bool Selected
+    {
+        get;
+        set
+        {
+            if (value && !field) SelectionOrder = Interlocked.Increment(ref selections);
+            field = value;
+        }
+    }
+    /// <summary>Selected procedures run from the lowest to the highest. Starts as the order in which the objects were selected.</summary>
+    public long SelectionOrder { get; set; }
     public Services.Shared.ExportSettings Export { get; set; } = new();
 }

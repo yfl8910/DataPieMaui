@@ -98,6 +98,54 @@ internal static partial class WorkspaceChecks
                 workspace.Context.State.DatabaseType = "SQLITE"; workspace.Context.Form.ProcedureTab = null;
             }
         });
+        await test("Selected procedures run in the order chosen on the page", async () =>
+        {
+            string file = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "procedure-order")).FullName, "order.db");
+            DBUtil.Proc Procedure(string name) => new() { Name = name, SchemaName = "dbo", CreateSql = $"CREATE PROCEDURE dbo.{name} AS BEGIN INSERT INTO dbo.Log (Name) VALUES (N'{name}'); END" };
+            DataPieCore.SqlServerToSQLite.CreateSQLiteDatabase(new DBUtil.DbSchema
+            {
+                Name = "Order", Procedures = new() { Procedure("A"), Procedure("B"), Procedure("C"), Procedure("D") },
+                Tables = new() { new DBUtil.TableStruct { Name = "Log", TableSchemaName = "dbo", Columns = new List<DBUtil.Column> { new DBUtil.Column { Name = "Name", Type = "nvarchar", Default = "" } } } }
+            }, file, null, true);
+            string orderConnection = new SQLiteConnectionStringBuilder { DataSource = file }.ToString();
+            var orderWorkspace = new DataPieMaui.Services.WorkspaceController(desktop, Path.Combine(root, "procedure-order", "store.db"));
+            var context = orderWorkspace.Context;
+            context.Form.SqlitePath = file;
+            await context.ConnectionActions.ConnectSqliteAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            var page = new ProceduresPage { Workspace = orderWorkspace };
+            SelectableObject Item(string name) => context.Procedures.Single(p => p.Name == name);
+            string Order() => string.Concat(page.SelectedProcedures.Select(p => p.Name));
+
+            foreach (string name in new[] { "C", "A", "D", "B" }) Item(name).Selected = true;
+            Check(Order() == "CADB", "Not in the order of selection: " + Order());
+            page.Move(Item("C"), -1); page.Move(Item("B"), 1); page.MoveFirst(Item("C")); Check(Order() == "CADB", "Moved past the end: " + Order());
+            page.Move(Item("D"), -1); Check(Order() == "CDAB", "Not moved up: " + Order());
+            page.Move(Item("C"), 1); Check(Order() == "DCAB", "Not moved down: " + Order());
+            page.MoveFirst(Item("B")); Check(Order() == "BDCA", "Not moved to the top: " + Order());
+            Item("D").Selected = false; Item("D").Selected = true; Check(Order() == "BCAD", "Selecting again did not add at the end: " + Order());
+            await context.RefreshSchemaAsync(); Check(Order() == "BCAD", "Refreshing lost the order: " + Order());
+            page.SortByName(); Check(Order() == "ABCD", "Not sorted by name: " + Order());
+            page.MoveFirst(Item("C"));
+
+            var services = new ServiceCollection().AddLogging();
+            services.AddSingleton<IJSRuntime, NoopJs>(); services.AddSingleton<IErrorBoundaryLogger, BoundaryLogger>();
+            await using var provider = services.BuildServiceProvider();
+            using (var events = new ComponentEventRenderer(provider, provider.GetRequiredService<ILoggerFactory>()))
+                await events.Dispatcher.InvokeAsync(async () =>
+                {
+                    int id = await events.Mount(new ProceduresPage { Workspace = orderWorkspace }, []);
+                    await events.Fire(id, "aria-label", "Move up: D", "onclick", new MouseEventArgs());
+                });
+            Check(Order() == "CADB", "The button did not move the procedure: " + Order());
+
+            var running = page.RunProceduresAsync();
+            string message = context.Dialogs.Current?.Message ?? "";
+            Check(message.Split(Environment.NewLine).Skip(1).SequenceEqual(new[] { "1. C", "2. A", "3. D", "4. B" }.Select(line => line[..3] + Item(line[3..]).DefinitionObject!.DisplayName)), "The confirmation does not list the order: " + message);
+            context.Dialogs.Complete(true); await running.WaitAsync(TimeSpan.FromSeconds(10));
+            using var db = new SQLiteConnection(orderConnection); db.Open();
+            using var command = new SQLiteCommand("SELECT group_concat(Name, '') FROM (SELECT Name FROM Log ORDER BY rowid)", db);
+            Check((string)command.ExecuteScalar() == "CADB", "Ran in another order: " + command.ExecuteScalar() + " " + context.State.Status);
+        });
     }
 
     private static async Task CheckProcedureExecutionAsync()

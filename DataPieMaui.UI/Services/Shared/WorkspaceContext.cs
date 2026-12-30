@@ -121,7 +121,7 @@ public sealed class WorkspaceContext
     internal void LoadExportObjects(bool preserveSelection)
     {
         var previousExports = Exports.Where(_ => preserveSelection).ToDictionary(x => (x.Kind, x.Schema, x.Name));
-        var previousProcedures = Procedures.Where(item => preserveSelection && item.Selected).Select(item => (item.Schema, item.Name)).ToHashSet();
+        var previousProcedures = Procedures.Where(item => preserveSelection && item.Selected).ToDictionary(item => (item.Schema, item.Name), item => item.SelectionOrder);
         // Fields may have changed.
         foreach (var item in previousExports.Values) item.Export.Available = null;
         if (!preserveSelection) ExportPlans.Reset();
@@ -143,9 +143,11 @@ public sealed class WorkspaceContext
         Procedures.Clear();
         Procedures.AddRange(Database.Schema.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => new SelectableObject(o.Name, o.Kind)
         {
-            DefinitionObject = o,
-            Selected = previousProcedures.Contains((o.Schema, o.Name))
+            DefinitionObject = o
         }));
+        foreach (var item in Procedures)
+            if (previousProcedures.TryGetValue((item.Schema, item.Name), out long order))
+                (item.Selected, item.SelectionOrder) = (true, order);
     }
 
     internal void ClearResults()
