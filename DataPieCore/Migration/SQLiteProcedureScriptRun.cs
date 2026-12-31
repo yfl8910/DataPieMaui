@@ -15,7 +15,7 @@ internal static partial class SQLiteProcedureScripts
     internal static IDbDataParameter[] Bind(Script script, IDataParameter[] supplied, DateTime? executionTime = null)
         => DataPie.SQLite.Procedures.ProcedureRuntime.Bind(script, supplied, () => new SQLiteParameter(), executionTime);
 
-    internal static int Run(DbConnection connection, DbTransaction transaction, Script script, IEnumerable<IDbDataParameter> bound,
+    internal static int Run(DbConnection connection, DbTransaction? transaction, Script script, IEnumerable<IDbDataParameter> bound,
         CancellationToken cancellation, Action<DbDataReader>? read = null)
         => DataPie.SQLite.Procedures.ProcedureRuntime.Run(connection, transaction, script, bound, cancellation, read,
             (command, token) => DbCommandCancellation.Interrupter(command, token), StoredValue);

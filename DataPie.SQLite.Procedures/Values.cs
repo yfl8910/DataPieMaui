@@ -20,18 +20,65 @@ internal static partial class ProcedureRuntime
 
         InvalidInputException Refused(Exception? cause)
         {
-            var (english, chinese) = parameter.Type switch
-            {
-                DbType.Int64 => ("a whole number", "整数"),
-                DbType.Decimal or DbType.Double => ("a number", "数字"),
-                DbType.Boolean => ("true, false, 1 or 0", "true、false、1 或 0"),
-                DbType.DateTime => ("a date such as 2026-01-31 or 2026-01-31 08:30:00", "日期，例如 2026-01-31 或 2026-01-31 08:30:00"),
-                DbType.Guid => ("a GUID", "GUID"),
-                DbType.Binary => ("a byte array", "字节数组"),
-                _ => ("text", "文本")
-            };
+            var (english, chinese) = Expected(parameter.Type);
             return new($"Parameter {parameter.Name} must be {english}. The {value.GetType().Name} value cannot be converted.", $"参数 {parameter.Name} 应为{chinese}，传入的 {value.GetType().Name} 值无法转换。", cause);
         }
+    }
+
+    private static (string English, string Chinese) Expected(DbType type) => type switch
+    {
+        DbType.Int64 => ("a whole number", "整数"),
+        DbType.Decimal or DbType.Double => ("a number", "数字"),
+        DbType.Boolean => ("true, false, 1 or 0", "true、false、1 或 0"),
+        DbType.DateTime => ("a date such as 2026-01-31 or 2026-01-31 08:30:00", "日期，例如 2026-01-31 或 2026-01-31 08:30:00"),
+        DbType.Guid => ("a GUID", "GUID"),
+        DbType.Binary => ("a byte array", "字节数组"),
+        _ => ("text", "文本")
+    };
+
+    /// <summary>The value that SET stores in a variable, in the declared type. As in SQL Server, a whole number loses its decimals.</summary>
+    private static object ToVariable(object value, Parameter variable)
+    {
+        if (value is DBNull) return value;
+        Exception? cause = null;
+        try
+        {
+            object? converted = (variable.Type, value) switch
+            {
+                (DbType.Int64, double number) => checked((long)number),
+                // A whole number of more than 15 digits would lose some of them.
+                (DbType.Decimal or DbType.Double, long number) => Math.Abs((decimal)number) > 1L << 53 ? value : (double)number,
+                (DbType.Decimal, double) => value,
+                (DbType.Boolean, _) => Converted(value, variable.Type) is bool flag ? flag ? 1L : 0L : null,
+                // Times are kept as they are written, so that they equal the column they were read from.
+                (DbType.DateTime, string text) => text.Length >= 10 && DateTime.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ? text : null,
+                _ => Converted(value, variable.Type)
+            };
+            if (converted != null) return converted;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or InvalidCastException) { cause = ex; }
+        var (english, chinese) = Expected(variable.Type);
+        string shown = value is byte[] ? "BLOB" : Convert.ToString(value, CultureInfo.InvariantCulture)!;
+        if (shown.Length > 40) shown = shown[..40] + "…";
+        throw new InvalidInputException($"Variable {variable.Name} must be {english}. This value cannot be converted: {shown}", $"变量 {variable.Name} 应为{chinese}，这个值无法转换：{shown}", cause);
+    }
+
+    private static bool IsDay(Parameter variable) => "date".Equals(variable.SqlType, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A day in the form of the DATE columns, because SQLite compares dates as texts.</summary>
+    private static object Day(object value, bool withTime)
+    {
+        string? day = value switch { DateTime date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), string text => text[..10], _ => null };
+        return day == null ? value : withTime ? day + " 00:00:00" : day;
+    }
+
+    /// <summary>Whether DATE columns end with 00:00:00. DataPie writes them so when it converts a SQL Server database, and marks the file with "DPi2", earlier "DPie".</summary>
+    private static bool DaysHaveTime(DbConnection connection, DbTransaction? transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA application_id";
+        command.Transaction = transaction;
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) is 0x44506932 or 0x44506965;
     }
 
     private static object? Converted(object value, DbType type)

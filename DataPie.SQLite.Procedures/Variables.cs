@@ -96,8 +96,8 @@ internal static partial class ProcedureRuntime
             bool complete = reader.Take("(") && (now || reader.Take("GETDATE") && reader.Take("(") && reader.Take(")")) && reader.Take(")");
             if (!complete) throw new NotSupportedException("Only GETDATE() and YEAR/MONTH/DAY(GETDATE()) initializers are supported.");
             string type = local.SqlType!.ToUpperInvariant();
-            if (now ? type is not ("DATETIME" or "DATETIME2") : type is not ("INT" or "INTEGER" or "BIGINT"))
-                throw new NotSupportedException("Date initializers require datetime/datetime2; date parts require int/bigint.");
+            if (now ? type is not ("DATE" or "DATETIME" or "DATETIME2") : type is not ("INT" or "INTEGER" or "BIGINT"))
+                throw new NotSupportedException("Date initializers require date/datetime/datetime2; date parts require int/bigint.");
             local.Initializer = function;
         }
         else if (IsVariable(value))

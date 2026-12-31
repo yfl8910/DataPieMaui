@@ -156,7 +156,7 @@ public static class MigrationMessages
         ("Initializer offsets must be integer constants", "变量只能加减整数"),
         ("Initializer offset overflow", "变量加减的数字太大"),
         ("Only GETDATE() and YEAR/MONTH/DAY(GETDATE()) initializers are supported", "日期初始值只支持 GETDATE() 和 YEAR/MONTH/DAY(GETDATE())"),
-        ("Date initializers require datetime/datetime2; date parts require int/bigint", "GETDATE() 只能赋给 datetime 或 datetime2，年月日只能赋给 int 或 bigint"),
+        ("Date initializers require date/datetime/datetime2; date parts require int/bigint", "GETDATE() 只能赋给 date、datetime 或 datetime2，年月日只能赋给 int 或 bigint"),
         ("Local initializer requires a previously declared numeric variable of the same type", "变量只能取前面已声明的、类型相同的数字变量的值"),
         ("Local initializers must be literals or supported date functions", "变量的初始值只支持固定值和 GETDATE() 等日期函数"),
         ("Only literal parameter defaults are supported", "参数的默认值只支持固定值"),

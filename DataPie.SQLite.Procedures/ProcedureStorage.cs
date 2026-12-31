@@ -221,7 +221,7 @@ internal static class ProcedureStorage
         ArgumentNullException.ThrowIfNull(db);
         if (db.State != ConnectionState.Open) throw new InvalidOperationException("Open the SQLite connection first.");
         if (transaction != null && transaction.Connection != db) throw new ArgumentException("The transaction must belong to this connection.", nameof(transaction));
-        if (transaction != null) { change(transaction); return; }
+        if (transaction != null) { ProcedureRuntime.Undoable(db, transaction, false, inside => { change(inside!); return true; }); return; }
         // Both providers reserve the database for writing here, before anything is compared.
         using var owned = db.BeginTransaction(IsolationLevel.Serializable);
         change(owned);

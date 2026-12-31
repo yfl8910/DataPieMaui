@@ -56,7 +56,10 @@ static void Check(DbConnection db)
     Expect<OperationCanceledException>(() => insert.Execute(db, read: _ => cancel.Cancel(), cancellation: cancel.Token));
     if (Count() != 1) throw new Exception("Rollback");
     ValueChecks.Values(db);
+    ValueChecks.Variables(db);
     ValueChecks.Cancellation(db);
+    ValueChecks.Transactions(db);
+    ValueChecks.Locks(db);
     StorageChecks.Changes(db);
     StorageChecks.Files(db);
     Console.WriteLine($"{db.GetType().FullName} passed");

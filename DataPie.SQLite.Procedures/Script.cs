@@ -56,6 +56,19 @@ internal static partial class ProcedureRuntime
         /// <summary>Read once, although a procedure may run many times.</summary>
         public List<Step> Steps => steps ??= ReadSteps(sql);
         private bool? onlyReads;
-        public bool OnlyReads => onlyReads ??= Steps.All(step => step.Kind != StepKind.Sql || Statements(step.Sql!)[0][0].Equals("SELECT", StringComparison.OrdinalIgnoreCase));
+        public bool OnlyReads => onlyReads ??= Steps.All(step => step.Kind != StepKind.Sql || IsQuery(Statements(step.Sql!)[0]));
+
+        // WITH can also start a change. Its own queries are in parentheses.
+        private static bool IsQuery(List<string> words)
+        {
+            int depth = 0;
+            foreach (string word in words)
+            {
+                if (word == "(") depth++;
+                else if (word == ")") depth--;
+                else if (depth == 0 && word.ToUpperInvariant() is "SELECT" or "INSERT" or "UPDATE" or "DELETE" or "REPLACE") return word.Equals("SELECT", StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
+        }
     }
 }

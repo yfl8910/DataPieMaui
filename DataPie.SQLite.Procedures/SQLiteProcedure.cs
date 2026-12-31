@@ -40,7 +40,7 @@ public sealed class SQLiteProcedure
         .Find(stored => stored.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Definition ?? throw new ProcedureNotFoundException(name));
 
     /// <summary>Run on an open SQLite connection. Consume each result inside the callback.
-    /// The caller owns any supplied transaction, including rollback on failure.</summary>
+    /// When it fails, its own changes are undone. The caller commits or rolls back a supplied transaction.</summary>
     /// <param name="parameters">The values by name. They are converted to the declared types; a value that does not fit is refused.</param>
     /// <param name="interrupt">Stops the SQL that is running on the connection. Without it, a long statement may run to its end after a cancellation.
     /// It is called from another thread, and again until the statement has stopped.</param>
@@ -64,11 +64,12 @@ public sealed class SQLiteProcedure
             return (IDataParameter)parameter;
         }).ToArray() ?? [];
         var bound = Bind(script, supplied, factory.CreateParameter);
-        using var owned = transaction == null ? connection.BeginTransaction() : null;
-        int rows = Run(connection, transaction ?? owned!, script, bound, cancellation, read,
-            interrupt == null ? null : (_, token) => new Interrupter(interrupt, token), StoredValue);
-        cancellation.ThrowIfCancellationRequested();
-        owned?.Commit();
-        return rows;
+        return Undoable(connection, transaction, script.OnlyReads, inside =>
+        {
+            int rows = Run(connection, inside, script, bound, cancellation, read,
+                interrupt == null ? null : (_, token) => new Interrupter(interrupt, token), StoredValue);
+            cancellation.ThrowIfCancellationRequested();
+            return rows;
+        });
     }
 }

@@ -82,11 +82,12 @@ namespace DBUtil
             {
                 var script = SQLiteProcedureScripts.Load(OpenDatabase(), storedProcName);
                 var bound = SQLiteProcedureScripts.Bind(script, parameters);
-                using var transaction = (DbTransaction)conn.BeginTransaction();
-                int rows = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation, output == null ? null : reader => output.Add(reader));
-                cancellation.ThrowIfCancellationRequested();
-                transaction.Commit();
-                return rows;
+                return DataPie.SQLite.Procedures.ProcedureRuntime.Undoable((DbConnection)conn, null, script.OnlyReads, transaction =>
+                {
+                    int rows = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation, output == null ? null : reader => output.Add(reader));
+                    cancellation.ThrowIfCancellationRequested();
+                    return rows;
+                });
             }
             // A procedure that only reads can run on a read-only connection.
             catch (DbException ex) when (ex is SQLiteException { ResultCode: SQLiteErrorCode.ReadOnly } or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 8 } && ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SQLite))

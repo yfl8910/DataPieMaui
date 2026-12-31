@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -67,6 +68,42 @@ internal static partial class ProcedureRuntime
         return steps;
     }
 
+    /// <summary>Runs an action that is undone as a whole when it fails, also inside a transaction of the caller.
+    /// An action that only reads does not reserve the database for writing, so it does not wait for others who write.</summary>
+    internal static T Undoable<T>(DbConnection connection, DbTransaction? transaction, bool onlyReads, Func<DbTransaction?, T> action)
+    {
+        T result;
+        if (transaction == null && !onlyReads)
+        {
+            using var owned = connection.BeginTransaction();
+            result = action(owned);
+            owned.Commit();
+            return result;
+        }
+        // Without a transaction, SQLite starts one here that only locks what is used, and RELEASE commits it.
+        void Mark(string sql)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = sql + " datapie_procedure";
+            command.Transaction = transaction;
+            command.ExecuteNonQuery();
+        }
+        Mark("SAVEPOINT");
+        try
+        {
+            result = action(transaction);
+            Mark("RELEASE");
+            return result;
+        }
+        catch
+        {
+            try { Mark("ROLLBACK TO"); Mark("RELEASE"); }
+            // After some errors, such as a full disk, SQLite has already undone the whole transaction. The first error is the one to report.
+            catch (Exception ex) when (ex is DbException or InvalidOperationException) { Trace.TraceWarning("The procedure was not undone separately: {0}", ex.Message); }
+            throw;
+        }
+    }
+
     private static InvalidInputException Invalid(List<string> tokens)
     {
         string text = string.Join(" ", tokens.Take(6));
@@ -74,7 +111,7 @@ internal static partial class ProcedureRuntime
     }
 
     /// <summary>Runs the script in the transaction and returns the number of changed rows. <paramref name="read"/> gets the rows of its queries.</summary>
-    internal static int Run(DbConnection connection, DbTransaction transaction, Script script, IEnumerable<IDbDataParameter> bound,
+    internal static int Run(DbConnection connection, DbTransaction? transaction, Script script, IEnumerable<IDbDataParameter> bound,
         CancellationToken cancellation, Action<DbDataReader>? read,
         Func<DbCommand, CancellationToken, IDisposable>? interrupt = null,
         Func<DbDataReader, int, object>? storedValue = null)
@@ -83,6 +120,11 @@ internal static partial class ProcedureRuntime
         bool simple = steps.All(step => step.Kind == StepKind.Sql);
         var variables = bound.ToDictionary(variable => variable.ParameterName,
             variable => (variable.DbType, variable.Value), StringComparer.OrdinalIgnoreCase);
+        var declared = script.Metadata.Parameters.Concat(script.Metadata.Locals).ToDictionary(variable => variable.Name, StringComparer.OrdinalIgnoreCase);
+        var days = declared.Values.Where(IsDay).ToArray();
+        bool daysHaveTime = days.Length > 0 && DaysHaveTime(connection, transaction);
+        foreach (var day in days)
+            if (variables[day.Name].Value is DateTime date) variables[day.Name] = (DbType.String, Day(date, daysHaveTime));
         IDisposable Interrupt(DbCommand command) => interrupt?.Invoke(command, cancellation)
             ?? new Interrupter(command.Cancel, cancellation);
 
@@ -168,7 +210,11 @@ internal static partial class ProcedureRuntime
                     var row = LastRow(step.Sql!, step.Targets.Length);
                     if (row == null) break;
                     for (int target = 0; target < row.Length; target++)
-                        variables[step.Targets[target]] = (DbType.Object, Fit(row[target], Find(script.Metadata.Parameters.Concat(script.Metadata.Locals), step.Targets[target])!));
+                    {
+                        var variable = declared[step.Targets[target]];
+                        object value = Fit(ToVariable(row[target], variable), variable);
+                        variables[variable.Name] = (DbType.Object, IsDay(variable) ? Day(value, daysHaveTime) : value);
+                    }
                     break;
                 case StepKind.Sql: changed += Math.Max(Execute(step.Sql!), 0); break;
             }

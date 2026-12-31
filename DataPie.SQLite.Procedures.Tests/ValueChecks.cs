@@ -32,7 +32,7 @@ internal static class ValueChecks
         foreach (object day in new object[] { "2026-01-02 03:04:05", "2026-01-02T03:04:05", new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc), new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Local) })
             Same("2026-01-02 03:04:05|1", Read(db, "@a DATETIME AS SELECT CAST(@a AS TEXT), (SELECT COUNT(*) FROM stored WHERE t = @a);", day));
         foreach (object day in new object[] { "2026-01-02", new DateOnly(2026, 1, 2), new DateTime(2026, 1, 2) })
-            Same("2026-01-02 00:00:00", Read(db, "@a DATE AS SELECT CAST(@a AS TEXT);", day));
+            Same("2026-01-02|1", Read(db, "@a DATE AS SELECT CAST(@a AS TEXT), (SELECT COUNT(*) FROM stored WHERE d = @a);", day));
         foreach (object id in new object[] { Id, Id.ToString(), Id.ToByteArray() })
             Same("blob|1", Read(db, "@a UNIQUEIDENTIFIER AS SELECT typeof(@a), (SELECT COUNT(*) FROM stored WHERE g = @a);", id));
 
@@ -52,6 +52,87 @@ internal static class ValueChecks
         Same("||10", Read(db, declare + copy.Replace("@g, ", "").Replace("g, ", "") + " SELECT @d, @t, @m;", 3));
         Same("1", Read(db, "AS DECLARE @g UNIQUEIDENTIFIER; SET (@g) = SELECT g FROM stored WHERE id = 1; SELECT COUNT(*) FROM stored WHERE g = @g;"));
         Same("1", Read(db, "AS DECLARE @d DATE; SET (@d) = SELECT d FROM stored WHERE id = 1; SELECT COUNT(*) FROM stored WHERE d = @d;"));
+    }
+
+    /// <summary>SET stores a value in the declared type, like an argument.</summary>
+    public static void Variables(DbConnection db)
+    {
+        string Set(string type, string value) => Read(db, $"AS DECLARE @v {type}; SET @v = {value}; SELECT @v, typeof(@v);");
+        foreach (var (type, value, expected) in new[]
+        {
+            ("INT", "'5'", "5|integer"), ("INT", "2.7", "2|integer"), ("INT", "-2.7", "-2|integer"), ("INT", "NULL", "|null"), ("BIGINT", "9007199254740993", "9007199254740993|integer"),
+            ("REAL", "5", "5|real"), ("REAL", "'2.5'", "2.5|real"), ("DECIMAL(10,2)", "'2.555'", "2.56|real"), ("DECIMAL(20)", "9007199254740993", "9007199254740993|integer"),
+            ("BIT", "7", "1|integer"), ("BIT", "'false'", "0|integer"), ("VARCHAR(10)", "5", "5|text"), ("VARCHAR(2)", "123", "12|text"), ("BLOB", "X'01'", "System.Byte[]|blob"),
+            ("DATE", "date('2026-01-02')", "2026-01-02|text"), ("DATE", "datetime('2026-01-02 03:04:05')", "2026-01-02|text"), ("DATETIME", "'2026-01-02 03:04:05.500'", "2026-01-02 03:04:05.500|text"),
+        }) Same(expected, Set(type, value));
+        // Whole numbers divide with decimals in a variable that can hold them.
+        Same("2.5", Read(db, "AS DECLARE @v REAL; SET @v = 5; SELECT @v / 2;"));
+        foreach (var (type, value) in new[] { ("INT", "'abc'"), ("INT", "''"), ("INT", "1e300"), ("DECIMAL", "'n/a'"), ("BIT", "'maybe'"), ("DATE", "'2026/1/2'"), ("DATETIME", "5"), ("VARCHAR(9)", "X'01'"), ("BLOB", "'x'"), ("UNIQUEIDENTIFIER", "'x'") })
+        {
+            var error = Throws<InvalidInputException>(() => Set(type, value));
+            if (!error.Message.Contains("@v") || !error.ChineseMessage.Contains("变量 @v")) throw new Exception("The error does not name the variable");
+        }
+        // Every DATE has one form, that of the DATE columns. DataPie writes them with a time when it converts a database.
+        const string days = "@a DATE, @b DATE = '2026-01-02' AS DECLARE @c DATE = '2026-01-02'; DECLARE @d DATE; DECLARE @now DATE = GETDATE(); SET @d = '2026-01-02'; SELECT @a, @a = @b AND @b = @c AND @c = @d, length(@now);";
+        Same("2026-01-02|1|10", Read(db, days, new DateTime(2026, 1, 2, 3, 4, 5)));
+        foreach (int converted in new[] { 0x44506932, 0x44506965 })
+        {
+            Run(db, $"PRAGMA application_id = {converted}");
+            Same("2026-01-02 00:00:00|1|19", Read(db, days, "2026-01-02"));
+        }
+        Run(db, "PRAGMA application_id = 0");
+        Same("|null", Read(db, "@a DATE AS SELECT @a, typeof(@a);", null));
+    }
+
+    /// <summary>A failure undoes the procedure, but not what the caller did before.</summary>
+    public static void Transactions(DbConnection db)
+    {
+        Run(db, "CREATE TABLE kept (id INTEGER PRIMARY KEY)");
+        var failing = SQLiteProcedure.Parse("AS INSERT INTO kept VALUES (2); INSERT INTO kept VALUES (1);");
+        using (var tx = db.BeginTransaction())
+        {
+            SQLiteProcedure.Parse("AS INSERT INTO kept VALUES (1);").Execute(db, transaction: tx);
+            Throws<DbException>(() => failing.Execute(db, transaction: tx));
+            Throws<InvalidOperationException>(() => SQLiteProcedure.Parse("AS INSERT INTO kept VALUES (3); SELECT 1;").Execute(db, read: _ => throw new InvalidOperationException(), transaction: tx));
+            Throws<DbException>(() => SQLiteProcedures.Create(db, "Failing", "AS SELECT missing FROM kept;", tx));
+            SQLiteProcedure.Parse("AS INSERT INTO kept VALUES (4);").Execute(db, transaction: tx);
+            tx.Commit();
+        }
+        Same("1,4", Scalar(db, "SELECT group_concat(id) FROM kept"));
+        Same("0", Scalar(db, "SELECT COUNT(*) FROM sqlite_master WHERE name GLOB '_datapie*'"));
+        // The database itself ends the whole transaction here. The first error must be reported.
+        using (var tx = db.BeginTransaction())
+            if (!Throws<DbException>(() => SQLiteProcedure.Parse("AS INSERT OR ROLLBACK INTO kept VALUES (1);").Execute(db, transaction: tx)).Message.Contains("kept.id")) throw new Exception("Another error hid the first");
+        // A query that fails leaves no transaction open.
+        Throws<InvalidOperationException>(() => SQLiteProcedure.Parse("AS SELECT 1;").Execute(db, read: _ => throw new InvalidOperationException()));
+        using (db.BeginTransaction()) { }
+    }
+
+    /// <summary>A procedure that only reads does not wait for another connection that writes.</summary>
+    public static void Locks(DbConnection db)
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"datapie-{Guid.NewGuid():N}.db");
+        DbConnection Open()
+        {
+            DbConnection opened = db is SqliteConnection ? new SqliteConnection($"Data Source={file};Pooling=False;Default Timeout=1") : new SQLiteConnection($"Data Source={file};Default Timeout=1");
+            opened.Open();
+            return opened;
+        }
+        try
+        {
+            using var writer = Open();
+            using var other = Open();
+            Run(writer, "CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1); BEGIN IMMEDIATE");
+            foreach (string query in new[] { "SELECT COUNT(*) FROM t;", "WITH c AS (SELECT id FROM t) SELECT COUNT(*) FROM c;", "DECLARE @n INT; SET (@n) = SELECT COUNT(*) FROM t; IF @n > 0; SELECT @n; END IF;" })
+            {
+                Same("1", Read(other, "AS " + query));
+                Same(-1, SQLiteProcedure.Parse("AS " + query).Execute(other));
+            }
+            Throws<DbException>(() => SQLiteProcedure.Parse("AS WITH c AS (SELECT 2 AS id) INSERT INTO t SELECT id FROM c;").Execute(other));
+            Run(writer, "COMMIT");
+            Same(1, SQLiteProcedure.Parse("AS DECLARE @n INT; SET @n = 1; WITH c AS (SELECT 2 AS id) INSERT INTO t SELECT id FROM c;").Execute(other));
+        }
+        finally { File.Delete(file); }
     }
 
     public static void Cancellation(DbConnection db)

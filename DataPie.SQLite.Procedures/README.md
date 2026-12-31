@@ -64,7 +64,8 @@ DataPie 3.1 把过程保存为数据库旁 `StoredProcedures` 文件夹中的文
 
 - 通过 `Parameters` 查看参数名、类型、是否有默认值及默认值文本。省略键表示使用默认值，显式传入 `null` 表示 SQL NULL。
 - `Execute` 返回受影响的行数。过程中只有查询时返回 -1。每个结果集触发一次 `read`，请在回调内读完，不要保存或关闭读取器。
-- 默认每次执行使用独立事务，执行或回调失败时回滚。传入 `transaction` 时，由调用方负责提交及回滚。回调收到结果时事务尚未提交。
+- 默认每次执行使用独立事务，执行或回调失败时回滚。传入 `transaction` 时，由调用方负责提交及回滚；过程失败只撤销它自己的修改，调用方之前的修改保留。少数严重错误（例如磁盘已满）会使数据库撤销整个事务。回调收到结果时事务尚未提交。
+- 只有查询的过程不占用写锁，其他连接正在写入时也能运行。
 - `cancellation` 支持取消。要立即中断正在执行的长 SQL，请同时传入 `interrupt`，见[取消长查询](#取消长查询)。
 - 仅加载可信定义。按参数传值，避免拼接 SQL。脚本校验无法代替数据库权限控制。
 
@@ -73,8 +74,10 @@ DataPie 3.1 把过程保存为数据库旁 `StoredProcedures` 文件夹中的文
 参数会先转换为声明的类型，两种驱动的结果相同。例如给 `INT` 参数传入文本 `"5"`，会按数字 5 比较。无法转换时抛出 `InvalidInputException`，不会执行任何语句。
 
 - 数字文本用小数点，不用千位分隔符。`INT` 不接受带小数的值。
-- 日期可传入 `DateTime`、`DateOnly`、`DateTimeOffset`，或 `2026-01-31`、`2026-01-31 08:30:00` 这样的文本。绑定的值总是带时间，例如 `2026-01-31 00:00:00`。如果列中只保存日期，请用 `date(列)` 比较。`DateTimeOffset` 只取其中的日期和时间，不换算时区。
+- 日期可传入 `DateTime`、`DateOnly`、`DateTimeOffset`，或 `2026-01-31`、`2026-01-31 08:30:00` 这样的文本。`DATETIME` 参数的值总是带时间，例如 `2026-01-31 00:00:00`。`DATE` 参数只有日期，例如 `2026-01-31`；在 DataPie 从 SQL Server 迁移的数据库中，日期列都带 `00:00:00`，所以 `DATE` 参数也带。3.1 版及更早版本迁移的数据库没有标记，请用 `date(列) = date(@参数)` 比较。`DateTimeOffset` 只取其中的日期和时间，不换算时区。
 - GUID 按 16 个字节保存，与 DataPie 迁移的数据库一致。如果列中保存的是 GUID 文本，请把参数声明为 `VARCHAR(36)`，并注意大小写。
+
+`SET` 给变量赋值时，也会转换为声明的类型，无法转换时停止运行并撤销修改。与参数有两点不同：给整数变量赋值会舍去小数，例如 2.7 变为 2；`DATETIME` 变量保留日期文本原来的写法。
 
 ## 取消长查询
 
@@ -94,7 +97,7 @@ procedure.Execute(db, cancellation: token, interrupt: db.Cancel);
 
 | 错误 | 原因 |
 | --- | --- |
-| `InvalidInputException` | 定义的写法有误、名称已存在或无效、定义已被别人修改、缺少必填参数，或参数值无法转换。`ChineseMessage` 为中文说明 |
+| `InvalidInputException` | 定义的写法有误、名称已存在或无效、定义已被别人修改、缺少必填参数，或参数、变量的值无法转换。`ChineseMessage` 为中文说明 |
 | `ArgumentException` | 传入了不存在或重复的参数。`InvalidInputException` 是它的子类 |
 | `KeyNotFoundException` | 没有该名称的过程。实际类型为 `ProcedureNotFoundException`，`ChineseMessage` 为中文说明 |
 | `DbException` | SQL 有误、数据库只读或被锁定，由驱动抛出 |
