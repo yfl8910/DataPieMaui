@@ -226,6 +226,37 @@ internal static class TableStructureChecks
                 Check(Backups() == count + 1 && context.State.Status.Contains("shop.backup-"), "One-click backup failed");
             });
         });
+        await test("Objects that may use a SQLite table or column are named before the change, and broken procedures are found", async () =>
+        {
+            string file = Path.Combine(root, "uses.db"); SQLiteConnection.CreateFile(file); string db = new DBConfig { ProviderName = "SQLITE", DataBase = file }.GetConstring();
+            Query("""
+                CREATE TABLE Items(Id INTEGER PRIMARY KEY, Name TEXT, Stock INTEGER); CREATE TABLE Other(Stock INTEGER);
+                CREATE VIEW Low AS SELECT Id, stock FROM items; CREATE VIEW Everything AS SELECT * FROM Items; CREATE VIEW Elsewhere AS SELECT Stock FROM Other;
+                CREATE TRIGGER Own AFTER INSERT ON Items BEGIN UPDATE Items SET Stock = 0 WHERE Id = new.Id AND Stock IS NULL; END;
+                """, db);
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db, "SQLITE"))
+            {
+                void Create(string name, string text) => access.CreateDefinition(new("Procedure", "", name), text);
+                Create("Refill", "@id INTEGER AS UPDATE Items SET Stock = 100 WHERE Id = @id;"); Create("Names", "@Stock INTEGER AS SELECT Name, COUNT(*) FROM Items WHERE Id = @Stock;"); Create("Insert", "AS INSERT INTO Items VALUES(1, 'a', 2);"); Create("OtherStock", "AS SELECT Stock FROM Other;");
+                var items = new TableStruct { Name = "Items" }; string Uses(ColumnChange? change) => string.Join(",", access.ReadUses(items, change).Users) + "|" + string.Join(",", access.ReadUses(items, change).Triggers);
+                Check(Uses(null) == "Everything,Low,Insert,Names,Refill|Own", "Table: " + Uses(null));
+                Check(Uses(new("Stock", Dropped: true)) == "Everything,Low,Own,Insert,Refill|", "Dropped: " + Uses(new("Stock", Dropped: true)));
+                Check(Uses(new("Stock")) == "Low,Own,Refill|", "Changed: " + Uses(new("Stock"))); Check(Uses(new("Stock", RenameOnly: true)) == "Refill|", "Renamed: " + Uses(new("Stock", RenameOnly: true)));
+                Check(access.CheckProcedures() is { Count: 4, Problems.Count: 0 }, "Problems without a change");
+            }
+            var workspace = new WorkspaceController(new NoDesktop(), Path.Combine(root, "uses-app.db")); var context = workspace.Context; await context.Database.ConnectAsync(new("SQLITE", db, "Uses")); context.State.DatabaseType = "SQLITE";
+            var structure = context.Structure.Open(context.Database.Schema!.Tables.Single(t => t.Name == "Items")); string question = ""; bool accept = true;
+            void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Form is StructureForm form) { if (question.Length > 0) { context.Dialogs.Complete(false); return; } form.Name = "Count"; context.Dialogs.Complete(true); return; } question = dialog.ChineseMessage!; context.Dialogs.Complete(accept); }
+            context.Dialogs.Changed += Answer; Column stock; using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db, "SQLITE")) stock = access.ReadSchemaColumns("Items").Single(c => c.Name == "Stock");
+            TableStruct Items() => context.Database.Schema!.Tables.Single(t => t.Name == "Items");
+            await context.ProcedureActions.CheckAsync().WaitAsync(TimeSpan.FromSeconds(20)); Check(question == "" && context.State.ChineseStatus == "已检查 4 个存储过程，没有发现问题。", "Checked: " + question + context.State.ChineseStatus);
+            Check(await context.Structure.EditAsync(Items(), StructureForm.ForColumn("Items", "SQLITE", stock)), "Not renamed: " + context.State.Status);
+            Check(question.EndsWith("以下对象可能使用此字段，修改后请检查：\n• Refill") && !question.Contains("转换"), "Rename: " + question);
+            await context.ProcedureActions.CheckAsync().WaitAsync(TimeSpan.FromSeconds(20)); Check(question.Contains("4 个存储过程中有 1 个") && question.EndsWith("• Refill: 找不到列 Stock。"), "Broken: " + question);
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db + ";Read Only=True", "SQLITE")) Check(access.CheckProcedures().Problems.Single().Name == "Refill", "A read-only connection cannot check");
+            accept = false; await context.TableActions.DropAsync(Items()).WaitAsync(TimeSpan.FromSeconds(20)); context.Dialogs.Changed -= Answer;
+            Check(question.Contains("• Everything\n• Low\n• Insert") && question.EndsWith("它的触发器会一起删除：\n• Own") && Items() != null, "Drop: " + question);
+        });
         // Runs only when a disposable server is supplied, for example a private LocalDB instance.
         if (TestServer.Connection() is { Length: > 0 } server) await test("SQL Server columns and indexes change in one transaction and keep defaults and collation", () => SqlServer(server));
     }
@@ -282,6 +313,15 @@ internal static class TableStructureChecks
             table.Execute(table.DropIndex(indexes.Single(i => i.Name == "IX]1")));
             table.Execute(table.DropColumn("Added"));
             Rejects(() => Read("Added"), "Column was not removed");
+            // What may use the table or a column.
+            const string target = "[s'x].[T]](1)]";
+            foreach (string sql in new[] { $"CREATE VIEW dbo.Amounts AS SELECT [amount] FROM {target}", $"CREATE VIEW dbo.AllOfIt AS SELECT * FROM {target}", $"CREATE PROC dbo.Tel AS UPDATE {target} SET Tel = NULL", $"CREATE PROC dbo.Counted @Amount int AS SELECT COUNT(*) FROM {target}",
+                $"CREATE PROC dbo.Hidden WITH ENCRYPTION AS SELECT U FROM {target}", "CREATE PROC dbo.Unrelated AS SELECT 1 AS Amount", $"CREATE TRIGGER [s'x].Own ON {target} AFTER UPDATE AS IF UPDATE(Amount) PRINT 1" }) On(name, sql);
+            builder.InitialCatalog = name; using var access = DbAccessFactory.Create(builder.ToString(), "SQLSERVER"); var used = new TableStruct { TableSchemaName = "s'x", Name = "T](1)" };
+            string Uses(ColumnChange? change) => string.Join(",", access.ReadUses(used, change).Users) + "|" + string.Join(",", access.ReadUses(used, change).Triggers);
+            Check(Uses(null) == "dbo.AllOfIt,dbo.Amounts,dbo.Counted,dbo.Hidden,dbo.Tel|Own", "Table: " + Uses(null));
+            Check(Uses(new("Amount")) == "dbo.Amounts,dbo.Hidden,s'x.Own|", "Changed: " + Uses(new("Amount"))); Check(Uses(new("Amount", Dropped: true)) == "dbo.AllOfIt,dbo.Amounts,dbo.Hidden,s'x.Own|", "Dropped: " + Uses(new("Amount", Dropped: true)));
+            Check(table.EditColumn(Read("Amount"), new("Sum", Read("Amount").DisplayType("SQLSERVER"), true, Read("Amount").Default ?? "")).Change is { RenameOnly: true }, "Rename");
         }
         finally { On("master", $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"); }
         return Task.CompletedTask;

@@ -41,9 +41,14 @@ internal static class ProcedureStorage
     internal static Stored Find(DbConnection db, string name, DbTransaction? transaction = null)
     {
         ArgumentNullException.ThrowIfNull(name);
-        var found = Read(db, transaction, name).SingleOrDefault() ?? throw new ProcedureNotFoundException(name);
-        return found.Format <= Format ? found : throw new InvalidInputException($"{name} was saved by a newer version of DataPie. Update to use it.", $"{name} 由更新版本的 DataPie 保存，请升级后再使用。");
+        return Known(Read(db, transaction, name).SingleOrDefault() ?? throw new ProcedureNotFoundException(name));
     }
+
+    private static Stored Known(Stored found) => found.Format <= Format ? found
+        : throw new InvalidInputException($"{found.Name} was saved by a newer version of DataPie. Update to use it.", $"{found.Name} 由更新版本的 DataPie 保存，请升级后再使用。");
+
+    /// <summary>Checks a saved procedure against the tables that exist now.</summary>
+    internal static void Check(DbConnection db, Stored procedure, Func<string, ProcedureRuntime.Script> parse) => Check(db, parse(Known(procedure).Definition), null);
 
     internal static void Create(DbConnection db, string name, string definition, DbTransaction? transaction = null) => Write(db, transaction, inside =>
     {
@@ -142,7 +147,7 @@ internal static class ProcedureStorage
     }
 
     /// <summary>EXPLAIN compiles the statements without running them, and finds missing tables and columns.</summary>
-    private static void Check(DbConnection db, ProcedureRuntime.Script script, DbTransaction transaction)
+    private static void Check(DbConnection db, ProcedureRuntime.Script script, DbTransaction? transaction)
     {
         var variables = ProcedureRuntime.CheckVariables(script).Select(variable => (variable, (object?)null)).ToArray();
         foreach (string sql in script.Steps.Select(step => step.Sql).OfType<string>())

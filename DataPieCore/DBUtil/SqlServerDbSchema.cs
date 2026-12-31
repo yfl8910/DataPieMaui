@@ -102,17 +102,30 @@ namespace DBUtil
         public DefinitionUses ReadUses(DefinitionObject item)
         {
             conn.EnsureOpen();
-            // A procedure called without its schema has no id in the catalog.
-            var users = conn.Rows("""
-                SELECT DISTINCT s.name+'.'+o.name FROM sys.sql_expression_dependencies d
-                JOIN sys.objects o ON o.object_id=d.referencing_id JOIN sys.schemas s ON s.schema_id=o.schema_id
-                WHERE d.referencing_class=1 AND o.object_id<>@id AND o.parent_object_id<>@id AND (d.referenced_id=@id OR d.referenced_id IS NULL
-                  AND d.referenced_server_name IS NULL AND ISNULL(d.referenced_database_name,DB_NAME())=DB_NAME()
-                  AND d.referenced_entity_name=@name AND ISNULL(NULLIF(d.referenced_schema_name,N''),@schema)=@schema)
-                ORDER BY 1
-                """, row => row.GetString(0), null, ("@id", item.Id), ("@name", item.Name), ("@schema", item.Schema));
-            return new(users, conn.Rows("SELECT name FROM sys.triggers WHERE parent_id=@id ORDER BY name", row => row.GetString(0), null, ("@id", item.Id)));
+            return new(ReadUsers(item.Schema, item.Name, item.Id).Where(user => !user.Own).Select(user => user.Name).ToList(),
+                conn.Rows("SELECT name FROM sys.triggers WHERE parent_id=@id ORDER BY name", row => row.GetString(0), null, ("@id", item.Id)));
         }
+
+        public DefinitionUses ReadUses(TableStruct table, ColumnChange? change = null)
+        {
+            conn.EnsureOpen();
+            int id = conn.Scalar("SELECT t.object_id FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=@schema AND t.name=@name", null, ("@schema", table.TableSchemaName), ("@name", table.Name)) as int? ?? 0;
+            if (change == null) return ReadUses(new DefinitionObject("Table", table.TableSchemaName, table.Name, id));
+            return new(ReadUsers(table.TableSchemaName, table.Name, id).Where(user => user.IsModule && change.MayAffect(user.Sql)).Select(user => user.Name).ToList(), []);
+        }
+
+        /// <summary>The objects that use another one. Its own triggers and constraints are marked.</summary>
+        private List<(string Name, string? Sql, bool Own, bool IsModule)> ReadUsers(string schema, string name, int id)
+            // A procedure called without its schema has no id in the catalog. A trigger may use the table only through inserted and deleted.
+            => conn.Rows("""
+                SELECT s.name+'.'+o.name, m.definition, CASE WHEN o.parent_object_id=@id THEN 1 ELSE 0 END, CASE WHEN m.object_id IS NULL THEN 0 ELSE 1 END
+                FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id LEFT JOIN sys.sql_modules m ON m.object_id=o.object_id
+                WHERE o.object_id<>@id AND (o.parent_object_id=@id AND o.type='TR' OR o.object_id IN (SELECT d.referencing_id FROM sys.sql_expression_dependencies d
+                  WHERE d.referencing_class=1 AND (d.referenced_id=@id OR d.referenced_id IS NULL
+                  AND d.referenced_server_name IS NULL AND ISNULL(d.referenced_database_name,DB_NAME())=DB_NAME()
+                  AND d.referenced_entity_name=@name AND ISNULL(NULLIF(d.referenced_schema_name,N''),@schema)=@schema)))
+                ORDER BY 1
+                """, row => (row.GetString(0), row.IsDBNull(1) ? null : row.GetString(1), row.GetInt32(2) == 1, row.GetInt32(3) == 1), null, ("@id", id), ("@name", name), ("@schema", schema));
 
         public void DropDefinition(DefinitionObject item, string sql)
         {

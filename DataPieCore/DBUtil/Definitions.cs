@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace DBUtil;
 
@@ -12,6 +14,23 @@ public sealed record DefinitionObject(string Kind, string Schema, string Name, i
 /// <param name="Users">Objects whose text uses it. They stay, but may stop working.</param>
 /// <param name="Triggers">Its own triggers, which are deleted with it.</param>
 public sealed record DefinitionUses(IReadOnlyList<string> Users, IReadOnlyList<string> Triggers);
+
+/// <summary>A change of one column, to find what may need updating.</summary>
+/// <param name="RenameOnly">Whether it only gets another name. SQLite then corrects views and triggers itself.</param>
+public sealed record ColumnChange(string Name, bool Dropped = false, bool RenameOnly = false)
+{
+    // SELECT * and INSERT without column names depend on the number of columns.
+    private static readonly Regex AllColumns = new(@"\b(SELECT|DISTINCT|ALL|TOP\s*\(?\s*\w+\s*\)?)\s*\*|[.,]\s*\*|\bINTO\s+[^\s(]+(\s*\.\s*[^\s(]+)?\s+(VALUES|SELECT|EXEC)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a definition that uses the table seems to use the column too. It is compared as text, so it may find too much.</summary>
+    internal bool MayAffect(string? sql)
+    {
+        // The text of an encrypted object is not known.
+        if (string.IsNullOrEmpty(sql) || Dropped && AllColumns.IsMatch(sql)) return true;
+        return new[] { Name, Name.Replace("]", "]]"), Name.Replace("\"", "\"\"") }.Distinct()
+            .Any(name => Regex.IsMatch(sql, @"(?<![\w@#$])" + Regex.Escape(name) + @"(?![\w@#$])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+    }
+}
 
 public sealed record ObjectDefinition(string Sql, string Notice = "")
 {

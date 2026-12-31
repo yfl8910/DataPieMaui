@@ -35,6 +35,7 @@
             @if (Plans.CurrentPlan != null) { <button data-delete-plan @onclick="Plans.DeletePlanAsync" disabled="@IsOperationRunning">@L("Delete plan", "删除方案")</button> }
         }
         <span class="muted" role="status">@(searching ? L($"{items.Count:N0} of {count:N0}", $"匹配 {items.Count:N0} / {count:N0} 项") : L(Plural.Of(count, "procedure"), $"共 {count:N0} 项"))</span>
+        @if (Procedures.Count > 0 && Model.State.DatabaseType == DatabaseTypes.SQLite) { <button data-check-procedures title="@L("Find procedures whose tables or columns are missing. Nothing is run.", "找出引用了不存在的表或字段的存储过程，不会运行它们。")" @onclick="Context.ProcedureActions.CheckAsync" disabled="@IsOperationRunning">@L("Check all", "检查全部")</button> }
         @if (Database.Schema?.DeletedProcedures is > 0 and var deleted) { <button data-restore-deleted @onclick="Context.ProcedureActions.RestoreDeletedAsync" disabled="@(IsOperationRunning || Database.IsReadOnly)">@L($"Deleted ({deleted:N0})…", $"已删除（{deleted:N0}）…")</button> }
     </div>
     @if (!ParameterizedTab && Plans.Missing.Count > 0)

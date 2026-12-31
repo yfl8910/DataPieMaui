@@ -148,9 +148,10 @@ public sealed class TableActionService(WorkspaceContext context) : WorkspacePage
         table = Resolve(table);
         string key = TableSelection.Key(table, Type), label = TableSelection.Label(table, Type);
         var backup = Context.Structure.OfferBackup();
+        var (used, chineseUsed) = TableStructureService.DeletionText(await Task.Run(() => { using var access = Database.OpenAccess(); return access.ReadUses(table); }));
         if (!await Dialogs.ConfirmAsync("Drop table",
-            $"Permanently delete table {label} and ALL its data from {State.Connection}? This cannot be undone.", "Drop table",
-            "删除表", $"将永久删除 {State.Connection} 中的表 {label} 及其全部数据。此操作无法撤销。", "删除表", backup: backup)) return;
+            $"Permanently delete table {label} and ALL its data from {State.Connection}? This cannot be undone." + used, "Drop table",
+            "删除表", $"将永久删除 {State.Connection} 中的表 {label} 及其全部数据。此操作无法撤销。" + chineseUsed, "删除表", backup: backup)) return;
         watch.Start();
         var (kept, chineseKept) = BackupNote(await Context.Structure.BackupAsync(backup));
         await Database.DropTableAsync(key);

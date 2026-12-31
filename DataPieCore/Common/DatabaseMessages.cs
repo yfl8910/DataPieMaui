@@ -18,6 +18,8 @@ public static class DatabaseMessages
         (@"there is already an? (?:table|index|view) named (.+)$", "已有名为 {0} 的对象，请换一个名称。"),
         (@"\bno such table: (.+)$", "找不到表 {0}。"),
         (@"\bno such column: (.+)$", "找不到列 {0}。"),
+        (@"\btable .+ has no column named (.+)$", "找不到列 {0}。"),
+        (@"\btable (.+) has \d+ columns but \d+ values were supplied$", "写入表 {0} 的值的个数与列数不一致，请写明列名。"),
         (@"\bnear ""(.+)"": syntax error$", "“{0}”附近有语法错误。"),
         (@"\bNOT NULL constraint failed: (.+)$", "{0} 不能为空。"),
         (@"\bUNIQUE constraint failed: (.+)$", "{0} 的值重复。"),

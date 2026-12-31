@@ -49,7 +49,7 @@ internal static partial class WorkspaceChecks
             await browser.ToggleStructureAsync();
             Check(browser.Columns.Any(column => column.Name == "Odd]Name"), "Database Objects could not read the structure of the new table");
             context.Form.ImportTable = created.Name;
-            pending = browser.DropSelectedTableAsync();
+            pending = browser.DropSelectedTableAsync(); await UntilAskedAsync(context, pending);
             Check(context.Dialogs.Current?.Title == "Drop table", "Drop did not ask for confirmation");
             context.Dialogs.Complete(true);
             await pending.WaitAsync(TimeSpan.FromSeconds(10));

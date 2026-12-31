@@ -88,6 +88,11 @@ internal static partial class WorkspaceChecks
         using var command = new SQLiteCommand("SELECT COUNT(*) FROM Items", access); return (long)command.ExecuteScalar();
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    /// <summary>What uses a table is read before the question is asked.</summary>
+    private static async Task UntilAskedAsync(DataPieMaui.Services.Shared.WorkspaceContext context, Task running)
+    {
+        for (int i = 0; i < 1000 && context.Dialogs.Current == null && !running.IsCompleted; i++) await Task.Delay(10);
+    }
     public sealed class SchemaHarness : DatabaseSchemaView
     {
         [Parameter] public WorkspaceController HostWorkspace { get; set; } = default!;

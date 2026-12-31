@@ -32,6 +32,8 @@ public sealed class StructurePlan
     internal bool Rebuild { get; init; }
     /// <summary>The change can lose data or break objects that use the column.</summary>
     public bool Destructive { get; init; }
+    /// <summary>The column that is changed or removed by a destructive change.</summary>
+    public ColumnChange? Change { get; init; }
     public string Sql => string.Join(Environment.NewLine, Statements.Select(s => s + ";"));
 }
 
@@ -162,7 +164,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
         var statements = new List<string>();
         if (SqlServer && ReadSqlServerColumn(column).DefaultName is { } constraint) statements.Add("ALTER TABLE " + Target + " DROP CONSTRAINT " + Quote(constraint));
         statements.Add("ALTER TABLE " + Target + " DROP COLUMN " + Quote(column));
-        return new(statements) { Destructive = true };
+        return new(statements) { Destructive = true, Change = new(column, Dropped: true) };
     }
 
     public StructurePlan CreateIndex(string name, IReadOnlyList<IndexColumn> columns, bool unique)
@@ -235,7 +237,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
             statements.Add("EXEC sys.sp_rename N" + TextValue(Target + "." + Quote(original.Name)) + ", N" + TextValue(name) + ", N'COLUMN'");
         return new(statements)
         {
-            Destructive = alter || name != original.Name,
+            Destructive = alter || name != original.Name, Change = new(original.Name, RenameOnly: !alter),
             Before = nullable == false ? (connection, transaction) => RejectNulls(connection, transaction, original.Name) : null
         };
     }
@@ -249,7 +251,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
     private StructurePlan EditSQLiteColumn(Column original, string name, string? type, bool? nullable, string? value)
     {
         string rename = "ALTER TABLE " + Target + " RENAME COLUMN " + Quote(original.Name) + " TO " + Quote(name);
-        if (type == null && nullable == null && value == null) return new([rename]) { Destructive = true };
+        if (type == null && nullable == null && value == null) return new([rename]) { Destructive = true, Change = new(original.Name, RenameOnly: true) };
 
         // SQLite cannot alter a column definition. Rebuild the table as described at https://www.sqlite.org/lang_altertable.html
         using var connection = Open();
@@ -287,7 +289,7 @@ public sealed class TableStructure(string connectionString, string databaseType,
         long violations = 0;
         return new(statements)
         {
-            Destructive = true, Rebuild = true, OriginalSql = sql,
+            Destructive = true, Rebuild = true, OriginalSql = sql, Change = new(original.Name),
             Before = (db, transaction) =>
             {
                 if (nullable == false) RejectNulls(db, transaction, original.Name);

@@ -132,11 +132,11 @@ internal static partial class WorkspaceChecks
             workspace.Context.Form.ImportTable = workspace.Context.Form.QueryTable = target;
             var schemaPage = new DataPieMaui.Services.Shared.ObjectBrowserSession(workspace);
             await schemaPage.SelectAsync(new DBUtil.DefinitionObject("Table", "main", target));
-            var pending = schemaPage.DropSelectedTableAsync();
+            var pending = schemaPage.DropSelectedTableAsync(); await UntilAskedAsync(workspace.Context, pending);
             Check(workspace.Context.Dialogs.Current?.Title == "Drop table" && workspace.Context.Database.Schema!.Tables.Any(t => t.Name == target), "Table deleted before confirmation");
             workspace.Context.Dialogs.Complete(false); await pending;
             Check(workspace.Context.Database.Schema!.Tables.Any(t => t.Name == target), "Cancel deleted table");
-            pending = schemaPage.DropSelectedTableAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            pending = schemaPage.DropSelectedTableAsync(); await UntilAskedAsync(workspace.Context, pending); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
             Check(!workspace.Context.Database.Schema!.Tables.Any(t => t.Name == target) && !workspace.Context.Exports.Any(x => x.Name == target), "Deleted table remained in lists");
             Check(workspace.Context.Form.ImportTable == "" && workspace.Context.Form.QueryTable == "" && workspace.Context.Results.Current == null, "Stale selection or result remained");
             using (var db = new SQLiteConnection(connection))
@@ -300,11 +300,11 @@ internal static partial class WorkspaceChecks
                 db.Open(); using var count = new SQLiteCommand("SELECT COUNT(*) FROM SchemaActions", db);
                 Check(Convert.ToInt64(count.ExecuteScalar()) == 4, "Schema batch import appended to the wrong table");
             }
-            pending = page.DropSelectedTableAsync();
+            pending = page.DropSelectedTableAsync(); await UntilAskedAsync(workspace.Context, pending);
             Check(workspace.Context.Dialogs.Current?.Title == "Drop table", "Drop skipped confirmation");
             workspace.Context.Dialogs.Complete(false); await pending;
             Check(workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "SchemaActions"), "Cancel deleted the table");
-            pending = page.DropSelectedTableAsync(); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            pending = page.DropSelectedTableAsync(); await UntilAskedAsync(workspace.Context, pending); workspace.Context.Dialogs.Complete(true); await pending.WaitAsync(TimeSpan.FromSeconds(10));
             Check(!workspace.Context.Database.Schema!.Tables.Any(t => t.Name == "SchemaActions"), "Dropped table remained in schema");
 
             async Task WaitForImportDialogAsync()

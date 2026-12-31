@@ -128,7 +128,7 @@ public sealed class TableStructureService(WorkspaceContext context) : WorkspaceP
                 {
                     var plan = await Task.Run(() => form.Plan(structure));
                     var option = plan.Destructive && backup == null ? OfferBackup() : null;
-                    if (!await ConfirmAsync(form.Title, form.ChineseTitle, plan, option)) continue;
+                    if (!await ConfirmAsync(form.Title, form.ChineseTitle, table, plan, option)) continue;
                     watch.Start();
                     backup = await BackupAsync(option) ?? backup;
                     await Task.Run(() => structure.Execute(plan));
@@ -165,7 +165,7 @@ public sealed class TableStructureService(WorkspaceContext context) : WorkspaceP
             var structure = Open(table);
             var plan = await Task.Run(() => create(structure));
             var option = plan.Destructive ? OfferBackup() : null;
-            if (!await ConfirmAsync(title, chineseTitle, plan, option)) return;
+            if (!await ConfirmAsync(title, chineseTitle, table, plan, option)) return;
             watch.Start();
             string? backup = await BackupAsync(option);
             await Task.Run(() => structure.Execute(plan));
@@ -183,10 +183,39 @@ public sealed class TableStructureService(WorkspaceContext context) : WorkspaceP
         if (IsEditing(table)) throw new StructureChangeException(message, chineseMessage);
     }
 
-    private Task<bool> ConfirmAsync(string title, string chineseTitle, StructurePlan plan, BackupOption? option)
-        => Dialogs.ConfirmAsync(title,
-            plan.Destructive ? "Run this SQL? Data may be converted or removed, and views, procedures or programs that use the column may need updating." : "Run this SQL?", "Run",
-            chineseTitle, plan.Destructive ? "执行以下 SQL 吗？数据可能被转换或删除，使用此字段的视图、存储过程或程序可能需要同步修改。" : "执行以下 SQL 吗？", "执行", plan.Sql, option);
+    private async Task<bool> ConfirmAsync(string title, string chineseTitle, TableStruct table, StructurePlan plan, BackupOption? option)
+    {
+        string message = "Run this SQL?", chineseMessage = "执行以下 SQL 吗？";
+        if (plan is { Destructive: true, Change: { } change })
+        {
+            if (!change.RenameOnly) { message += " Data may be converted or removed."; chineseMessage += "数据可能被转换或删除。"; }
+            message += " Programs that use the column may need updating."; chineseMessage += "使用此字段的程序可能需要同步修改。";
+            var uses = await Task.Run(() => { using var access = Database.OpenAccess(); return access.ReadUses(table, change); });
+            var (used, chineseUsed) = UsesText(uses, "These objects may use the column. Check them after the change:", "以下对象可能使用此字段，修改后请检查：");
+            message += used; chineseMessage += chineseUsed;
+        }
+        return await Dialogs.ConfirmAsync(title, message, "Run", chineseTitle, chineseMessage, "执行", plan.Sql, option);
+    }
+
+    /// <summary>Lists what a change may affect, for a question. Empty if nothing is known.</summary>
+    internal static (string English, string Chinese) UsesText(DefinitionUses uses, string users, string chineseUsers)
+    {
+        static string List(IReadOnlyList<string> names) => string.Join("\n", names.Take(10).Select(name => "• " + name)) + (names.Count > 10 ? $"\n… (+{names.Count - 10})" : "");
+        string english = "", chinese = "";
+        if (uses.Users.Count > 0)
+        {
+            english += $"\n\n{users}\n" + List(uses.Users);
+            chinese += $"\n\n{chineseUsers}\n" + List(uses.Users);
+        }
+        if (uses.Triggers.Count > 0)
+        {
+            english += "\n\nIts triggers are deleted too:\n" + List(uses.Triggers);
+            chinese += "\n\n它的触发器会一起删除：\n" + List(uses.Triggers);
+        }
+        return (english, chinese);
+    }
+    internal static (string English, string Chinese) DeletionText(DefinitionUses uses)
+        => UsesText(uses, "These objects appear to use it and may stop working:", "以下对象似乎在使用它，删除后可能出错：");
 
     private async Task FinishAsync(string title, string chineseTitle, string? backup)
     {

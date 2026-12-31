@@ -37,6 +37,9 @@ namespace DBUtil
 
         DefinitionUses ReadUses(DefinitionObject item);
 
+        /// <summary>Finds what may stop working when a table is deleted or one of its columns is changed.</summary>
+        DefinitionUses ReadUses(TableStruct table, ColumnChange? change = null);
+
         /// <summary>Deletes a view or procedure if its definition is still the one the user saw.</summary>
         void DropDefinition(DefinitionObject item, string sql);
 

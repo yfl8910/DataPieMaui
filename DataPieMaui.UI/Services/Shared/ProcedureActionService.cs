@@ -60,6 +60,21 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
             State.SetStatus("Procedure execution canceled.", "已取消运行存储过程。");
     });
 
+    /// <summary>Finds SQLite procedures that would fail, for example because a table or column is gone. Nothing is run.</summary>
+    public Task CheckAsync() => RunAsync("Check procedures", async watch =>
+    {
+        watch.Start();
+        var (count, problems) = await Task.Run(() => { using var access = (SQLiteDbAccess)Database.OpenAccess(); return access.CheckProcedures(); });
+        watch.Stop();
+        string checkedText = $"{Plural.Of(count, "procedure")} checked", chineseChecked = $"已检查 {count:N0} 个存储过程";
+        if (problems.Count == 0) { State.SetStatus(checkedText + ". No problems found.", chineseChecked + "，没有发现问题。"); return; }
+        State.SetStatus($"{checkedText}. {Plural.Of(problems.Count, "problem")} found.", $"{chineseChecked}，{problems.Count:N0} 个有问题。");
+        const int shown = 20;
+        string List(Func<Exception, string> text) => string.Join("\n", problems.Take(shown).Select(problem => $"• {problem.Name}: {text(problem.Error).ReplaceLineEndings(" ")}")) + (problems.Count > shown ? $"\n… (+{problems.Count - shown})" : "");
+        await Dialogs.AlertAsync("Check procedures", $"{Plural.Of(problems.Count, "procedure")} of {count:N0} would fail. Correct the definition, or the table or column it uses:\n\n" + List(ex => ex.Message),
+            "检查存储过程", $"{count:N0} 个存储过程中有 {problems.Count:N0} 个无法运行，请修改定义，或检查它使用的表和字段：\n\n" + List(ex => ex.Chinese()));
+    });
+
     /// <summary>Lets the user choose a deleted SQLite procedure and saves it again.</summary>
     public Task RestoreDeletedAsync() => RunAsync("Restore a deleted procedure", async watch =>
     {

@@ -89,12 +89,38 @@ namespace DBUtil
         {
             // Nothing in the database can call procedures, and they have no triggers.
             if (item.Kind == "Procedure") return new([], []);
+            return ReadUses(item.Name);
+        }
+
+        public DefinitionUses ReadUses(TableStruct table, ColumnChange? change = null) => change == null ? ReadUses(table.Name)
+            : new(ReadUsers(table.Name).Where(user => !(change.RenameOnly && user.Kind != "procedure") && change.MayAffect(user.Sql)).Select(user => user.Name).ToList(), []);
+
+        private DefinitionUses ReadUses(string name)
+        {
+            var users = ReadUsers(name);
+            return new(users.Where(user => !user.Own).Select(user => user.Name).ToList(), users.Where(user => user.Own).Select(user => user.Name).ToList());
+        }
+
+        /// <summary>The objects that seem to use a table or view. Its own triggers are marked.</summary>
+        private List<(string Name, string Sql, string Kind, bool Own)> ReadUsers(string name)
+        {
             conn.EnsureOpen();
             // SQLite keeps no list of dependencies, so the text is searched.
-            var users = conn.Rows("SELECT name, sql FROM main.sqlite_schema WHERE type IN ('view','trigger') AND tbl_name<>@name COLLATE NOCASE ORDER BY name", row => (Name: row.GetString(0), Sql: row.GetString(1)), null, ("@name", item.Name))
-                .Concat(SQLiteProcedureScripts.ReadAll(OpenDatabase()).Select(procedure => (procedure.Name, Sql: procedure.Definition)))
-                .Where(other => !string.IsNullOrWhiteSpace(other.Sql) && SQLiteDefinitionValidator.Mentions(other.Sql, item.Name)).Select(other => other.Name).ToList();
-            return new(users, conn.Rows("SELECT name FROM main.sqlite_schema WHERE type='trigger' AND tbl_name=@name COLLATE NOCASE ORDER BY name", row => row.GetString(0), null, ("@name", item.Name)));
+            return conn.Rows("SELECT name, sql, type, type='trigger' AND tbl_name=@name COLLATE NOCASE FROM main.sqlite_schema WHERE type='trigger' OR type='view' AND name<>@name COLLATE NOCASE ORDER BY name",
+                    row => (Name: row.GetString(0), Sql: row.GetString(1), Kind: row.GetString(2), Own: Convert.ToInt32(row.GetValue(3)) == 1), null, ("@name", name))
+                .Concat(SQLiteProcedureScripts.ReadAll(OpenDatabase()).Select(procedure => (procedure.Name, Sql: procedure.Definition, Kind: "procedure", Own: false)))
+                .Where(user => user.Own || SQLiteDefinitionValidator.Mentions(user.Sql, name)).ToList();
+        }
+
+        /// <summary>Compiles all procedures without running them. Returns their number and those that would fail, for example because a table is gone.</summary>
+        public (int Count, IReadOnlyList<(string Name, Exception Error)> Problems) CheckProcedures()
+        {
+            var procedures = SQLiteProcedureScripts.ReadAll(OpenDatabase());
+            var problems = new List<(string, Exception)>();
+            foreach (var procedure in procedures)
+                try { ProcedureStorage.Check(OpenDatabase(), procedure, SQLiteProcedureScripts.Parse); }
+                catch (Exception ex) when (ex is DbException or InvalidInputException) { problems.Add((procedure.Name, ex)); }
+            return (procedures.Count, problems);
         }
 
         public void DropDefinition(DefinitionObject item, string sql)
