@@ -10,6 +10,9 @@
     <NoWarn>$(NoWarn);BL0005;BL0016</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The procedure component defines these errors. The whole application uses them. -->
+    <Using Include="DataPie.SQLite.Procedures.InvalidInputException" Alias="InvalidInputException" />
+    <Using Include="DataPie.SQLite.Procedures.ILocalizedError" Alias="ILocalizedError" />
     <ProjectReference Include="..\DataPieMaui.UI\DataPieMaui.UI.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

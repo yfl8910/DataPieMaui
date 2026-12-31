@@ -11,8 +11,6 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
 
-using DataPieCore;
-
 namespace DataPie.SQLite.Procedures;
 
 /// <summary>
@@ -119,6 +117,17 @@ internal static partial class ProcedureRuntime
             throw new InvalidOperationException("Procedure script belongs to a different database.");
         if (script.Metadata.Error != null) throw new NotSupportedException(script.Metadata.Error);
         return script;
+    }
+
+    /// <summary>The procedures that can be loaded. Those that could not be converted are left out.</summary>
+    internal static IEnumerable<(string Name, Metadata Metadata)> ListFiles(string database)
+    {
+        foreach (string name in ActiveNames(database))
+        {
+            using var reader = File.OpenText(Path.Combine(Folder(database), name + ".txt"));
+            if (TryReadMetadata(reader.ReadLine(), out var metadata) && metadata.Error == null && BelongsTo(metadata, database))
+                yield return (name, metadata);
+        }
     }
 
     internal static void ValidateMigrationExport(string database)

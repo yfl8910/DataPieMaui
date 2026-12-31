@@ -2,7 +2,7 @@ using System.Text;
 
 namespace DataPieMaui.Services.Shared;
 
-public sealed class SqlFileException(string message, string chineseMessage) : InvalidOperationException(message), DataPieCore.ILocalizedError
+public sealed class SqlFileException(string message, string chineseMessage) : InvalidOperationException(message), ILocalizedError
 {
     public string ChineseMessage { get; } = chineseMessage;
 }

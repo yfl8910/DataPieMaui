@@ -5,7 +5,7 @@ using System.Diagnostics;
 namespace DataPieMaui.Services.Shared;
 
 internal sealed class BatchImportException(string message, string chineseMessage, string file, Exception cause)
-    : InvalidOperationException(message, cause), DataPieCore.ILocalizedError
+    : InvalidOperationException(message, cause), ILocalizedError
 {
     public string ChineseMessage { get; } = chineseMessage;
     /// <summary>The name of the file that failed.</summary>

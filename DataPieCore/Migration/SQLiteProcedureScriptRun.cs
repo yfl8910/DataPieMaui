@@ -18,7 +18,7 @@ internal static partial class SQLiteProcedureScripts
     internal static int Run(DbConnection connection, DbTransaction transaction, Script script, IEnumerable<IDbDataParameter> bound,
         CancellationToken cancellation, Action<DbDataReader>? read = null)
         => DataPie.SQLite.Procedures.ProcedureRuntime.Run(connection, transaction, script, bound, cancellation, read,
-            (command, token) => new DbCommandCancellation.Interrupter(command, token), StoredValue);
+            (command, token) => DbCommandCancellation.Interrupter(command, token), StoredValue);
 
     // The value as SQLite stores it. A date column would otherwise return a date and not its text.
     private static object StoredValue(DbDataReader reader, int column) => reader is not SQLiteDataReader plain ? reader.GetValue(column)

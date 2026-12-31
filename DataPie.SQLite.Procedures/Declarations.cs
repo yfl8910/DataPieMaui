@@ -8,8 +8,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-using DataPieCore;
-
 namespace DataPie.SQLite.Procedures;
 
 /// <summary>

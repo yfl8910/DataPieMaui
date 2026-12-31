@@ -5,8 +5,6 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
-using DataPieCore;
-
 namespace DataPie.SQLite.Procedures;
 
 /// <summary>Reads the parameters and local variables of a SQL Server procedure.</summary>

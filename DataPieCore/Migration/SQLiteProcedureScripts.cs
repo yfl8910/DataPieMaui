@@ -28,16 +28,10 @@ internal static partial class SQLiteProcedureScripts
     {
         string database = DatabasePath(connectionString);
         if (string.IsNullOrEmpty(database) || database == ":memory:") return new List<Proc>();
-        string folder = Folder(database);
-        if (!Directory.Exists(folder)) return new List<Proc>();
-        var result = new List<Proc>();
-        foreach (string name in ActiveNames(database))
+        return ListFiles(database).Select(file => new Proc
         {
-            using var reader = File.OpenText(Path.Combine(folder, name + ".txt"));
-            if (TryReadMetadata(reader.ReadLine(), out var metadata) && metadata.Error == null && BelongsTo(metadata, database))
-                result.Add(new Proc { Name = name, HasParameters = metadata.Parameters.Count > 0, ScriptWarning = string.Join(" | ", metadata.Warnings) });
-        }
-        return result;
+            Name = file.Name, HasParameters = file.Metadata.Parameters.Count > 0, ScriptWarning = string.Join(" | ", file.Metadata.Warnings)
+        }).ToList();
     }
 
     private static string DatabasePath(string connectionString) => new SQLiteConnectionStringBuilder(connectionString).DataSource;

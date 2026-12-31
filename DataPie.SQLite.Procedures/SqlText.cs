@@ -1,7 +1,7 @@
 #nullable enable
 using System;
 
-namespace DataPieCore;
+namespace DataPie.SQLite.Procedures;
 
 /// <summary>
 /// Finds where comments, texts and quoted names end. Every place that reads SQL shares these rules; each keeps its own words and errors.

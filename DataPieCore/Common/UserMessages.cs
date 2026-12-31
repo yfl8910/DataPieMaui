@@ -1,8 +1,5 @@
 using System;
 
-[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(DataPieCore.InvalidInputException))]
-[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(DataPieCore.ILocalizedError))]
-
 namespace DataPieCore;
 
 /// <summary>An operation that was refused for a reason the user can act on.</summary>

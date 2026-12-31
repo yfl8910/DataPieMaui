@@ -9,6 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The procedure component defines these errors. The whole application uses them. -->
+    <Using Include="DataPie.SQLite.Procedures.InvalidInputException" Alias="InvalidInputException" />
+    <Using Include="DataPie.SQLite.Procedures.ILocalizedError" Alias="ILocalizedError" />
+    <Using Include="DataPie.SQLite.Procedures.SqlText" Alias="SqlText" />
     <InternalsVisibleTo Include="DataPieMaui" />
     <InternalsVisibleTo Include="DataPieMaui.Tests" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" />

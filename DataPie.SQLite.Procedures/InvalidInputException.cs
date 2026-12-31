@@ -1,5 +1,4 @@
-// Preserve DataPie's existing error contract for clients of the application.
-namespace DataPieCore;
+namespace DataPie.SQLite.Procedures;
 
 /// <summary>An error with a Chinese explanation for the user.</summary>
 public interface ILocalizedError { string ChineseMessage { get; } }

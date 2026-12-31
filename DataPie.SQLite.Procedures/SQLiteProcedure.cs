@@ -28,6 +28,13 @@ public sealed class SQLiteProcedure
         return new(ParseText(definition, ""));
     }
 
+    /// <summary>The names that <see cref="Load"/> accepts for a database file, in saved order. Empty if it has no procedures.</summary>
+    public static IReadOnlyList<string> List(string databasePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        return ListFiles(Path.GetFullPath(databasePath)).Select(file => file.Name).ToArray();
+    }
+
     /// <summary>Load a snapshot from the DataPie procedure directory next to a database file.</summary>
     public static SQLiteProcedure Load(string databasePath, string name)
     {
@@ -39,8 +46,11 @@ public sealed class SQLiteProcedure
 
     /// <summary>Run on an open SQLite connection. Consume each result inside the callback.
     /// The caller owns any supplied transaction, including rollback on failure.</summary>
+    /// <param name="parameters">The values by name. They are converted to the declared types; a value that does not fit is refused.</param>
+    /// <param name="interrupt">Stops the SQL that is running on the connection. Without it, a long statement may run to its end after a cancellation.
+    /// It is called from another thread, and again until the statement has stopped.</param>
     public int Execute(DbConnection connection, IReadOnlyDictionary<string, object?>? parameters = null,
-        Action<DbDataReader>? read = null, DbTransaction? transaction = null, CancellationToken cancellation = default)
+        Action<DbDataReader>? read = null, DbTransaction? transaction = null, CancellationToken cancellation = default, Action? interrupt = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         cancellation.ThrowIfCancellationRequested();
@@ -54,12 +64,14 @@ public sealed class SQLiteProcedure
         {
             var parameter = factory.CreateParameter();
             parameter.ParameterName = pair.Key;
-            parameter.Value = pair.Value ?? DBNull.Value;
+            // Binding reports a name that is not known.
+            parameter.Value = Find(script.Metadata.Parameters, "@" + pair.Key.TrimStart('@')) is { } declared ? ToDeclared(pair.Value, declared) : DBNull.Value;
             return (IDataParameter)parameter;
         }).ToArray() ?? [];
         var bound = Bind(script, supplied, factory.CreateParameter);
         using var owned = transaction == null ? connection.BeginTransaction() : null;
-        int rows = Run(connection, transaction ?? owned!, script, bound, cancellation, read);
+        int rows = Run(connection, transaction ?? owned!, script, bound, cancellation, read,
+            interrupt == null ? null : (_, token) => new Interrupter(interrupt, token), StoredValue);
         cancellation.ThrowIfCancellationRequested();
         owned?.Commit();
         return rows;

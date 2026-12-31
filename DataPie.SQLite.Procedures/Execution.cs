@@ -6,8 +6,6 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 
-using DataPieCore;
-
 namespace DataPie.SQLite.Procedures;
 
 /// <summary>
@@ -86,7 +84,7 @@ internal static partial class ProcedureRuntime
         var variables = bound.ToDictionary(variable => variable.ParameterName,
             variable => (variable.DbType, variable.Value), StringComparer.OrdinalIgnoreCase);
         IDisposable Interrupt(DbCommand command) => interrupt?.Invoke(command, cancellation)
-            ?? cancellation.Register(static state => ((DbCommand)state!).Cancel(), command);
+            ?? new Interrupter(command.Cancel, cancellation);
 
         DbCommand Command(string sql)
         {
@@ -100,6 +98,7 @@ internal static partial class ProcedureRuntime
                 parameter.ParameterName = name;
                 if (variable.Value is not decimal) parameter.DbType = variable.DbType;
                 parameter.Value = WithNumber(variable.Value);
+                StoreGuidAsBytes(parameter);
                 command.Parameters.Add(parameter);
             }
             return command;

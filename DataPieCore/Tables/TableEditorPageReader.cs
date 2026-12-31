@@ -69,7 +69,7 @@ internal sealed class TableEditorPageReader(string connectionString, string data
         access.conn.Open();
         using var command = access.conn.CreateCommand();
         command.CommandTimeout = 30;
-        using var interrupter = new DbCommandCancellation.Interrupter(command, cancellation);
+        using var interrupter = DbCommandCancellation.Interrupter(command, cancellation);
         bool sqlite = databaseType == DatabaseTypes.SQLite;
         long? schemaVersion = null;
         if (sqlite)

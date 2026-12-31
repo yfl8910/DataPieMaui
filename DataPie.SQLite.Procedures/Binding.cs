@@ -4,8 +4,6 @@ using System.Data;
 using System.Globalization;
 using System.Linq;
 
-using DataPieCore;
-
 namespace DataPie.SQLite.Procedures;
 
 /// <summary>Computes the values of the parameters and local variables before a converted procedure runs.</summary>

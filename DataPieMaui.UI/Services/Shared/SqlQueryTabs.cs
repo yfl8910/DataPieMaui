@@ -40,7 +40,7 @@ public sealed class SqlQueryTab
     }
 }
 
-public sealed class TooManyQueriesException() : InvalidOperationException($"Up to {SqlQueryTabs.Limit} queries can be open. Close one first."), DataPieCore.ILocalizedError
+public sealed class TooManyQueriesException() : InvalidOperationException($"Up to {SqlQueryTabs.Limit} queries can be open. Close one first."), ILocalizedError
 {
     public string ChineseMessage => $"最多打开 {SqlQueryTabs.Limit} 个查询，请先关闭一个。";
 }

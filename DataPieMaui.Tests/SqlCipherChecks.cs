@@ -99,6 +99,28 @@ internal static class SqlCipherChecks
             editor.Search(null, ""); Check(editor.TotalRows == 1, "Delete failed");
             return Task.CompletedTask;
         });
+        await test("GUID parameters of procedures match and store bytes in plain and encrypted files", () =>
+        {
+            var id = new Guid("11111111-2222-3333-4444-5555555555ab");
+            string stored = "X'" + Convert.ToHexString(id.ToByteArray()) + "'";
+            foreach (string key in new[] { "", password })
+            {
+                string file = Path.Combine(root, "guid" + key.Length + ".db");
+                using (var created = SQLiteConnections.Create(new System.Data.SQLite.SQLiteConnectionStringBuilder { DataSource = file, Password = key, Pooling = false, FailIfMissing = false }.ToString())) created.Open();
+                using var access = (SQLiteDbAccess)DbAccessFactory.Create(new DBConfig { ProviderName = "SQLITE", DataBase = file, UserPwd = key }.GetConstring(), "SQLITE");
+                access.ExecuteSql($"CREATE TABLE T(Id INTEGER, G UNIQUEIDENTIFIER); INSERT INTO T VALUES(1,{stored})");
+                var procedure = new DefinitionObject("Procedure", "", "Find");
+                access.CreateDefinition(procedure, $"@g UNIQUEIDENTIFIER = '{id}' AS\nDECLARE @found UNIQUEIDENTIFIER;\nSET (@found) = SELECT G FROM T WHERE G = @g;\nINSERT INTO T VALUES(2, @g), (3, @found);");
+                foreach (var values in new[] { new IDataParameter[] { new System.Data.SQLite.SQLiteParameter("@g", id) }, [] })
+                {
+                    access.ExecuteProcedure(procedure, access.ReadProcedureParameters(procedure), values);
+                    using (var reader = access.GetDataReader("SELECT group_concat(quote(G)) FROM T WHERE Id > 1"))
+                        Check(reader.Read() && reader.GetString(0) == stored + "," + stored, (key.Length > 0 ? "Encrypted: " : "Plain: ") + reader.GetValue(0));
+                    access.ExecuteSql("DELETE FROM T WHERE Id > 1");
+                }
+            }
+            return Task.CompletedTask;
+        });
         await test("Dates that cannot be read later are refused when editing an encrypted file", () =>
         {
             using (var access = DbAccessFactory.Create(connectionString, "SQLITE"))

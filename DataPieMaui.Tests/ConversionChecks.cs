@@ -167,6 +167,7 @@ internal static class ConversionChecks
             var legacy=System.Text.Json.JsonSerializer.Serialize(parsed);
             Check(System.Text.Json.JsonSerializer.Deserialize<ProcedureRuntime.Metadata>(legacy)!.Source==parsed.Source,"Legacy escaped header no longer reads");
             var loaded=SQLiteProcedureScripts.Load(Connection(database),"当月SO数据处理"); Check(loaded.Metadata.Source==parsed.Source,"Script loader rejected readable metadata");
+            Check(SQLiteProcedure.List(database).SequenceEqual(["当月SO数据处理"]), "Standalone procedure list differs");
             var standalone = SQLiteProcedure.Load(database, "当月SO数据处理");
             Check(standalone.Parameters.Select(p => p.Name).SequenceEqual(loaded.Metadata.Parameters.Select(p => p.Name)), "Standalone procedure metadata differs");
             return Task.CompletedTask;

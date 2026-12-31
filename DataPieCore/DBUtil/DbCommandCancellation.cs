@@ -2,6 +2,7 @@ using System;
 using System.Data;
 using System.Diagnostics;
 using System.Threading;
+using DataPie.SQLite.Procedures;
 
 namespace DBUtil;
 
@@ -47,7 +48,7 @@ internal static class DbCommandCancellation
     {
         if (!cancellation.CanBeCanceled) return execute();
         cancellation.ThrowIfCancellationRequested();
-        using var interrupter = new Interrupter(command, cancellation);
+        using var interrupter = Interrupter(command, cancellation);
         try { return execute(); }
         catch (Exception ex) when (cancellation.IsCancellationRequested && ex is System.Data.Common.DbException or OperationCanceledException)
         {
@@ -57,32 +58,8 @@ internal static class DbCommandCancellation
         }
     }
 
-    /// <summary>Stops a command that runs several statements. An interrupt between two statements has no effect, so it is repeated until this is disposed.</summary>
-    internal sealed class Interrupter : IDisposable
-    {
-        private readonly object gate = new();
-        private readonly Timer timer;
-        private readonly CancellationTokenRegistration registration;
-        private bool finished;
-
-        public Interrupter(IDbCommand command, CancellationToken cancellation)
-        {
-            timer = new Timer(_ =>
-            {
-                if (!Monitor.TryEnter(gate)) return;
-                try { if (!finished) Interrupt(command); }
-                finally { Monitor.Exit(gate); }
-            });
-            registration = cancellation.Register(() => timer.Change(0, 20));
-        }
-
-        public void Dispose()
-        {
-            registration.Dispose();
-            lock (gate) finished = true;
-            timer.Dispose();
-        }
-    }
+    /// <summary>Stops the command when the user cancels, until this is disposed.</summary>
+    internal static Interrupter Interrupter(IDbCommand command, CancellationToken cancellation) => new(() => Interrupt(command), cancellation);
 
     // SQL Server keeps a transaction opened by the script, and a pooled connection would hold its locks. SQLite rolls back when it closes.
     internal static void Rollback(IDbConnection? connection)
