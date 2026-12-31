@@ -90,7 +90,7 @@ internal static class ProcedureExecutionChecks
             {
                 access.ExecuteSql("CREATE VIEW Endless AS WITH RECURSIVE n(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM n WHERE Id < 2000000000) SELECT Id FROM n");
                 var second = access.ShowDbSchema().DefinitionObjects.Single(o => o.Name == "Second");
-                access.SaveDefinition(second, access.ReadDefinition(second), "INSERT INTO Items(Id) VALUES(2); INSERT INTO Items(Id) SELECT Id FROM Endless;");
+                access.SaveDefinition(second, access.ReadDefinition(second), "AS INSERT INTO Items(Id) VALUES(2); INSERT INTO Items(Id) SELECT Id FROM Endless;");
             }
             long Count() { using var access = DbAccessFactory.Create(connection, "SQLITE"); return Convert.ToInt64(access.Rows("SELECT COUNT(*) FROM Items").Rows[0][0]); }
             var context = await Open(new("SQLITE", connection, "Data"), folder);
@@ -117,7 +117,7 @@ internal static class ProcedureExecutionChecks
             string connection = new DBConfig { ProviderName = "SQLITE", DataBase = database }.GetConstring();
             using (var access = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE"))
             {
-                void Save(string name, string sql) { var item = access.ShowDbSchema().DefinitionObjects.Single(o => o.Name == name); access.SaveDefinition(item, access.ReadDefinition(item), sql); }
+                void Save(string name, string sql) { var item = access.ShowDbSchema().DefinitionObjects.Single(o => o.Name == name); access.SaveDefinition(item, access.ReadDefinition(item), "AS " + sql); }
                 // The statements after a result that is cut off must run too.
                 Save("Lists", "WITH RECURSIVE n(Id) AS (SELECT 1 UNION ALL SELECT Id + 1 FROM n WHERE Id < 500) SELECT Id FROM n; INSERT INTO Items(Id) VALUES(7); SELECT Id, 'x' AS Name FROM Items;");
                 // The overflow is found only while it runs.

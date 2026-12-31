@@ -2,6 +2,7 @@ using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Data;
 using System.Data.Common;
+using System.Data.SQLite;
 using System.Threading;
 using DataPieCore;
 
@@ -77,18 +78,19 @@ namespace DBUtil
 
         internal int RunProcedure(string storedProcName, IDataParameter[] parameters, CancellationToken cancellation = default, ProcedureOutput? output = null)
         {
-            ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
-            var script = SQLiteProcedureScripts.Load(ConnectionString, storedProcName);
-            var bound = SQLiteProcedureScripts.Bind(script, parameters);
             try
             {
-                conn.EnsureOpen();
+                var script = SQLiteProcedureScripts.Load(OpenDatabase(), storedProcName);
+                var bound = SQLiteProcedureScripts.Bind(script, parameters);
                 using var transaction = (DbTransaction)conn.BeginTransaction();
                 int rows = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation, output == null ? null : reader => output.Add(reader));
                 cancellation.ThrowIfCancellationRequested();
                 transaction.Commit();
                 return rows;
             }
+            // A procedure that only reads can run on a read-only connection.
+            catch (DbException ex) when (ex is SQLiteException { ResultCode: SQLiteErrorCode.ReadOnly } or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 8 } && ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SQLite))
+            { throw new ReadOnlyConnectionException(); }
             finally { conn.Close(); }
         }
     }

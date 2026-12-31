@@ -174,6 +174,9 @@ namespace DataPieCore
                 throw new RefusedOperationException($"Multiple source tables map to SQLite table '{duplicate.Key}'.",
                     $"SQLite 不区分架构，以下表的名称重复，无法转换：{string.Join("、", duplicate.Select(table => table.FullName))}。请先重命名其中的表。");
 
+            if (schema.Tables.Select(table => table.Name).Concat(schema.ViewDefinitions.Select(view => view.ViewName)).FirstOrDefault(DataPie.SQLite.Procedures.ProcedureStorage.IsReserved) is { } reserved)
+                throw new RefusedOperationException($"DataPie saves the procedures in a table named {reserved}. Rename this table or view first.", $"DataPie 用名为 {reserved} 的表保存存储过程，请先给源库中的同名表或视图改名。");
+
             SQLiteConnection.CreateFile(sqlitePath);
             using var connection = OpenSQLite(sqlitePath, password);
             SQLiteTextColumns.MarkConverted(connection);
@@ -209,7 +212,7 @@ namespace DataPieCore
             cancellation.ThrowIfCancellationRequested();
             if (createViews) result.Issues.AddRange(SQLiteViewMigration.Create(connection, schema));
             cancellation.ThrowIfCancellationRequested();
-            result.Issues.AddRange(SQLiteProcedureScripts.Export(connection, sqlitePath, schema));
+            result.Issues.AddRange(SQLiteProcedureScripts.Export(connection, schema));
             result.Issues.AddRange(schema.Triggers.Select(trigger => new MigrationIssue(MigrationKind.Trigger, trigger, MigrationOutcome.Skipped, "triggers are written differently in SQLite; create it manually if it is still needed.")));
             cancellation.ThrowIfCancellationRequested();
             return result;

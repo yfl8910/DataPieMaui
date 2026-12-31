@@ -125,7 +125,7 @@ internal static class NewDefinitionChecks
         });
         await test("A SQLite procedure can be written, run, changed with its parameters, copied and deleted", async () =>
         {
-            string folder = Path.Combine(root, "script-definitions"), file = Path.Combine(Directory.CreateDirectory(folder).FullName, "scripts.db"), connection = "Data Source=" + file, scripts = Path.Combine(folder, "StoredProcedures", "scripts.db");
+            string folder = Path.Combine(root, "script-definitions"), file = Path.Combine(Directory.CreateDirectory(folder).FullName, "scripts.db"), connection = "Data Source=" + file;
             using (var access = DbAccessFactory.Create(connection + ";FailIfMissing=False", "SQLITE")) access.ExecuteSql("CREATE TABLE Items(Id INTEGER, Name TEXT, Price NUMERIC)");
             string Rows(string sql) { using var access = DbAccessFactory.Create(connection, "SQLITE"); return string.Join(" ", access.Rows(sql).Rows.Cast<System.Data.DataRow>().Select(row => string.Join("|", row.ItemArray))); }
             var workspace = await Open(new("SQLITE", connection, "Data"), folder); var context = workspace.Context; using var browser = new ObjectBrowserSession(workspace); await browser.BindAsync();
@@ -135,7 +135,7 @@ internal static class NewDefinitionChecks
             var run = browser.CreateAsync("Procedure"); var form = await Show(run); Check(form is { IsScript: true, Schemas.Count: 0, CanClose: true } && form.Body.Contains("AS"), "The empty form");
             form.Name = "Add item"; form.Body = "    -- What to add\n    @Id INTEGER,\n    @Name TEXT = 'it''s', @Price DECIMAL = 1.25\nAS -- body\nDECLARE @Next INTEGER = @Id + 1;\n\n-- Two rows\nINSERT INTO Items VALUES(@Id, @Nme, @Price);\nIF @Id > 5;\n    INSERT INTO Items VALUES(@Next, 'next', NULL);\nEND IF;\n";
             form.Review(); Check(form.Error == null && form.ReviewSql!.StartsWith("CREATE PROCEDURE \"Add item\"\n"), "Review: " + form.Error); await form.CreateAsync();
-            Check(form.Error?.Chinese().Contains("@Nme") == true && !File.Exists(Path.Combine(scripts, "Add item.txt")) && form.Body.Contains("@Nme"), "An unknown parameter was accepted: " + form.Error);
+            Check(form.Error?.Chinese().Contains("@Nme") == true && Rows("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '_datapie%'") == "0" && form.Body.Contains("@Nme"), "An unknown parameter was accepted: " + form.Error);
             string text = form.Body = form.Body.Replace("@Nme", "@Name"); form.Review(); await form.CreateAsync(); Check(form.Error == null, "Not created: " + form.Error); context.Dialogs.Complete(true); await run;
             var item = browser.Selected!; Check(item is { Kind: "Procedure", Name: "Add item", HasParameters: true } && Rows("SELECT COUNT(*) FROM Items") == "0", "The procedure is not selected, or it ran: " + context.State.Status);
 
@@ -172,12 +172,12 @@ internal static class NewDefinitionChecks
                 database.DropDefinition(number, database.ReadDefinition(number).Sql);
             }
             var plain = new DefinitionObject("Procedure", "", "Plain"); database.CreateDefinition(plain, "@Unit TEXT = 'kg' AS DECLARE @n INTEGER = 2; UPDATE Items SET Name = @Unit WHERE Id = @n;");
-            var issues = new List<MigrationIssue>(); var server = SQLiteProcedureScripts.SqlServerDefinitions(connection, issues); Check(server.Count == 1 && server[0].Contains("@Unit NVARCHAR(MAX) = N'kg'") && server[0].Contains("DECLARE @n BIGINT = 2;"), "SQL Server script: " + string.Join(" / ", server.Concat(issues.Select(i => i.ToString()))));
+            var issues = new List<MigrationIssue>(); using var plainDb = new System.Data.SQLite.SQLiteConnection(connection); plainDb.Open(); var server = SQLiteProcedureScripts.SqlServerDefinitions(plainDb, issues); Check(server.Count == 1 && server[0].Contains("@Unit NVARCHAR(MAX) = N'kg'") && server[0].Contains("DECLARE @n BIGINT = 2;"), "SQL Server script: " + string.Join(" / ", server.Concat(issues.Select(i => i.ToString()))));
             database.DropDefinition(plain, database.ReadDefinition(plain).Sql);
 
             await browser.SelectAsync(Procedures().Single(p => p.Name == "Add item")); run = browser.DropSelectedAsync(); await Until(() => context.Dialogs.Current != null, "No question"); var question = context.Dialogs.Current!;
-            Check(question.Backup == null && question.Sql == changed && question.ChineseMessage!.Contains(".bak"), "The question: " + question.ChineseMessage); context.Dialogs.Complete(true); await run;
-            Check(Procedures().Single().Name == "Add item_copy" && browser.Selected == null && !File.Exists(Path.Combine(scripts, "Add item.txt")) && Directory.GetFiles(scripts, "Add item.txt.*.bak").Any(f => File.ReadAllText(f).Contains("@Unit")), "Not deleted, or no copy was kept: " + context.State.Status);
+            Check(question.Backup != null && question.Sql == changed && question.ChineseMessage!.Contains("永久删除存储过程"), "The question: " + question.ChineseMessage); context.Dialogs.Complete(true); await run;
+            Check(Procedures().Single().Name == "Add item_copy" && browser.Selected == null && Rows("SELECT definition LIKE '%@Unit%' FROM _datapie_procedure_history ORDER BY id DESC LIMIT 1") == "1" && !Directory.Exists(Path.Combine(folder, "StoredProcedures")) && context.Database.Schema!.Tables.All(t => !t.Name.StartsWith("_datapie")), "Not deleted, or no copy was kept: " + context.State.Status);
         });
         await test("Copies of converted SQLite procedures calculate the same values", () =>
         {
@@ -190,21 +190,22 @@ internal static class NewDefinitionChecks
                 Procedure("Values", "@id int = 3, @name nvarchar(4) = N'a''bcdef', @d datetime = '2026-01-05' AS DECLARE @next int = @id + 2, @rate decimal(9, 2) = -1.5, @none varchar(5), @now datetime = GETDATE(); SELECT @next, @name, @rate, @d, @none, @now"),
                 Procedure("Part", "AS SELECT 1; EXEC dbo.Other")
             };
-            using var db = new System.Data.SQLite.SQLiteConnection(connection); db.Open(); SQLiteProcedureScripts.Export(db, path, new DbSchema { Tables = new(), Procedures = procedures });
+            using var db = new System.Data.SQLite.SQLiteConnection(connection); db.Open(); SQLiteProcedureScripts.Export(db, new DbSchema { Tables = new(), Procedures = procedures });
             string Run(string name, DateTime now)
             {
-                var script = SQLiteProcedureScripts.Load(connection, name); var rows = new List<string>(); using var transaction = db.BeginTransaction();
+                var script = SQLiteProcedureScripts.Load(db, name); var rows = new List<string>(); using var transaction = db.BeginTransaction();
                 SQLiteProcedureScripts.Run(db, transaction, script, SQLiteProcedureScripts.Bind(script, [], now), default, reader => { while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)))); });
                 return string.Join(" ", rows);
             }
             foreach (var name in procedures.Select(p => p.Name))
             {
-                SQLiteProcedureScripts.Create(connection, name + "2", SQLiteProcedureScripts.ReadText(connection, name));
-                foreach (var now in new[] { new DateTime(2026, 1, 31, 8, 5, 6), new DateTime(2026, 7, 1), new DateTime(2026, 12, 15) }) Check(Run(name, now) == Run(name + "2", now), $"{name} differs: {Run(name, now)} / {Run(name + "2", now)}\n" + SQLiteProcedureScripts.ReadText(connection, name));
+                SQLiteProcedureScripts.Create(db, name + "2", SQLiteProcedureScripts.ReadDefinition(db, name).Sql);
+                foreach (var now in new[] { new DateTime(2026, 1, 31, 8, 5, 6), new DateTime(2026, 7, 1), new DateTime(2026, 12, 15) }) Check(Run(name, now) == Run(name + "2", now), $"{name} differs: {Run(name, now)} / {Run(name + "2", now)}\n" + SQLiteProcedureScripts.ReadDefinition(db, name).Sql);
             }
-            Check(Run("Month2", new(2026, 1, 5)) == "202512" && SQLiteProcedureScripts.List(connection).Count == 8, "The copies: " + Run("Month2", new(2026, 1, 5)));
-            Check(SQLiteProcedureScripts.List(connection).Single(p => p.Name == "Part2").ScriptWarning!.Length > 0, "A partial copy looks complete");
-            var month = SQLiteProcedureScripts.ReadDefinition(connection, "Month"); Check(Refused(() => SQLiteProcedureScripts.SaveDefinition(connection, "Month", month, "AS " + month.Sql)).Contains("复制"), "Parameters of a converted procedure");
+            Check(Run("Month2", new(2026, 1, 5)) == "202512" && SQLiteProcedureScripts.List(db).Count == 8, "The copies: " + Run("Month2", new(2026, 1, 5)));
+            Check(SQLiteProcedureScripts.List(db).Single(p => p.Name == "Part2").ScriptWarning!.Length > 0, "A partial copy looks complete");
+            // Their parameters can be changed like those of other procedures.
+            var month = SQLiteProcedureScripts.ReadDefinition(db, "Month"); var saved = SQLiteProcedureScripts.SaveDefinition(db, "Month", month, "@more INTEGER = 5 " + month.Sql); Check(SQLiteProcedureScripts.Load(db, "Month").Metadata.Parameters.Single().Name == "@more" && Run("Month", new(2026, 1, 5)) == "202512", "New parameters: " + saved.Sql);
             return Task.CompletedTask;
         });
         if (TestServer.Connection() is { Length: > 0 } server) await test("New SQL Server views and procedures use the chosen schema and never replace an object", async () =>

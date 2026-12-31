@@ -1,0 +1,198 @@
+using System.Data;
+using System.Data.Common;
+using System.Globalization;
+
+namespace DataPie.SQLite.Procedures;
+
+/// <summary>Keeps procedures in two tables of the database, so that they are copied and backed up with it. The tables are created by the first change.</summary>
+internal static class ProcedureStorage
+{
+    internal const string Table = "_datapie_procedures", History = "_datapie_procedure_history";
+    /// <summary>How many earlier definitions are kept for each procedure.</summary>
+    internal const int KeptDefinitions = 10;
+    private const int Format = 1;
+    private static readonly string[] Columns = ["name", "definition", "note", "source", "modified_at", "format"], HistoryColumns = ["id", "name", "definition", "replaced_at"];
+
+    internal sealed record Stored(string Name, string Definition, string? Note, string? Source, DateTime ModifiedAt, long Format);
+
+    /// <summary>Whether the table belongs to the user, although it has the name of an internal one.</summary>
+    internal static bool IsInternal(DbConnection db, string table, DbTransaction? transaction = null)
+        => table.Equals(Table, StringComparison.OrdinalIgnoreCase) ? HasColumns(db, Table, Columns, transaction) == true
+            : table.Equals(History, StringComparison.OrdinalIgnoreCase) && HasColumns(db, History, HistoryColumns, transaction) == true;
+
+    internal static bool IsReserved(string table)
+        => table.Equals(Table, StringComparison.OrdinalIgnoreCase) || table.Equals(History, StringComparison.OrdinalIgnoreCase);
+
+    internal static List<Stored> Read(DbConnection db, DbTransaction? transaction = null, string? name = null)
+    {
+        var result = new List<Stored>();
+        if (HasColumns(db, Table, Columns, transaction) != true) return result;
+        using var command = Command(db, transaction, $"SELECT name, definition, note, source, modified_at, format FROM main.{Table}"
+            + (name == null ? " ORDER BY name" : " WHERE name = @name"), name == null ? [] : [("@name", name)]);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string? Text(int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
+            DateTime.TryParse(Text(4), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var modified);
+            result.Add(new(reader.GetString(0), Text(1) ?? "", Text(2), Text(3), modified, reader.GetInt64(5)));
+        }
+        return result;
+    }
+
+    internal static Stored Find(DbConnection db, string name, DbTransaction? transaction = null)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var found = Read(db, transaction, name).SingleOrDefault() ?? throw new ProcedureNotFoundException(name);
+        return found.Format <= Format ? found : throw new InvalidInputException($"{name} was saved by a newer version of DataPie. Update to use it.", $"{name} 由更新版本的 DataPie 保存，请升级后再使用。");
+    }
+
+    internal static void Create(DbConnection db, string name, string definition, DbTransaction? transaction = null) => Write(db, transaction, inside =>
+    {
+        CheckName(name);
+        CreateTables(db, inside);
+        if (Read(db, inside, name).Count > 0) throw new InvalidInputException($"{name} already exists. Choose another name.", $"{name} 已存在，请换一个名称。");
+        Check(db, ProcedureRuntime.ParseText(definition), inside);
+        Insert(db, inside, name, definition, null, null);
+    });
+
+    /// <summary>Saves converted procedures in a new database. Their names may be longer than those of new ones.
+    /// The tables are created in any case. Otherwise, old files beside the database would be taken for its procedures.</summary>
+    internal static void Save(DbConnection db, IEnumerable<Stored> procedures, DbTransaction? transaction = null) => Write(db, transaction, inside =>
+    {
+        CreateTables(db, inside);
+        foreach (var procedure in procedures) Insert(db, inside, procedure.Name, procedure.Definition, procedure.Note, procedure.Source);
+    });
+
+    /// <summary>Whether this database keeps its procedures itself. Otherwise, there may be files of DataPie 3.1.</summary>
+    internal static bool Exists(DbConnection db, DbTransaction? transaction = null) => HasColumns(db, Table, Columns, transaction) == true;
+
+    /// <summary>Saves the procedures of DataPie 3.1 in the database, unless it already keeps its own. Returns how many were saved, and how many cannot be used.</summary>
+    internal static (int Saved, int Skipped) Import(DbConnection db, string database, DbTransaction? transaction = null)
+    {
+        (int Saved, int Skipped) result = default;
+        Write(db, transaction, inside =>
+        {
+            if (Exists(db, inside)) return;
+            var (found, skipped) = ProcedureFiles.Read(database);
+            if (found.Count > 0) Save(db, found, inside);
+            result = (found.Count, skipped);
+        });
+        return result;
+    }
+
+    internal static void Alter(DbConnection db, string name, string definition, string? expected = null, DbTransaction? transaction = null) => Write(db, transaction, inside =>
+    {
+        var current = Expect(db, inside, name, expected);
+        var script = ProcedureRuntime.ParseText(definition);
+        Check(db, script, inside);
+        if (current.Definition == definition) return;
+        Keep(db, inside, current);
+        // The explanation of what was not converted goes when these parts are gone.
+        Execute(db, inside, $"UPDATE main.{Table} SET definition = @definition, note = @note, modified_at = @now, format = {Format} WHERE name = @name",
+            ("@definition", definition), ("@note", script.Metadata.Warnings.Count > 0 ? current.Note : null), ("@now", Now()), ("@name", name));
+    });
+
+    internal static void Drop(DbConnection db, string name, string? expected = null, DbTransaction? transaction = null) => Write(db, transaction, inside =>
+    {
+        Keep(db, inside, Expect(db, inside, name, expected));
+        Execute(db, inside, $"DELETE FROM main.{Table} WHERE name = @name", ("@name", name));
+    });
+
+    /// <summary>EXPLAIN compiles the statements without running them, and finds missing tables and columns.</summary>
+    private static void Check(DbConnection db, ProcedureRuntime.Script script, DbTransaction transaction)
+    {
+        var variables = ProcedureRuntime.CheckVariables(script).Select(variable => (variable, (object?)null)).ToArray();
+        foreach (string sql in script.Steps.Select(step => step.Sql).OfType<string>())
+        {
+            using var command = Command(db, transaction, "EXPLAIN " + sql, variables);
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) { }
+        }
+    }
+
+    internal static void CheckName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new InvalidInputException("Enter a name.", "请输入名称。");
+        if (name.Length > 128) throw new InvalidInputException("The name can have up to 128 characters.", "名称最多 128 个字符。");
+        if (name.Any(char.IsControl)) throw new InvalidInputException("The name contains a line break or another control character.", "名称中有换行等控制字符。");
+    }
+
+    private static Stored Expect(DbConnection db, DbTransaction transaction, string name, string? expected)
+    {
+        var current = Find(db, name, transaction);
+        return expected == null || current.Definition == expected ? current
+            : throw new InvalidInputException("The definition changed meanwhile. Nothing was saved; open it again first.", "定义刚刚被修改过，没有保存。请重新打开后再操作。");
+    }
+
+    private static void CreateTables(DbConnection db, DbTransaction transaction)
+    {
+        foreach (var (table, columns, sql) in new[]
+        {
+            (Table, Columns, "name TEXT NOT NULL COLLATE NOCASE PRIMARY KEY, definition TEXT NOT NULL, note TEXT, source TEXT, modified_at TEXT NOT NULL, format INTEGER NOT NULL DEFAULT 1"),
+            (History, HistoryColumns, "id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, definition TEXT NOT NULL, replaced_at TEXT NOT NULL")
+        })
+            switch (HasColumns(db, table, columns, transaction))
+            {
+                case null: Execute(db, transaction, $"CREATE TABLE main.{table} ({sql})"); break;
+                case false: throw new InvalidInputException($"The table {table} already exists with other columns, so procedures cannot be saved. Rename it first.", $"已有名为 {table} 的其他表，无法保存存储过程。请先给它改名。");
+            }
+    }
+
+    private static void Insert(DbConnection db, DbTransaction transaction, string name, string definition, string? note, string? source)
+        => Execute(db, transaction, $"INSERT INTO main.{Table}(name, definition, note, source, modified_at, format) VALUES(@name, @definition, @note, @source, @now, {Format})",
+            ("@name", name), ("@definition", definition), ("@note", note), ("@source", source), ("@now", Now()));
+
+    private static void Keep(DbConnection db, DbTransaction transaction, Stored earlier)
+    {
+        CreateTables(db, transaction);
+        Execute(db, transaction, $"INSERT INTO main.{History}(name, definition, replaced_at) VALUES(@name, @definition, @now)",
+            ("@name", earlier.Name), ("@definition", earlier.Definition), ("@now", Now()));
+        Execute(db, transaction, $"DELETE FROM main.{History} WHERE name = @name AND id NOT IN (SELECT id FROM main.{History} WHERE name = @name ORDER BY id DESC LIMIT {KeptDefinitions})", ("@name", earlier.Name));
+    }
+
+    private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>Null if there is no such table, false if it has other columns.</summary>
+    private static bool? HasColumns(DbConnection db, string table, string[] expected, DbTransaction? transaction)
+    {
+        if (db.State != ConnectionState.Open) throw new InvalidOperationException("Open the SQLite connection first.");
+        using var command = Command(db, transaction, $"PRAGMA main.table_info({table})");
+        using var reader = command.ExecuteReader();
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read()) found.Add(reader.GetString(1));
+        return found.Count == 0 ? null : found.SetEquals(expected);
+    }
+
+    private static void Write(DbConnection db, DbTransaction? transaction, Action<DbTransaction> change)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        if (db.State != ConnectionState.Open) throw new InvalidOperationException("Open the SQLite connection first.");
+        if (transaction != null && transaction.Connection != db) throw new ArgumentException("The transaction must belong to this connection.", nameof(transaction));
+        if (transaction != null) { change(transaction); return; }
+        // Both providers reserve the database for writing here, before anything is compared.
+        using var owned = db.BeginTransaction(IsolationLevel.Serializable);
+        change(owned);
+        owned.Commit();
+    }
+
+    private static DbCommand Command(DbConnection db, DbTransaction? transaction, string sql, params (string Name, object? Value)[] values)
+    {
+        var command = db.CreateCommand();
+        command.CommandText = sql;
+        command.Transaction = transaction;
+        foreach (var (name, value) in values)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value ?? DBNull.Value;
+            command.Parameters.Add(parameter);
+        }
+        return command;
+    }
+
+    private static void Execute(DbConnection db, DbTransaction transaction, string sql, params (string Name, object? Value)[] values)
+    {
+        using var command = Command(db, transaction, sql, values);
+        command.ExecuteNonQuery();
+    }
+}

@@ -91,7 +91,7 @@ public static class SQLiteSqlServerExporter
         var issues = new List<MigrationIssue>(); var sql = new StringBuilder("-- DataPie SQLite to SQL Server: schema only; no data is copied.\n-- Review and execute in the intended SQL Server database. Tables are mapped to dbo.\n-- Text columns keep their declared length if all their texts fit. The others sample the first 1000 returned rows per table (no explicit ordering).\n-- NULL/empty/whitespace-only values are ignored; UTF-16 length <=255 uses NVARCHAR(255), otherwise NVARCHAR(MAX).\n-- Empty samples use NVARCHAR(255); later rows may require a wider type.\n-- Texts are compared by the collation of the target database; SQLite distinguishes upper and lower case and trailing spaces.\n\nSET ANSI_NULLS, QUOTED_IDENTIFIER ON;\nGO\n\n");
         using var db = SQLiteConnections.Create(builder.ToString()); db.Open();
         bool converted = SQLiteTextColumns.IsConverted(db);
-        var tables = Rows(db, "SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name");
+        var tables = Rows(db, "SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name").Where(row => !DataPie.SQLite.Procedures.ProcedureStorage.IsInternal(db, Text(row[0]))).ToList();
         // The columns of exported tables, and the columns that foreign keys can reference.
         var exported = new Dictionary<string, List<SQLiteIndexExport.Column>>(StringComparer.OrdinalIgnoreCase);
         var keys = new Dictionary<string, List<string[]>>(StringComparer.OrdinalIgnoreCase); int indexes = 0;
@@ -146,7 +146,7 @@ public static class SQLiteSqlServerExporter
         }
         int views = AddViews(db, exported, sql, issues);
         foreach (var item in Rows(db, "SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name")) issues.Add(new(MigrationKind.Trigger, Text(item[0]), MigrationOutcome.Skipped, "manual SQL Server conversion required."));
-        var procedures = SQLiteProcedureScripts.SqlServerDefinitions(connectionString, issues);
+        var procedures = SQLiteProcedureScripts.SqlServerDefinitions(db, issues);
         foreach (var procedure in procedures) sql.AppendLine(procedure).AppendLine("GO").AppendLine();
         sql.AppendLine("-- Export warnings:");
         foreach (var issue in issues) sql.AppendLine("-- " + issue.ToString().Replace("\r", " ").Replace("\n", " "));

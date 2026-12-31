@@ -140,7 +140,7 @@ internal static class SqlCipherChecks
             Check(Refused(("E", "")).Contains("不是有效的日期"), "An empty date was accepted"); Edit(("E", "2026-03-04 05:06")); Check(Stored() == "NULL '2026-03-04 05:06' b", Stored());
             return Task.CompletedTask;
         });
-        await test("SQLCipher parameterized procedure scripts retain credentials", () =>
+        await test("SQLCipher procedures are saved and run with the password", () =>
         {
             using var access = (SQLiteDbAccess)DbAccessFactory.Create(connectionString, "SQLITE");
             using (var connection = SQLiteConnections.Create(connectionString))
@@ -151,7 +151,7 @@ internal static class SqlCipherChecks
                     Tables = new() { new TableStruct { Name = "Items", TableSchemaName = "dbo" } },
                     Procedures = new() { new Proc { Name = "SetAmount", SchemaName = "dbo", CreateSql = "CREATE PROCEDURE dbo.SetAmount @amount int AS BEGIN UPDATE dbo.Items SET Amount=@amount; END" } }
                 };
-                Check(SQLiteProcedureScripts.Export(connection, path, schema).Count == 0, "Encrypted script validation failed");
+                Check(SQLiteProcedureScripts.Export(connection, schema).Count == 0, "Encrypted script validation failed");
             }
             access.RunProcedure("SetAmount", new IDataParameter[] { new System.Data.SQLite.SQLiteParameter("@amount", 42) });
             using var values = access.Rows("SELECT Amount FROM Items");

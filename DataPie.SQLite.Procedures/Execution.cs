@@ -79,7 +79,7 @@ internal static partial class ProcedureRuntime
         Func<DbCommand, CancellationToken, IDisposable>? interrupt = null,
         Func<DbDataReader, int, object>? storedValue = null)
     {
-        var steps = ReadSteps(script.Sql);
+        var steps = script.Steps;
         bool simple = steps.All(step => step.Kind == StepKind.Sql);
         var variables = bound.ToDictionary(variable => variable.ParameterName,
             variable => (variable.DbType, variable.Value), StringComparer.OrdinalIgnoreCase);
@@ -153,7 +153,8 @@ internal static partial class ProcedureRuntime
         }
 
         if (simple) return Execute(script.Sql);
-        int changed = 0;
+        // As from the driver, -1 means that no statement can change rows.
+        int changed = script.OnlyReads ? -1 : 0;
         for (int i = 0; i < steps.Count; i++)
         {
             cancellation.ThrowIfCancellationRequested();

@@ -56,9 +56,7 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
         var definition = await Task.Run(() =>
         {
             using var access = DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
-            var definition = access.ReadDefinition(item);
-            // Converted procedures keep their parameters apart from the statements.
-            return access is SQLiteDbAccess file && item.Kind == "Procedure" ? definition with { Sql = file.ReadProcedureText(item.Name) } : definition;
+            return access.ReadDefinition(item);
         });
         return definition.Sql.Length > 0 ? definition : throw new UserException(definition.Notice, definition.ChineseNotice);
     }
@@ -86,9 +84,9 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
         string label = TableSelection.Label(item, connection.DatabaseType);
         bool view = item.Kind == "View", script = !view && connection.DatabaseType == DatabaseTypes.SQLite, hidden = definition.Sql.Length == 0;
         static string List(IReadOnlyList<string> names) => string.Join("\n", names.Take(10).Select(name => "• " + name)) + (names.Count > 10 ? $"\n… (+{names.Count - 10})" : "");
-        string message = script ? $"Delete the procedure {label} from {State.Connection}? The database itself is not changed." : $"Permanently delete the {(view ? "view" : "procedure")} {label} from {State.Connection}? "
-            + (view ? "The data in its tables is not changed." : "Programs and jobs that call it will fail.");
-        string chineseMessage = script ? $"将从 {State.Connection} 中删除存储过程 {label}，数据库本身不会改变。" : $"将从 {State.Connection} 中永久删除{(view ? "视图" : "存储过程")} {label}。{(view ? "表中的数据不受影响。" : "调用它的程序和作业将会出错。")}";
+        string message = $"Permanently delete the {(view ? "view" : "procedure")} {label} from {State.Connection}? "
+            + (view || script ? "The data in the tables is not changed." : "Programs and jobs that call it will fail.");
+        string chineseMessage = $"将从 {State.Connection} 中永久删除{(view ? "视图" : "存储过程")} {label}。{(view || script ? "表中的数据不受影响。" : "调用它的程序和作业将会出错。")}";
         if (uses.Users.Count > 0)
         {
             message += "\n\nThese objects appear to use it and may stop working:\n" + List(uses.Users);
@@ -99,10 +97,9 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
             message += "\n\nIts triggers are deleted too:\n" + List(uses.Triggers);
             chineseMessage += "\n\n它的触发器会一起删除：\n" + List(uses.Triggers);
         }
-        message += script ? "\n\nIts script file is kept in the StoredProcedures folder with the extension .bak." : hidden ? $"\n\n{definition.Notice} It cannot be created again from here." : "\n\nThis cannot be undone here. Copy the definition below first if you may need it again.";
-        chineseMessage += script ? "\n\n脚本文件会保留在 StoredProcedures 文件夹中，扩展名改为 .bak。" : hidden ? $"\n\n{definition.ChineseNotice}删除后无法在这里重新创建。" : "\n\n此操作无法在程序中撤销。如果以后可能用到，请先复制下面的定义。";
-        // Scripts are not part of a database backup.
-        var backup = script ? null : Context.Structure.OfferBackup();
+        message += hidden ? $"\n\n{definition.Notice} It cannot be created again from here." : "\n\nThis cannot be undone here. Copy the definition below first if you may need it again.";
+        chineseMessage += hidden ? $"\n\n{definition.ChineseNotice}删除后无法在这里重新创建。" : "\n\n此操作无法在程序中撤销。如果以后可能用到，请先复制下面的定义。";
+        var backup = Context.Structure.OfferBackup();
         var (title, chineseTitle) = view ? ("Delete view", "删除视图") : ("Delete stored procedure", "删除存储过程");
         if (!await Dialogs.ConfirmAsync(title, message, title, chineseTitle, chineseMessage, chineseTitle, hidden ? null : definition.Sql, backup, danger: true)) return;
         if (!ReferenceEquals(connection, Database.Connection)) return;
@@ -142,11 +139,6 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
         {
             var builder = new System.Data.SQLite.SQLiteConnectionStringBuilder(current.ConnectionString);
             editor = new DefinitionEditorSession(key, result, builder.DataSource, SaveAsync, draft => DataPieCore.SQLiteDefinitionValidator.Prepare(key, draft));
-            if (key.Kind == "Procedure" && result.CanEdit && !SQLiteProcedureScripts.HasDeclaration(result.Sql)) result = result with
-            {
-                Notice = result.Notice.Trim() + " Saving edits the script file only; parameters, local initializers and conversion warnings are retained.",
-                ChineseNotice = result.ChineseNotice + "保存只修改脚本文件，参数、变量初始值和转换说明保持不变。"
-            };
         }
         await Dialogs.ShowDefinitionAsync(TableSelection.Label(key, current.DatabaseType), result.Sql, result.Notice, editor, result.ChineseNotice);
 

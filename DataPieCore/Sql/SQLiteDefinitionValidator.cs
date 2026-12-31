@@ -28,8 +28,7 @@ public static class SQLiteDefinitionValidator
     {
         if (target.Kind == "Procedure")
         {
-            if (HasDeclaration(sql)) SQLiteProcedureScripts.Parse(sql, "");
-            else CheckProcedureStatements(sql);
+            SQLiteProcedureScripts.Parse(sql);
             return sql;
         }
         var statements = Statements(sql);

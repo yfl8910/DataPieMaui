@@ -2,10 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace DataPie.SQLite.Procedures;
@@ -18,12 +15,8 @@ internal static partial class ProcedureRuntime
 {
     internal static bool IsVariable(string token) => token.StartsWith("@", StringComparison.Ordinal);
 
-    /// <summary>Whether the text starts with parameters or AS. Converted scripts only contain the statements.</summary>
-    internal static bool HasDeclaration(string text)
-        => Statements(text)[0][0] is var first && (first[0] is '@' or '(' || first.Equals("AS", StringComparison.OrdinalIgnoreCase));
-
     /// <summary>Reads the parameters and variables of the text, and keeps the statements as they are.</summary>
-    internal static Script ParseText(string text, string databaseFile, Func<string, string>? translate = null)
+    internal static Script ParseText(string text, Func<string, string>? translate = null)
     {
         var statements = Statements(text, out var texts, out var offsets);
         // AS may also stand between a parameter and its type.
@@ -31,7 +24,7 @@ internal static partial class ProcedureRuntime
         while (before > 0 && IsVariable(statements[0][before - 1]))
             before = statements[0].FindIndex(before + 1, word => word.Equals("AS", StringComparison.OrdinalIgnoreCase));
         if (before < 0) throw new InvalidInputException("Write AS after the parameters, or first if there are none. The statements follow it.", "请在参数后面写 AS，没有参数时以 AS 开头，然后再写语句。");
-        var metadata = new Metadata { DatabaseFile = databaseFile, Source = "" };
+        var metadata = new Metadata();
         int statementStart = text.IndexOf(texts[0], StringComparison.Ordinal);
         int bodyStart = statementStart + offsets[0][before] + 2;
         try
@@ -63,9 +56,7 @@ internal static partial class ProcedureRuntime
         // A copy of a partly converted procedure stays marked.
         if (body.Contains("-- UNSUPPORTED: ", StringComparison.Ordinal)) metadata.Warnings.Add("Unsupported statements were skipped");
         CheckProcedureStatements(body);
-        metadata.Declaration = text[..bodyStart];
-        metadata.ReadOnly = Statements(body).Zip(ReadSteps(body)).All(item => item.Second.Kind != StepKind.Sql || item.First[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase));
-        return new Script { Metadata = metadata, Sql = body };
+        return new Script(metadata, body);
     }
 
     private static void ReadParameters(List<string> tokens, Metadata metadata)

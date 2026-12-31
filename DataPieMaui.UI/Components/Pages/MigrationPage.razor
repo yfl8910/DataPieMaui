@@ -8,9 +8,9 @@
         <div class="migration-task">
             <div>
                 <h2>@L("Convert to a SQLite database", "转换为 SQLite 数据库")</h2>
-                <p>@L("Copies tables with their data and indexes and supported views, and creates procedure scripts.", "复制表、数据和索引，以及受支持的视图，并生成存储过程脚本。")</p>
+                <p>@L("Copies tables with their data and indexes, and supported views and stored procedures.", "复制表、数据和索引，以及受支持的视图和存储过程。")</p>
                 <details><summary>@L("Notes", "注意事项")</summary>
-                    <p>@L("Keep the generated StoredProcedures folder next to the database. Each database has its own script subfolder. Unsupported SQL is listed in the results.", "请将生成的 StoredProcedures 文件夹与数据库放在同一目录，每个数据库都有自己的脚本子文件夹。不支持的 SQL 会列在转换结果里。")</p>
+                    <p>@L("Stored procedures are saved in the new database. SQL that is not supported is listed in the results.", "存储过程保存在新数据库中。不支持的 SQL 会列在转换结果里。")</p>
                     <p>@L("Unique constraints become unique indexes. Included columns are left out. Indexes that differ or are skipped are listed in the results.", "唯一约束会转换为唯一索引，索引的包含列会省略。有差异或跳过的索引会列在转换结果里。")</p>
                     <p>@L("You can cancel at any time. If you cancel or the conversion fails, no file is written and an existing file stays unchanged.", "转换可以随时取消。取消或失败时不会写入文件，原有文件保持不变。")</p>
                 </details>
@@ -38,7 +38,7 @@
                 <details><summary>@L("Notes", "注意事项")</summary>
                     <p>@L("No SQL Server connection is required. The script is only saved, not run.", "无需连接 SQL Server。此操作只保存脚本，不会执行。")</p>
                     <p>@L("Tables are mapped to dbo. Review types, defaults, constraints and warnings before executing. Views that cannot be converted reliably are skipped and listed with the reason. Triggers require manual conversion. Existing destination tables are not dropped.", "表将映射到 dbo。执行前请检查类型、默认值、约束和警告。不能可靠转换的视图会跳过，并列出原因。触发器需要手动转换。目标库已有的表会保留。")</p>
-                    <p>@L("Only procedure records with Status = Success are eligible. Current SQLite .txt bodies are translated, including edits. Without an index, standalone scripts are supported. Unsupported syntax is skipped with warnings.", "仅处理状态为 Success 的过程记录。转换以当前 SQLite .txt 文件内容为准，包括编辑后的内容。没有索引时也支持独立脚本。不支持的语法会被跳过并报告。")</p>
+                    <p>@L("Procedures that were only partly converted from SQL Server, or use unsupported syntax, are skipped and listed with the reason.", "当初只转换了一部分的存储过程，以及用到不支持语法的存储过程会跳过，并列出原因。")</p>
                 </details>
             </div>
             <button class="primary" @onclick="ExportSqlServerAsync">@L("Choose destination and generate script", "选择位置并生成脚本")</button>

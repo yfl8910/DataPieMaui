@@ -16,6 +16,13 @@
         int count = TabProcedures.Count();
         bool searching = Form.ProcedureSearch.Trim().Length > 0;
     }
+    @if (Database.Schema?.ProceduresInFiles > 0)
+    {
+        <div class="callout callout-action" data-procedure-files>
+            <span>@L("These procedures are in a folder beside the database. A backup does not contain them.", "这些存储过程保存在数据库旁的文件夹中，备份不会包含它们。")</span>
+            <button @onclick="Context.ProcedureActions.SaveFilesAsync" disabled="@(IsOperationRunning || Database.IsReadOnly)">@L("Save in the database", "存入数据库")</button>
+        </div>
+    }
     <div class="export-toolbar">
         <input type="search" aria-label="@L("Search procedures", "搜索存储过程")" placeholder="@L("Search by procedure or schema name", "搜索存储过程名或架构名")"
                @bind="Form.ProcedureSearch" @bind:event="oninput" />

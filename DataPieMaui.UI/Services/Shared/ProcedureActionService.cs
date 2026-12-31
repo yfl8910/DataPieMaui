@@ -14,7 +14,8 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
 
     public Task RunWithParametersAsync(DefinitionObject target) => RunAsync("Load procedure parameters", async watch =>
     {
-        Database.EnsureWritable();
+        // SQLite refuses the changes of a procedure itself, so that one that only reads can run.
+        if (Type == DatabaseTypes.SqlServer) Database.EnsureWritable();
         var connection = Database.Connection;
         target = Resolve(target);
         if (connection == null || !target.HasParameters) return;
@@ -59,6 +60,22 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
             State.SetStatus("Procedure execution canceled.", "已取消运行存储过程。");
     });
 
+    /// <summary>Saves the procedures that DataPie 3.1 wrote beside the database in the database itself.</summary>
+    public Task SaveFilesAsync() => RunAsync("Save procedures in the database", async watch =>
+    {
+        Database.EnsureWritable();
+        var connection = Database.Connection!;
+        watch.Start();
+        var (saved, skipped) = await Task.Run(() =>
+        {
+            using var access = (SQLiteDbAccess)DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+            return access.SaveProcedureFiles();
+        });
+        State.SetStatus($"{Plural.Of(saved, "procedure")} saved in the database. The files stay in the folder." + (skipped == 0 ? "" : $" {skipped:N0} skipped, because they were not converted or cannot be read."),
+            $"已将 {saved:N0} 个存储过程存入数据库，文件夹中的原文件保留不变。" + (skipped == 0 ? "" : $"跳过 {skipped:N0} 个转换失败或无法读取的文件。"));
+        await Context.RefreshAfterChangeAsync("Procedures saved", "The procedures were saved", "存储过程已存入数据库");
+    });
+
     private ProcedureOutputFiles OutputFiles => new(Desktop, () => Context.Form.ExportStyle);
 
     private static string DatabaseLabel(DatabaseConnectionInfo connection)
@@ -72,7 +89,7 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
     /// <summary>Runs procedures without parameters. For several, the user can change the order first; <paramref name="ordered"/> receives it.</summary>
     public Task RunProceduresAsync(IReadOnlyList<DefinitionObject> targets, Action<IReadOnlyList<DefinitionObject>>? ordered = null) => RunAsync("Run stored procedures", async watch =>
     {
-        Database.EnsureWritable();
+        if (Type == DatabaseTypes.SqlServer) Database.EnsureWritable();
         var selected = targets.Select(Resolve).ToArray();
         if (selected.Any(p => p.HasParameters)) throw new UserException("Use the parameter dialog for procedures with parameters.", "带参数的存储过程请使用“带参数运行”。");
         if (selected.Length == 0) throw new UserException("Select stored procedures.", "请选择存储过程。");

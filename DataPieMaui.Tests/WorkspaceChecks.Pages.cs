@@ -24,7 +24,7 @@ internal static partial class WorkspaceChecks
                 ("DatabaseSchema", "Database objects", "按名称或架构搜索对象"), ("Import", "Source folder", "源文件夹"),
                 ("Export", "Search views", "搜索视图"), ("Procedures", "Run selected procedures", "运行选中的存储过程"),
                 ("Migration", "Choose destination and convert", "转换可以随时取消"),
-                ("Migration", "Choose destination and generate script", "转换以当前 SQLite .txt 文件内容为准"),
+                ("Migration", "Choose destination and generate script", "当初只转换了一部分的存储过程"),
                 ("About", "Blazor Hybrid", "在同一个桌面工作台中")
             };
             // Render the conversion page without connecting to an external SQL Server.

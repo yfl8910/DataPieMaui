@@ -130,7 +130,7 @@ internal static class WorkflowChecks
             context.Dialogs.Complete(true); await running;
             using var definitions = DbAccessFactory.Create(Connection(path), "SQLITE");
             var definition = definitions.ReadDefinition(Named("Loop"));
-            Check(definition.ChineseNotice.StartsWith("这是转换后的 SQLite 脚本。") && definition.ChineseNotice.Contains("转换说明：不支持这里的流程语句") && definition.Notice.StartsWith("Converted SQLite script."), definition.ChineseNotice);
+            Check(definition.ChineseNotice.StartsWith("转换说明：不支持这里的流程语句") && definition.Notice.Length > 0, definition.ChineseNotice);
             Check((definition with { EditRestriction = "x" }).ChineseNotice == definition.ChineseNotice, "The translation was lost");
         });
 

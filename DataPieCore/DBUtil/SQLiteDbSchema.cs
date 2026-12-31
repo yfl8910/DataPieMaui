@@ -15,7 +15,7 @@ namespace DBUtil
         {
             if (item.Kind == "Procedure")
             {
-                var script = DataPieCore.SQLiteProcedureScripts.ReadDefinition(ConnectionString, item.Name);
+                var script = SQLiteProcedureScripts.ReadDefinition(OpenDatabase(), item.Name);
                 return DataPieCore.ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SQLite) ? script with { CanEdit = false, EditRestriction = "The database connection is read-only.", ChineseEditRestriction = "此数据库连接为只读。" } : script;
             }
             if (item.Kind != "View" || item.Schema != "main") throw new ArgumentException("Unsupported definition object.");
@@ -29,7 +29,7 @@ namespace DBUtil
         {
             DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             DataPieCore.SQLiteDefinitionValidator.Prepare(item, draft);
-            if (item.Kind == "Procedure") return DataPieCore.SQLiteProcedureScripts.SaveDefinition(ConnectionString, item.Name, original, draft);
+            if (item.Kind == "Procedure") return SQLiteProcedureScripts.SaveDefinition(OpenDatabase(), item.Name, original, draft);
             conn.EnsureOpen();
             // Serializable takes the write reservation before the conflict check.
             using var transaction = conn.BeginTransaction(IsolationLevel.Serializable);
@@ -66,7 +66,7 @@ namespace DBUtil
             string sql = NewDefinition.Prepare(item, DatabaseTypes.SQLite, body, copied);
             if (item.Kind == "Procedure")
             {
-                SQLiteProcedureScripts.Create(ConnectionString, item.Name, body);
+                SQLiteProcedureScripts.Create(OpenDatabase(), item.Name, body);
                 return;
             }
             conn.EnsureOpen();
@@ -84,17 +84,14 @@ namespace DBUtil
             transaction.Commit();
         }
 
-        /// <summary>The complete text of a procedure, with its parameters and variables. Used to copy it.</summary>
-        public string ReadProcedureText(string name) => SQLiteProcedureScripts.ReadText(ConnectionString, name);
-
         public DefinitionUses ReadUses(DefinitionObject item)
         {
-            // Procedures are files. Nothing can call them, and they have no triggers.
+            // Nothing in the database can call procedures, and they have no triggers.
             if (item.Kind == "Procedure") return new([], []);
             conn.EnsureOpen();
             // SQLite keeps no list of dependencies, so the text is searched.
             var users = conn.Rows("SELECT name, sql FROM main.sqlite_schema WHERE type IN ('view','trigger') AND tbl_name<>@name COLLATE NOCASE ORDER BY name", row => (Name: row.GetString(0), Sql: row.GetString(1)), null, ("@name", item.Name))
-                .Concat(GetProcs().Select(procedure => (procedure.Name, Sql: SQLiteProcedureScripts.ReadDefinition(ConnectionString, procedure.Name).Sql)))
+                .Concat(SQLiteProcedureScripts.ReadAll(OpenDatabase()).Select(procedure => (procedure.Name, Sql: procedure.Definition)))
                 .Where(other => !string.IsNullOrWhiteSpace(other.Sql) && SQLiteDefinitionValidator.Mentions(other.Sql, item.Name)).Select(other => other.Name).ToList();
             return new(users, conn.Rows("SELECT name FROM main.sqlite_schema WHERE type='trigger' AND tbl_name=@name COLLATE NOCASE ORDER BY name", row => row.GetString(0), null, ("@name", item.Name)));
         }
@@ -104,7 +101,7 @@ namespace DBUtil
             DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             if (item.Kind == "Procedure")
             {
-                SQLiteProcedureScripts.Delete(ConnectionString, item.Name, sql);
+                SQLiteProcedureScripts.Delete(OpenDatabase(), item.Name, sql);
                 return;
             }
             conn.EnsureOpen();
@@ -121,11 +118,12 @@ namespace DBUtil
             var objects = new List<DefinitionObject>();
             foreach (var (name, type) in conn.Rows("SELECT name, type FROM main.sqlite_master WHERE type IN ('table','view') AND name NOT GLOB 'sqlite_*'", row => (row.GetString(0), row.GetString(1))))
             {
+                if (DataPie.SQLite.Procedures.ProcedureStorage.IsInternal(OpenDatabase(), name)) continue;
                 if (type == "table") tables.Add(new TableStruct { Name = name });
                 else objects.Add(new("View", "main", name));
             }
             objects.AddRange(GetProcs().Select(procedure => new DefinitionObject("Procedure", "", procedure.Name) { HasParameters = procedure.HasParameters }));
-            return new DbSchema { Name = conn.Database, Tables = tables, DefinitionObjects = objects };
+            return new DbSchema { Name = conn.Database, Tables = tables, DefinitionObjects = objects, ProceduresInFiles = SQLiteProcedureScripts.ReadFiles(OpenDatabase()).Found.Count };
         }
 
         internal TableStruct? ReadTable(string name)
@@ -135,8 +133,21 @@ namespace DBUtil
             return connection.Scalar("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = @name", null, ("@name", name)) == null ? null : new TableStruct { Name = name, Columns = ReadSchemaColumns(connection, name) };
         }
 
-        /// <summary>The procedures, which are scripts beside the file.</summary>
-        public List<Proc> GetProcs() => SQLiteProcedureScripts.List(ConnectionString);
+        /// <summary>Saves the procedures that DataPie 3.1 wrote beside the database. Returns how many were saved, and how many cannot be used.</summary>
+        public (int Saved, int Skipped) SaveProcedureFiles()
+        {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
+            return SQLiteProcedureScripts.ImportFiles(OpenDatabase());
+        }
+
+        private DbConnection OpenDatabase()
+        {
+            conn.EnsureOpen();
+            return (DbConnection)conn;
+        }
+
+        /// <summary>The procedures of this database. Views and other procedures cannot call them.</summary>
+        public List<Proc> GetProcs() => SQLiteProcedureScripts.List(OpenDatabase());
 
         public List<Column> ReadSchemaColumns(string tableName)
         {

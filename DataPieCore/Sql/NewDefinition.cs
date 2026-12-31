@@ -68,9 +68,9 @@ public static class NewDefinition
         }
         if (target.Kind == "Procedure")
         {
-            SQLiteProcedureScripts.CheckName(target.Name);
+            ProcedureStorage.CheckName(target.Name);
             CheckStart(target.Kind, ProcedureRuntime.Statements(body)[0][0]);
-            SQLiteProcedureScripts.Parse(body, "");
+            SQLiteProcedureScripts.Parse(body);
             return sql;
         }
         var statements = ProcedureRuntime.Statements(body);

@@ -4,15 +4,16 @@ using static DataPie.SQLite.Procedures.ProcedureRuntime;
 
 namespace DataPie.SQLite.Procedures;
 
-/// <summary>A reusable DataPie procedure. Only load definitions and files you trust.</summary>
+/// <summary>A reusable DataPie procedure. Only run definitions you trust.</summary>
 public sealed class SQLiteProcedure
 {
     private readonly Script script;
 
-    private SQLiteProcedure(Script script)
+    private SQLiteProcedure(string definition)
     {
+        script = ParseText(definition);
         CheckVariables(script);
-        this.script = script;
+        Definition = definition;
         Parameters = script.Metadata.Parameters.ConvertAll(p =>
             new Input(p.Name, p.Type, p.HasDefault, p.DefaultValue)).AsReadOnly();
     }
@@ -21,28 +22,22 @@ public sealed class SQLiteProcedure
 
     public IReadOnlyList<Input> Parameters { get; }
 
+    /// <summary>The complete text: parameters, AS, DECLARE and the statements.</summary>
+    public string Definition { get; }
+
     /// <summary>Parse a definition with an optional parameter list followed by AS and the body.</summary>
     public static SQLiteProcedure Parse(string definition)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(definition);
-        return new(ParseText(definition, ""));
+        return new(definition);
     }
 
-    /// <summary>The names that <see cref="Load"/> accepts for a database file, in saved order. Empty if it has no procedures.</summary>
-    public static IReadOnlyList<string> List(string databasePath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        return ListFiles(Path.GetFullPath(databasePath)).Select(file => file.Name).ToArray();
-    }
+    /// <summary>The names of the procedures that DataPie 3.1 wrote to files beside the database, see <see cref="SQLiteProcedures.ImportFiles"/>.</summary>
+    public static IReadOnlyList<string> List(string databasePath) => ProcedureFiles.Read(databasePath).Found.ConvertAll(stored => stored.Name).AsReadOnly();
 
-    /// <summary>Load a snapshot from the DataPie procedure directory next to a database file.</summary>
-    public static SQLiteProcedure Load(string databasePath, string name)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        var loaded = LoadFile(Path.GetFullPath(databasePath), name);
-        CheckProcedureStatements(loaded.Sql);
-        return new(loaded);
-    }
+    /// <summary>Loads a procedure from the files of DataPie 3.1. For those in the database, use <see cref="SQLiteProcedures.Load"/>.</summary>
+    public static SQLiteProcedure Load(string databasePath, string name) => new(ProcedureFiles.Read(databasePath).Found
+        .Find(stored => stored.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Definition ?? throw new ProcedureNotFoundException(name));
 
     /// <summary>Run on an open SQLite connection. Consume each result inside the callback.
     /// The caller owns any supplied transaction, including rollback on failure.</summary>

@@ -1,4 +1,5 @@
 using DataPie.SQLite.Procedures;
+using DataPie.SQLite.Procedures;
 using System.Data;
 using System.Data.SQLite;
 using System.Text;
@@ -143,70 +144,36 @@ internal static class ConversionChecks
             using var access = DbAccessFactory.Create(Connection(converted), "SQLITE");
             var procedureObject = access.ShowDbSchema().DefinitionObjects.Single(o => o.Kind == "Procedure");
             var detail = access.ReadDefinition(procedureObject);
-            Check(detail.Sql.Contains("INSERT") && detail.Notice.Contains("Converted SQLite"), "Procedure script detail missing");
+            Check(detail.Sql.Contains("INSERT") && detail.Notice == "", "Procedure script detail missing");
             Check(Count(converted, "Items") == 0, "Browsing executed a procedure");
             access.RunProcedure(procedureObject.Name);
             Check(Count(converted, "Items") == 1, "Procedure did not insert");
             return Task.CompletedTask;
         });
-        await test("SQLite procedure headers display Chinese and retain JSON compatibility", () =>
+        await test("Converted procedures are saved in the database with their source and what was left out", () =>
         {
-            var directory=Path.Combine(root,"readable-metadata"); Directory.CreateDirectory(directory);
-            var database=Path.Combine(directory,"DACH管理数据.db"); SQLiteConnection.CreateFile(database);
-            using(var db=new SQLiteConnection(Connection(database)))
+            var path=Path.Combine(Directory.CreateDirectory(Path.Combine(root,"saved-procedures")).FullName,"数据.db"); SQLiteConnection.CreateFile(path);
+            using var db=new SQLiteConnection(Connection(path)); db.Open();
+            Proc Procedure(string schema, string name, string sql)=>new() { Name=name,SchemaName=schema,CreateSql=$"CREATE PROC [{schema}].[{name}] AS {sql}" };
+            var issues=SQLiteProcedureScripts.Export(db,new DbSchema { Tables=new(),Procedures=new()
             {
-                db.Open();
-                var schema=new DbSchema { Name="DACH管理数据",Tables=new(),Procedures=new() { new Proc {Name="当月SO数据处理",SchemaName="dbo",CreateSql="CREATE PROCEDURE [dbo].[当月SO数据处理] AS BEGIN SELECT 1; END"} } };
-                var errors=SQLiteProcedureScripts.Export(db,database,schema); Check(errors.Count==0,"Chinese procedure export failed");
-            }
-            var scriptPath=Directory.GetFiles(Path.Combine(directory,"StoredProcedures"),"*.txt").Single();
-            var header=File.ReadLines(scriptPath,Encoding.UTF8).First();
-            Check(header.Contains("DACH管理数据.db") && header.Contains("dbo.当月SO数据处理") && !header.Contains("\\u7BA1"),"Chinese header is still escaped");
-            var parsed=System.Text.Json.JsonSerializer.Deserialize<ProcedureRuntime.Metadata>(header.Substring("-- DataPie SQLite procedure: ".Length));
-            Check(parsed!.DatabaseFile=="DACH管理数据.db" && parsed.Source=="dbo.当月SO数据处理","Readable JSON failed to round-trip");
-            var legacy=System.Text.Json.JsonSerializer.Serialize(parsed);
-            Check(System.Text.Json.JsonSerializer.Deserialize<ProcedureRuntime.Metadata>(legacy)!.Source==parsed.Source,"Legacy escaped header no longer reads");
-            var loaded=SQLiteProcedureScripts.Load(Connection(database),"当月SO数据处理"); Check(loaded.Metadata.Source==parsed.Source,"Script loader rejected readable metadata");
-            Check(SQLiteProcedure.List(database).SequenceEqual(["当月SO数据处理"]), "Standalone procedure list differs");
-            var standalone = SQLiteProcedure.Load(database, "当月SO数据处理");
-            Check(standalone.Parameters.Select(p => p.Name).SequenceEqual(loaded.Metadata.Parameters.Select(p => p.Name)), "Standalone procedure metadata differs");
-            return Task.CompletedTask;
-        });
-        await test("Procedure export index records success partial failure and reads legacy names", () =>
-        {
-            var directory=Path.Combine(root,"status-index"); Directory.CreateDirectory(directory);
-            var path=Path.Combine(directory,"索引测试.db"); SQLiteConnection.CreateFile(path);
-            using(var db=new SQLiteConnection(Connection(path)))
-            {
-                db.Open();
-                var schema=new DbSchema { Tables=new(),Procedures=new()
-                {
-                    new Proc {Name="成功",SchemaName="dbo",CreateSql="CREATE PROC dbo.[成功] AS SELECT 1;"},
-                    new Proc {Name="部分",SchemaName="dbo",CreateSql="CREATE PROC dbo.[部分] AS BEGIN SELECT 1; SELECT * FROM MissingTable; END"},
-                    new Proc {Name="失败",SchemaName="dbo",CreateSql="CREATE PROC dbo.[失败] AS SELECT * FROM MissingTable;"}
-                } };
-                SQLiteProcedureScripts.Export(db,path,schema);
-            }
-            var file=Directory.GetFiles(Path.Combine(directory,"StoredProcedures"),".datapie-*.json").Single();
-            var index=System.Text.Json.JsonSerializer.Deserialize<ProcedureRuntime.ProcedureExportIndex>(File.ReadAllText(file));
-            Check(!File.ReadAllText(file).Contains("OriginalSqlServerSql") && !File.ReadAllText(file).Contains("ConvertedSqlHash"),"Index still stores original SQL");
-            Check(index!.Version==2 && index.DatabaseFile=="索引测试.db" && index.Procedures.Count==3,"Index identity or counts differ");
-            var success=index.Procedures.Single(p=>p.Name=="成功"); Check(success.Success && success.Status=="Success" && success.Source=="dbo.成功" && success.ScriptFile=="成功.txt","Success missing");
-            var partial=index.Procedures.Single(p=>p.Name=="部分"); Check(!partial.Success && partial.Status=="Partial" && partial.Warnings.Count>0,"Partial was marked successful");
-            var failed=index.Procedures.Single(p=>p.Name=="失败"); Check(!failed.Success && failed.Status=="Failed" && failed.Error!=null,"Failure context missing");
+                Procedure("dbo","成功","SELECT 1;"), Procedure("dbo","部分","BEGIN SELECT 1; SELECT * FROM MissingTable; END"), Procedure("dbo","失败","SELECT * FROM MissingTable;"),
+                // Names that cannot be file names, and the same name in two schemas.
+                Procedure("dbo","A/B?","SELECT 2;"), Procedure("dbo","Same","SELECT 3;"), Procedure("sales","Same","SELECT 4;")
+            } });
+            var saved=SQLiteProcedures.List(db);
+            Check(saved.Select(p=>p.Name).ToHashSet().SetEquals(["成功","部分","A/B?","dbo.Same","sales.Same"]) && !Directory.Exists(Path.Combine(root,"saved-procedures","StoredProcedures")),"Saved: "+string.Join(", ",saved));
+            Check(saved.Single(p=>p.Name=="成功") is { Note:null,Source:"dbo.成功" } && saved.Single(p=>p.Name=="部分").Note!.Contains("MissingTable") && issues.Count==2 && issues.Any(i=>i.ToString().StartsWith("dbo.失败: not converted")),"Notes: "+string.Join(" / ",issues));
+            Check(SQLiteProcedureScripts.List(db).Single(p=>p.Name=="部分").ScriptWarning!.Contains("MissingTable") && SQLiteProcedureScripts.ReadDefinition(db,"部分").ChineseNotice.Contains("转换说明"),"The missing part is not reported");
             var reverse=SQLiteSqlServerExporter.Generate(Connection(path));
-            Check(reverse.Procedures==1 && reverse.Sql.Contains("CREATE OR ALTER PROCEDURE [dbo].[成功]") && !reverse.Sql.Contains("CREATE OR ALTER PROCEDURE [dbo].[部分]"),"Reverse export ignored success status");
-            var successfulPath=Path.Combine(directory,"StoredProcedures",success.ScriptFile);
-            var originalBytes=File.ReadAllBytes(successfulPath); File.AppendAllText(successfulPath,"\nSELECT 2;");
-            var editedExport=SQLiteSqlServerExporter.Generate(Connection(path));
-            Check(editedExport.Procedures==1 && editedExport.Sql.Contains("SELECT 2"),"Reverse export discarded SQLite edits");
-            File.WriteAllBytes(successfulPath,originalBytes);
-            var current=SQLiteProcedureScripts.List(Connection(path)).Select(p=>p.Name).OrderBy(n=>n).ToArray();
-            File.WriteAllText(file,System.Text.Json.JsonSerializer.Serialize(index.Procedures.Select(p=>p.Name).ToArray()));
-            var legacy=SQLiteProcedureScripts.List(Connection(path)).Select(p=>p.Name).OrderBy(n=>n).ToArray();
-            Check(current.SequenceEqual(legacy) && current.Length==2,"Legacy index compatibility failed");
-            File.WriteAllText(successfulPath,"-- DataPie SQLite procedure: null\nSELECT 1;");
-            Check(SQLiteProcedureScripts.List(Connection(path)).Count==1,"A script without metadata was not skipped");
+            Check(reverse.Tables==0 && reverse.Procedures==4 && reverse.Sql.Contains("CREATE OR ALTER PROCEDURE [dbo].[成功]") && !reverse.Sql.Contains("CREATE OR ALTER PROCEDURE [dbo].[部分]") && !reverse.Sql.Contains("CREATE TABLE"),"Reverse export: "+reverse.Sql);
+            SQLiteProcedures.Alter(db,"成功",SQLiteProcedures.Load(db,"成功").Definition+"\nSELECT 2;");
+            Check(SQLiteSqlServerExporter.Generate(Connection(path)).Sql.Contains("SELECT 2"),"Reverse export discarded SQLite edits");
+            // Without its unsupported part, the procedure is complete.
+            SQLiteProcedures.Alter(db,"部分","AS SELECT 1;"); Check(SQLiteProcedures.List(db).Single(p=>p.Name=="部分") is { Note:null,Source:"dbo.部分" },"The note stays");
+            foreach (var schema in new[] { new DbSchema { Tables=new() { new TableStruct { Name="_DATAPIE_procedures",TableSchemaName="dbo",Columns=new List<Column> { new() { Name="Id",Type="int",Default="" } } } } }, new DbSchema { ViewDefinitions=new() { new ViewSchema { SchemaName="dbo",ViewName="_datapie_procedure_history" } } } })
+                try { SqlServerToSQLite.CreateSQLiteDatabase(schema,path+"2",null,true); throw new Exception("A reserved name was accepted"); }
+                catch (RefusedOperationException ex) when (ex.ChineseMessage.Contains("改名")) { Check(!File.Exists(path+"2"),"A file was created"); }
             return Task.CompletedTask;
         });
         await test("Converted procedure parameters, local variables and IF SET assignments keep their values", () =>
@@ -227,14 +194,14 @@ internal static class ConversionChecks
                 }
             };
             using var db = new SQLiteConnection(Connection(path)); db.Open();
-            var errors = SQLiteProcedureScripts.Export(db, path, schema);
+            var errors = SQLiteProcedureScripts.Export(db, schema);
             Check(errors.Count == 2 && errors[0].ToString().StartsWith("dbo.Partial: partly converted") && errors[1].ToString() == "dbo.Refused: not converted; Only literal parameter defaults are supported.", "Unexpected conversion messages: " + string.Join(" / ", errors));
             string Run(string name, DateTime now, params IDataParameter[] supplied)
             {
-                var script = SQLiteProcedureScripts.Load(Connection(path), name);
-                using var command = new SQLiteCommand(script.Sql, db); command.Parameters.AddRange(SQLiteProcedureScripts.Bind(script, supplied, now).Cast<SQLiteParameter>().ToArray());
-                using var reader = command.ExecuteReader(); Check(reader.Read(), "No row from " + name);
-                return string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)));
+                var script = SQLiteProcedureScripts.Load(db, name);
+                string? row = null; using var transaction = db.BeginTransaction();
+                SQLiteProcedureScripts.Run(db, transaction, script, SQLiteProcedureScripts.Bind(script, supplied, now), default, reader => { if (reader.Read()) row ??= string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture))); });
+                return row ?? throw new Exception("No row from " + name);
             }
             void Refused(string message, Action action)
             {
@@ -245,7 +212,7 @@ internal static class ConversionChecks
             var day = new DateTime(2026, 5, 1);
             Check(Run("Defaults", day, new SQLiteParameter("ID", 7L)) == "9|a'b|-1.5", "Defaults or initial values differ: " + Run("Defaults", day, new SQLiteParameter("ID", 7L)));
             Check(Run("Defaults", day, new SQLiteParameter("@id", DBNull.Value), new SQLiteParameter("@name", "x")) == "|x|-1.5", "NULL was not passed on");
-            Check(!SQLiteProcedureScripts.Load(Connection(path), "Defaults").Metadata.Parameters.Any(p => p.Name == "@unused"), "An unused parameter is still asked for");
+            Check(!SQLiteProcedureScripts.Load(db, "Defaults").Metadata.Parameters.Any(p => p.Name == "@unused"), "An unused parameter is still asked for");
             Refused("Required parameter: @id", () => Run("Defaults", day));
             Refused("Unknown or non-input parameter: @other", () => Run("Defaults", day, new SQLiteParameter("@other", 1)));
             Check(Run("Partial", day, new SQLiteParameter("@id", 4L)) == "3", "A supported statement was lost");
@@ -287,7 +254,7 @@ internal static class ConversionChecks
                 "dbo.Parent.CS: not converted; NONCLUSTERED COLUMNSTORE indexes are not supported by SQLite."]), "Index messages differ: " + string.Join(" / ", errors));
             using var check = new SQLiteConnection(Connection(path)); check.Open();
             var found = new List<string>();
-            using (var reader = new SQLiteCommand("SELECT name || ':' || (sql LIKE 'CREATE UNIQUE%') || ':' || (sql LIKE '% WHERE %') FROM sqlite_master WHERE type='index' ORDER BY name COLLATE NOCASE", check).ExecuteReader())
+            using (var reader = new SQLiteCommand("SELECT name || ':' || (sql LIKE 'CREATE UNIQUE%') || ':' || (sql LIKE '% WHERE %') FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name COLLATE NOCASE", check).ExecuteReader())
                 while (reader.Read()) found.Add(reader.GetString(0));
             Check(found.SequenceEqual(["Child_ix_same:0:0", "IX_Same:0:0", "Parent_Child:0:0", "Parent_sqlite_x:0:0", "UQ_Code:1:0", "UQ_Price:0:0", "UX_Active:1:1", "UX_Text:0:0"]), "Indexes differ: " + string.Join(", ", found));
             void Run(string sql, bool accepted)
@@ -344,7 +311,7 @@ internal static class ConversionChecks
             }
             string Run(string name, params IDataParameter[] supplied)
             {
-                var script = SQLiteProcedureScripts.Load(Connection(path), name);
+                var script = SQLiteProcedureScripts.Load(db, name);
                 var rows = new List<string>();
                 using var transaction = db.BeginTransaction();
                 SQLiteProcedureScripts.Run(db, transaction, script, SQLiteProcedureScripts.Bind(script, supplied, new DateTime(2026, 1, 15)), default,
@@ -462,7 +429,7 @@ internal static class ConversionChecks
             }
             Read("INSERT INTO T VALUES(5, 10, '中 文', 'x-1', '2026-01-31 10:20:30.12', '2024-02-29 00:00:00', 12.5, 3.5)");
             for (int i = 0; i < queries.Length; i++) { string value = Read($"SELECT Value FROM V{i}"); Check(value == queries[i].Expected, $"{queries[i].Sql} returned {value} instead of {queries[i].Expected}"); }
-            var script = SQLiteProcedureScripts.Load(Connection(path), "Write");
+            var script = SQLiteProcedureScripts.Load(db, "Write");
             string written = Read(script.Sql, SQLiteProcedureScripts.Bind(script, [new SQLiteParameter("@c", "甲"), new SQLiteParameter("@d", new DateTime(2026, 5, 6, 7, 8, 9))]).ToArray());
             Check(written == "6|甲/x-1号|2026-05-06 07:08:09|2026-05-07 00:00:00", "The procedure wrote other values: " + written);
             Check(SQLiteSqlServerExporter.Generate(Connection(path)).Sql.Contains("GETDATE()"), "GETDATE cannot be turned back");
@@ -782,9 +749,13 @@ internal static class ConversionChecks
             var directory=Path.Combine(root,"standalone");Directory.CreateDirectory(directory);
             var path=Path.Combine(directory,"standalone.db");SQLiteConnection.CreateFile(path);
             Sql(path,"CREATE TABLE Info(Id INTEGER,Code TEXT); INSERT INTO Info VALUES(1,'keep')");
-            var folder=Path.Combine(directory,"StoredProcedures");Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder,"字符串.txt"),"UPDATE \"Info\" SET Code=substr(rtrim(Code,' '),4); SELECT CAST(strftime('%Y','2026-10-13') AS INTEGER); INSERT INTO Info(Id,Code) VALUES(2,'new'); SELECT AVG(Id), avg(DISTINCT Id + 1) FROM Info;");
-            File.WriteAllText(Path.Combine(folder,"不支持.txt"),"SELECT Code FROM Info LIMIT 1;");
+            using (var db=new SQLiteConnection(Connection(path)))
+            {
+                db.Open();
+                SQLiteProcedures.Create(db,"字符串","AS UPDATE \"Info\" SET Code=substr(rtrim(Code,' '),4); SELECT CAST(strftime('%Y','2026-10-13') AS INTEGER); INSERT INTO Info(Id,Code) VALUES(2,'new'); SELECT AVG(Id), avg(DISTINCT Id + 1) FROM Info;");
+                SQLiteProcedures.Create(db,"不支持","AS SELECT Code FROM Info LIMIT 1;");
+            }
+            SQLiteConnection.ClearAllPools();
             var before=File.ReadAllBytes(path);
             var export=SQLiteSqlServerExporter.Generate(Connection(path));
             Check(export.Procedures==1 && export.Sql.Contains("SUBSTRING(RTRIM(Code), 4, 2147483647)") && export.Sql.Contains("DATEPART(YEAR") && export.Sql.Contains("AVG(CAST(Id AS FLOAT)) , AVG(DISTINCT CAST(Id + 1 AS FLOAT))") && export.Sql.Contains("INSERT INTO Info"),"Common functions/insert not translated");
@@ -844,7 +815,9 @@ internal static class ConversionChecks
             }
             using (var output = Stage(first, 1)) output.Publish(default);
             using (var output = Stage(second, 2)) output.Publish(default);
-            File.WriteAllText(Path.Combine(directory, "StoredProcedures", "legacy.txt"), "legacy");
+            // A folder of DataPie 3.1 at the destination does not belong to the new file, even if that has no procedures.
+            LegacyProcedures.Write(first, ("Old", "\"Source\":\"dbo.Old\"", "SELECT 1;"));
+            using (var db = DbAccessFactory.Create(Connection(first), "SQLITE")) Check(db.ShowDbSchema() is { ProceduresInFiles: 0 } shown && shown.DefinitionObjects.Single().Name == "AddItem" && shown.Tables.Single().Name == "Items", "Old files were used");
             using (var output = Stage(first, 3))
             using (var cancellation = new CancellationTokenSource())
             {
@@ -869,7 +842,7 @@ internal static class ConversionChecks
                 db.RunProcedure("AddItem");
                 Check(Convert.ToInt64(db.Rows("SELECT MIN(Id) FROM Items").Rows[0][0]) == 2, "Another database's procedure was overwritten");
             }
-            Check(File.Exists(Path.Combine(directory, "StoredProcedures", "legacy.txt"))
+            Check(File.Exists(Path.Combine(directory, "StoredProcedures", "first.db", "Old.txt"))
                 && !Directory.EnumerateDirectories(directory, ".dp-*").Any(), "Publication affected unrelated files or left a staging directory");
             return Task.CompletedTask;
         });

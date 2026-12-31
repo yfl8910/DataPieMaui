@@ -8,3 +8,9 @@ public sealed class InvalidInputException(string message, string chineseMessage,
 {
     public string ChineseMessage { get; } = chineseMessage;
 }
+
+/// <summary>The database has no procedure with this name.</summary>
+public sealed class ProcedureNotFoundException(string name) : KeyNotFoundException($"The database has no procedure {name}."), ILocalizedError
+{
+    public string ChineseMessage { get; } = $"数据库中没有存储过程 {name}。";
+}

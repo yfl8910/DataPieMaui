@@ -1,3 +1,4 @@
+using DataPie.SQLite.Procedures;
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -87,6 +88,20 @@ public static class SQLiteBackup
         using var source = SQLiteConnections.Create(For(connectionString, backup, create: false));
         using var target = SQLiteConnections.Create(connectionString);
         if (!Copy(source, target, progress, cancellation)) throw new OperationCanceledException("Restore canceled.", cancellation);
+    }
+
+    /// <summary>The number of saved procedures that a restore would remove, because the backup is older than all of them,
+    /// and whether there are files of DataPie 3.1, which are used again then.</summary>
+    public static (int Count, bool Files) LostProcedures(string connectionString, string backup)
+    {
+        using var current = SQLiteConnections.Create(connectionString);
+        current.Open();
+        int count = ProcedureStorage.Read(current).Count;
+        if (count == 0 || !File.Exists(backup)) return default;
+        using var source = SQLiteConnections.Create(For(connectionString, backup, create: false));
+        try { source.Open(); return ProcedureStorage.Exists(source) ? default : (count, ProcedureFiles.Read(SourcePath(connectionString)).Found.Count > 0); }
+        // The restore explains what is wrong with the file.
+        catch (System.Data.Common.DbException) { return default; }
     }
 
     private static string SourcePath(string connectionString) => Path.GetFullPath(new SQLiteConnectionStringBuilder(connectionString).DataSource);

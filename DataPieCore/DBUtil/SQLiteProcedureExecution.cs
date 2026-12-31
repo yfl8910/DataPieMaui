@@ -12,7 +12,7 @@ public partial class SQLiteDbAccess
 {
     /// <summary>The parameters of a converted procedure, with the default values that are used when they are omitted.</summary>
     public IReadOnlyList<ProcedureParameter> ReadProcedureParameters(DefinitionObject target)
-        => SQLiteProcedureScripts.Load(ConnectionString, target.Name).Metadata.Parameters.Select(Describe).ToArray();
+        => SQLiteProcedureScripts.Load(OpenDatabase(), target.Name).Metadata.Parameters.Select(Describe).ToArray();
 
     private static ProcedureParameter Describe(ProcedureRuntime.Parameter parameter)
     {

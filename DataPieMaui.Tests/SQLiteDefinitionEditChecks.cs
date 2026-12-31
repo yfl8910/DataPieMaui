@@ -45,7 +45,7 @@ internal static class SQLiteDefinitionEditChecks
             Check(access.ReadDefinition(key).Sql == original.Sql, "Dependency error did not roll back");
             return Task.CompletedTask;
         });
-        await test("SQLite procedure edits preserve metadata and backup, compile without execution and reject conflicts", async () =>
+        await test("SQLite procedure edits keep the earlier text, compile without execution and reject conflicts", async () =>
         {
             string database = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "procedure-edits")).FullName, "converted.db");
             ConversionChecks.CreateConverted(database);
@@ -54,27 +54,24 @@ internal static class SQLiteDefinitionEditChecks
             var key = access.ShowDbSchema().DefinitionObjects.Single(o => o.Kind == "Procedure");
             access.RunProcedure(key.Name);
             var original = access.ReadDefinition(key);
-            string file = Path.Combine(root, "procedure-edits", "StoredProcedures", key.Name + ".txt");
-            byte[] before = File.ReadAllBytes(file);
-            string header = File.ReadLines(file).First();
+            string Text(string sql) { using var c = new SQLiteConnection(connection); c.Open(); using var cmd = new SQLiteCommand(sql, c); return Convert.ToString(cmd.ExecuteScalar())!; }
             var editor = new DefinitionEditorSession(key, original, database, (old, sql) => Task.FromResult(access.SaveDefinition(key, old, sql)), sql => SQLiteDefinitionValidator.Prepare(key, sql));
-            editor.BeginEdit(); editor.Draft = "-- semicolons in strings are not statements\nINSERT INTO Items(Id,Name) VALUES(2,'text; -- literal'); SELECT 1.25, X'0123';";
+            editor.BeginEdit(); editor.Draft = "AS -- semicolons in strings are not statements\nINSERT INTO Items(Id,Name) VALUES(2,'text; -- literal'); SELECT 1.25, X'0123';";
             editor.Review(); await editor.ConfirmSaveAsync();
             Check(!editor.Editing && editor.Error == "", "SQLite editor did not save: " + editor.Error);
-            Check(File.ReadLines(file).First() == header, "Metadata changed");
-            Check(Directory.GetFiles(Path.GetDirectoryName(file)!, key.Name + ".txt.*.bak").Any(f => File.ReadAllBytes(f).SequenceEqual(before)), "Original backup missing");
+            Check(Text("SELECT definition FROM _datapie_procedure_history") == original.Sql, "The earlier text is missing");
             using (var c = new SQLiteConnection(connection))
             { c.Open(); using var cmd = new SQLiteCommand("SELECT count(*) FROM Items", c); Check((long)cmd.ExecuteScalar() == 1, "Save executed the script"); }
             var saved = access.ReadDefinition(key);
-            foreach (string invalid in new[] { "DELETE FROM Items; DROP TABLE Items", "SELECT @Unknown", "PRAGMA user_version=4", "ATTACH 'other.db' AS other", "BEGIN; SELECT 1; COMMIT", "SELECT * FROM Missing", "INSERT INTO Items VALUES(3,'x'); SELECT FROM", "SELECT 'unterminated" })
+            foreach (string invalid in new[] { "SELECT 1", "AS DELETE FROM Items; DROP TABLE Items", "AS SELECT @Unknown", "AS PRAGMA user_version=4", "AS ATTACH 'other.db' AS other", "AS BEGIN; SELECT 1; COMMIT", "AS SELECT * FROM Missing", "AS INSERT INTO Items VALUES(3,'x'); SELECT FROM", "AS SELECT 'unterminated" })
             {
                 Reject(() => access.SaveDefinition(key, saved, invalid));
-                Check(access.ReadDefinition(key).Version == saved.Version, "Invalid script modified file");
+                Check(access.ReadDefinition(key).Sql == saved.Sql, "An invalid script was saved");
             }
-            Reject(() => access.SaveDefinition(key, original, "SELECT 1"));
-            File.AppendAllText(file, "\n-- external edit");
-            Reject(() => access.SaveDefinition(key, saved, "SELECT 1"));
-            Check(File.ReadAllText(file).EndsWith("-- external edit"), "External edit overwritten");
+            Reject(() => access.SaveDefinition(key, original, "AS SELECT 1"));
+            Text("UPDATE _datapie_procedures SET definition = definition || ' -- another program'");
+            Reject(() => access.SaveDefinition(key, saved, "AS SELECT 1"));
+            Check(access.ReadDefinition(key).Sql.EndsWith("-- another program"), "The change of another program was overwritten");
             access.RunProcedure(key.Name);
         });
     }

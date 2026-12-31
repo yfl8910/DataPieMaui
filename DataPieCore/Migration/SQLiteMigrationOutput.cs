@@ -1,4 +1,3 @@
-using DataPie.SQLite.Procedures;
 using System;
 using System.Data.SQLite;
 using System.Diagnostics;
@@ -11,7 +10,6 @@ internal sealed class SQLiteMigrationOutput : IDisposable
 {
     private readonly string target;
     private readonly string staging;
-    private bool keepRecoveryFiles;
 
     public SQLiteMigrationOutput(string path)
     {
@@ -20,7 +18,7 @@ internal sealed class SQLiteMigrationOutput : IDisposable
         // SQLite adds journal suffixes to this path on Windows.
         staging = Path.Combine(directory, ".dp-" + Guid.NewGuid().ToString("N")[..16]);
         DatabasePath = Path.Combine(staging, Path.GetFileName(target));
-        Directory.CreateDirectory(ProcedureRuntime.MigrationFolder(DatabasePath));
+        Directory.CreateDirectory(staging);
     }
 
     public string DatabasePath { get; }
@@ -51,54 +49,18 @@ internal sealed class SQLiteMigrationOutput : IDisposable
             if (!string.Equals(Convert.ToString(command.ExecuteScalar()), "ok", StringComparison.Ordinal))
                 throw new IOException("The migrated SQLite database failed its integrity check.");
         }
-        ProcedureRuntime.ValidateMigrationExport(DatabasePath);
         cancellation.ThrowIfCancellationRequested();
 
-        string scriptTarget = ProcedureRuntime.MigrationFolder(target);
-        string stagedScripts = ProcedureRuntime.MigrationFolder(DatabasePath);
-        string backup = Path.Combine(staging, "previous-procedures");
         using var publishLock = new FileStream(target + ".datapie-publish.lock", FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
         EnsureReplaceable(target);
 
-        // After the cancellation check, publish or roll back as a single logical operation.
         cancellation.ThrowIfCancellationRequested();
-        string scriptParent = Path.GetDirectoryName(scriptTarget)!;
-        bool newParent = !Directory.Exists(scriptParent);
-        Directory.CreateDirectory(scriptParent);
-        bool movedPrevious = false, movedNew = false;
-        try
-        {
-            if (Directory.Exists(scriptTarget))
-            {
-                Directory.Move(scriptTarget, backup);
-                movedPrevious = true;
-            }
-            Directory.Move(stagedScripts, scriptTarget);
-            movedNew = true;
-            File.Move(DatabasePath, target, overwrite: true);
-        }
-        catch (Exception publishError)
-        {
-            try
-            {
-                if (movedNew) Directory.Move(scriptTarget, stagedScripts);
-                if (movedPrevious) Directory.Move(backup, scriptTarget);
-                if (newParent) Directory.Delete(scriptParent);
-            }
-            catch (Exception restoreError)
-            {
-                keepRecoveryFiles = true;
-                throw new IOException($"Publishing failed and the procedure files could not be restored. Recovery files: {staging}",
-                    new AggregateException(publishError, restoreError));
-            }
-            throw;
-        }
+        File.Move(DatabasePath, target, overwrite: true);
     }
 
     public void Dispose()
     {
-        if (keepRecoveryFiles) return;
         try { Directory.Delete(staging, recursive: true); }
         catch (IOException ex) { Trace.TraceWarning("Could not clean migration staging directory: {0}", ex); }
         catch (UnauthorizedAccessException ex) { Trace.TraceWarning("Could not clean migration staging directory: {0}", ex); }

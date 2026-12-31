@@ -100,6 +100,46 @@ internal static class DatabaseFileChecks
             await Within(context.Structure.CompactDatabaseAsync()); Check(shown.Contains("表编辑"), "Open editor was ignored when compacting"); context.Dialogs.Changed -= Close;
         });
 
+        await test("Procedures of version 3.1 are used from their folder until they are saved in the database, and then backed up with it", async () =>
+        {
+            string db = Create("legacy.db"), file = new SQLiteConnectionStringBuilder(db).DataSource; const string parameter = "\"Source\":\"dbo.Add\",\"Parameters\":[{\"Name\":\"@id\",\"Type\":12,\"HasDefault\":true,\"DefaultValue\":\"50000\"}]";
+            string folder = LegacyProcedures.Write(file, ("Add", parameter, "INSERT INTO A(City) VALUES(@id);"), ("Find", "\"Source\":\"dbo.Find\",\"Warnings\":[\"no such table: main.X\"]", "SELECT 1;"), ("Failed", "\"Source\":\"dbo.Failed\",\"Error\":\"no\"", "-- UNSUPPORTED: no"));
+            string empty = SQLiteBackup.Create(db, new DateTime(2026, 1, 1)); var workspace = await Open(db); var context = workspace.Context;
+            string Names() => string.Join(",", context.Database.Schema!.DefinitionObjects.Where(o => o.Kind == "Procedure").Select(o => o.Name));
+            bool Internal() => Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '_datapie%'")) > 0;
+            DefinitionObject add = new("Procedure", "", "Add");
+            Check(Names() == "Add,Find" && context.Database.Schema!.ProceduresInFiles == 2 && !Internal(), "Procedures: " + Names());
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db, "SQLITE")) access.RunProcedure("Add");
+            // A read-only connection can use them, but not save them.
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db + ";Read Only=True", "SQLITE"))
+            {
+                Check(access.GetProcs().Count == 2 && access.RunProcedure("Find") >= -1, "Not readable");
+                foreach (var refused in new Action[] { () => access.RunProcedure("Add"), () => access.SaveProcedureFiles() }) try { refused(); throw new Exception("Not refused"); } catch (ReadOnlyConnectionException) { }
+            }
+            Check(Convert.ToInt32(Scalar(db, "SELECT COUNT(*) FROM A WHERE City='50000'")) == 1 && !Internal(), "Not run once from the folder");
+            // An edit that is refused saves nothing. An accepted one saves all procedures.
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db, "SQLITE"))
+            {
+                var original = access.ReadDefinition(add);
+                try { access.SaveDefinition(add, original, "AS SELECT * FROM Missing;"); throw new Exception("Not refused"); } catch (System.Data.Common.DbException) { }
+                Check(!Internal(), "A refused change saved something");
+                access.SaveDefinition(add, original, original.Sql.Replace("50000", "50001"));
+            }
+            await context.RefreshSchemaAsync();
+            Check(Internal() && Names() == "Add,Find" && context.Database.Schema!.ProceduresInFiles == 0 && context.Database.Schema.Tables.Single().Name == "A" && File.ReadAllText(Path.Combine(folder, "Add.txt")).Contains("50000"), "After the edit: " + Names());
+            Scalar(db, "DROP TABLE _datapie_procedures"); Scalar(db, "DROP TABLE _datapie_procedure_history"); await context.RefreshSchemaAsync();
+            await Within(context.ProcedureActions.SaveFilesAsync()); Check(context.State.ChineseStatus!.Contains("已将 2 个存储过程存入数据库") && context.State.ChineseStatus.Contains("跳过 1 个") && context.Database.Schema!.ProceduresInFiles == 0 && Names() == "Add,Find", "Saved: " + context.State.ChineseStatus);
+
+            // Backups, copies and renamed files have the procedures. The folder has another name.
+            string backup = SQLiteBackup.Create(db, new DateTime(2026, 2, 1)), copy = file.Replace("legacy.db", "renamed.db"); File.Copy(backup, copy);
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(new SQLiteConnectionStringBuilder { DataSource = copy, Pooling = false }.ToString(), "SQLITE")) Check(access.RunProcedure("Add") == 1 && access.GetProcs().Count == 2, "The copy has no procedures");
+            Check(SQLiteBackup.LostProcedures(db, backup) == (0, false) && SQLiteBackup.LostProcedures(db, empty) == (2, true) && SQLiteBackup.LostProcedures(new SQLiteConnectionStringBuilder { DataSource = copy, Pooling = false }.ToString(), empty) == (2, false), "Lost procedures");
+            string question = ""; bool accept = false;
+            void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Form is RestoreForm form) { form.Path = empty; context.Dialogs.Complete(true); return; } if (dialog.ChineseMessage!.Contains("没有存储过程")) { question = dialog.ChineseMessage; context.Dialogs.Complete(accept); } else context.Dialogs.Complete(true); }
+            context.Dialogs.Changed += Answer; await Within(context.Structure.RestoreDatabaseAsync()); Check(question.Contains("2 个存储过程") && question.Contains("文件夹中的旧内容") && question.Contains("恢复前的备份") && Internal() && SQLiteBackup.List(db).Count == 2, "Not asked, or restored: " + question);
+            accept = true; await Within(context.Structure.RestoreDatabaseAsync()); context.Dialogs.Changed -= Answer; Check(!Internal(), "Not restored: " + context.State.Status);
+        });
+
         await test("Compacting frees unused space and keeps the data", async () =>
         {
             string db = Create("compact.db"), file = new SQLiteConnectionStringBuilder(db).DataSource; var workspace = await Open(db); var context = workspace.Context; string shown = "";

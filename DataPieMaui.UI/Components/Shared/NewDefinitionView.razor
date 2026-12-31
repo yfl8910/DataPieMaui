@@ -9,7 +9,7 @@
 }
 else if (Form.ReviewSql is { } sql)
 {
-    <p>@(Form.Kind == "View" ? L("This SQL creates the view. No data changes.", "将用以下 SQL 创建视图，不会修改数据。") : Form.IsScript ? L("The procedure is saved as a script file beside the database. It does not run now.", "存储过程将保存为数据库旁的脚本文件，不会运行它。") : L("This SQL creates the procedure. It does not run it.", "将用以下 SQL 创建存储过程，不会运行它。"))</p>
+    <p>@(Form.Kind == "View" ? L("This SQL creates the view. No data changes.", "将用以下 SQL 创建视图，不会修改数据。") : Form.IsScript ? L("The procedure is saved in the database. It does not run now.", "存储过程将保存在数据库中，不会运行它。") : L("This SQL creates the procedure. It does not run it.", "将用以下 SQL 创建存储过程，不会运行它。"))</p>
     <SqlDefinitionView Sql="@sql" />
     <div class="actions dialog-actions"><button type="button" data-dismiss disabled="@Form.Running" @onclick="Form.Back">@L("Back to editing", "返回编辑")</button><button type="button" class="primary" data-accept disabled="@Form.Running" @onclick="CreateAsync">@(Form.Running ? L("Creating…", "正在创建…") : L("Create", "创建"))</button></div>
 }

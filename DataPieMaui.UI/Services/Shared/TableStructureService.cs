@@ -48,6 +48,10 @@ public sealed class TableStructureService(WorkspaceContext context) : WorkspaceP
         option.Enabled = true;
         var form = new RestoreForm(await Task.Run(() => SQLiteBackup.List(connection)), option, () => Desktop.OpenAsync(".db", ".sqlite", ".sqlite3"));
         if (!await Dialogs.ShowAsync(form) || form.Path is not { } path) return;
+        var (lost, files) = await Task.Run(() => SQLiteBackup.LostProcedures(connection, path));
+        if (lost > 0 && !await Dialogs.ConfirmAsync("Restore without stored procedures", $"This backup has no stored procedures. After the restore, {Plural.Of(lost, "procedure")} of the current database will be " + (files ? "replaced by those in the folder StoredProcedures, without later changes." : "gone.")
+                + (option.Enabled ? " You can get them back from the backup that is made now." : " No backup of the current content will be made."), "Restore anyway",
+            "备份中没有存储过程", $"这个备份中没有存储过程。恢复后，当前数据库中的 {lost:N0} 个存储过程" + (files ? "会换回 StoredProcedures 文件夹中的旧内容，存入数据库之后的修改不再显示。" : "将不再显示。") + (option.Enabled ? "需要时可从恢复前的备份找回。" : "你没有选择先备份当前内容，之后无法找回。"), "继续恢复", danger: !option.Enabled)) return;
         watch.Start();
         string? saved = await BackupAsync(option);
         var (kept, chineseKept) = BackupNote(saved, " Backup of the previous content: ", "恢复前的备份：");

@@ -2,12 +2,10 @@ using System.Data.Common;
 using System.Data.SQLite;
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using DataPie.SQLite.Procedures;
 using Microsoft.Data.Sqlite;
 
-/// <summary>Values, cancellation and files. Every check must give the same result with each provider.</summary>
+/// <summary>Values and cancellation. Every check must give the same result with each provider.</summary>
 internal static class ValueChecks
 {
     private static readonly Guid Id = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
@@ -81,45 +79,11 @@ internal static class ValueChecks
         Same(1, SQLiteProcedure.Parse("AS INSERT INTO changed VALUES (1);").Execute(db, cancellation: unused.Token, interrupt: () => throw new Exception("Not canceled")));
     }
 
-    public static void Files()
-    {
-        string folder = Directory.CreateTempSubdirectory("datapie-procedures-").FullName;
-        try
-        {
-            string database = Path.Combine(folder, "数据.db");
-            if (SQLiteProcedure.List(database).Count != 0) throw new Exception("A database without procedures");
-            Throws<FileNotFoundException>(() => SQLiteProcedure.Load(database, "查询"));
-
-            string scripts = Directory.CreateDirectory(Path.Combine(folder, "StoredProcedures", "数据.db")).FullName;
-            void Write(string name, string file, string rest, string sql)
-                => File.WriteAllText(Path.Combine(scripts, name + ".txt"), $"-- DataPie SQLite procedure: {{\"DatabaseFile\":\"{file}\",\"Source\":\"\"{rest}}}\n{sql}");
-            Write("查询", "数据.db", ",\"Parameters\":[{\"Name\":\"@a\",\"Type\":12,\"HasDefault\":true,\"DefaultValue\":\"3\"}]", "SELECT @a + 1;");
-            Write("失败", "数据.db", ",\"Error\":\"Not converted\"", "SELECT 1;");
-            Write("其他", "other.db", "", "SELECT 1;");
-            Write("未列出", "数据.db", "", "SELECT 1;");
-            string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("数据.DB")))[..12];
-            File.WriteAllText(Path.Combine(scripts, $".datapie-{hash}.json"), """["查询","失败","其他"]""");
-
-            if (!SQLiteProcedure.List(database).SequenceEqual(["查询"])) throw new Exception("Listed procedures");
-            var loaded = SQLiteProcedure.Load(database, "查询");
-            if (loaded.Parameters.Single() is not { Name: "@a", HasDefault: true, DefaultValue: "3" }) throw new Exception("Loaded parameters");
-            using var db = new SqliteConnection("Data Source=:memory:");
-            db.Open();
-            Same("4", Read(db, loaded));
-            Same("8", Read(db, loaded, "7"));
-            Throws<NotSupportedException>(() => SQLiteProcedure.Load(database, "失败"));
-            Throws<InvalidOperationException>(() => SQLiteProcedure.Load(database, "其他"));
-            Throws<FileNotFoundException>(() => SQLiteProcedure.Load(database, "未列出"));
-            Throws<ArgumentException>(() => SQLiteProcedure.Load(database, "..\\查询"));
-        }
-        finally { Directory.Delete(folder, recursive: true); }
-    }
-
     private static string Read(DbConnection db, string definition, object? value) => Read(db, SQLiteProcedure.Parse(definition), new Dictionary<string, object?> { ["a"] = value });
     private static string Read(DbConnection db, string definition) => Read(db, SQLiteProcedure.Parse(definition), (Dictionary<string, object?>?)null);
-    private static string Read(DbConnection db, SQLiteProcedure procedure, string value) => Read(db, procedure, new Dictionary<string, object?> { ["a"] = value });
+    internal static string Read(DbConnection db, SQLiteProcedure procedure, string value) => Read(db, procedure, new Dictionary<string, object?> { ["a"] = value });
 
-    private static string Read(DbConnection db, SQLiteProcedure procedure, Dictionary<string, object?>? parameters = null)
+    internal static string Read(DbConnection db, SQLiteProcedure procedure, Dictionary<string, object?>? parameters = null)
     {
         string row = "";
         procedure.Execute(db, parameters, reader =>
@@ -129,19 +93,26 @@ internal static class ValueChecks
         return row;
     }
 
-    private static void Run(DbConnection db, string sql)
+    internal static void Run(DbConnection db, string sql)
     {
         using var command = db.CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }
 
-    private static void Same<T>(T expected, T actual)
+    internal static string Scalar(DbConnection db, string sql)
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture) ?? "";
+    }
+
+    internal static void Same<T>(T expected, T actual)
     {
         if (!Equals(expected, actual)) throw new Exception($"Expected {expected}, but got {actual}");
     }
 
-    private static T Throws<T>(Action action) where T : Exception
+    internal static T Throws<T>(Action action) where T : Exception
     {
         try { action(); }
         catch (T ex) { return ex; }

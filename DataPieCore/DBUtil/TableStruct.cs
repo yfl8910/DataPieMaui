@@ -11,6 +11,8 @@ public sealed class DbSchema
     public List<TableStruct> Tables { get; set; } = new();
     /// <summary>The views and procedures without their definitions.</summary>
     public IReadOnlyList<DefinitionObject> DefinitionObjects { get; set; } = [];
+    /// <summary>For SQLite, the number of procedures that DataPie 3.1 wrote beside the database and that are not saved in it.</summary>
+    public int ProceduresInFiles { get; set; }
 
     public List<ViewSchema> ViewDefinitions { get; set; } = new();
     public List<Proc> Procedures { get; set; } = new();

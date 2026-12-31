@@ -5,8 +5,6 @@ using System.Data.SQLite;
 
 Check(new SqliteConnection("Data Source=:memory:"));
 Check(new SQLiteConnection("Data Source=:memory:"));
-ValueChecks.Files();
-Console.WriteLine("Procedure files passed");
 
 static void Expect<T>(Action action) where T : Exception
 {
@@ -59,5 +57,7 @@ static void Check(DbConnection db)
     if (Count() != 1) throw new Exception("Rollback");
     ValueChecks.Values(db);
     ValueChecks.Cancellation(db);
+    StorageChecks.Changes(db);
+    StorageChecks.Files(db);
     Console.WriteLine($"{db.GetType().FullName} passed");
 }

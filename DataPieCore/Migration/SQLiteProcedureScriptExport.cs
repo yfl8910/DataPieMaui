@@ -1,27 +1,23 @@
+using DataPie.SQLite.Procedures;
 using static DataPie.SQLite.Procedures.ProcedureRuntime;
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Data.SQLite;
-using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
 using DBUtil;
 
 namespace DataPieCore;
 
-/// <summary>Writes the converted procedures and their index next to the new database.</summary>
+/// <summary>Saves the converted procedures in the new database.</summary>
 internal static partial class SQLiteProcedureScripts
 {
     private const string Unsupported = "-- UNSUPPORTED: ";
     private const string NothingLeft = "No executable statements remain.";
 
     /// <summary>Converts all procedures of the schema. Returns what could not be converted, or only in part.</summary>
-    internal static List<MigrationIssue> Export(DbConnection connection, string sqlitePath, DbSchema schema)
+    internal static List<MigrationIssue> Export(DbConnection connection, DbSchema schema)
     {
-        string folder = Folder(sqlitePath);
-        Directory.CreateDirectory(folder);
         var issues = new List<MigrationIssue>();
         var procedures = schema.Procedures ?? new List<Proc>();
         var counts = procedures.GroupBy(proc => proc.Name, StringComparer.OrdinalIgnoreCase)
@@ -29,56 +25,36 @@ internal static partial class SQLiteProcedureScripts
         var objects = new HashSet<string>(schema.Tables.Select(table => table.FullName)
             .Concat(schema.ViewDefinitions.Select(view => view.SchemaName + "." + view.ViewName)), StringComparer.OrdinalIgnoreCase);
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var index = new ProcedureExportIndex { DatabaseFile = Path.GetFileName(sqlitePath), GeneratedUtc = DateTime.UtcNow };
+        var converted = new List<ProcedureStorage.Stored>();
         foreach (var proc in procedures)
         {
-            var metadata = new Metadata { DatabaseFile = Path.GetFileName(sqlitePath), Source = proc.SchemaName + "." + proc.Name };
-            string name = UniqueFileName(counts[proc.Name] == 1 ? proc.Name : metadata.Source, metadata.Source, usedNames);
-            string sql;
+            var metadata = new Metadata();
+            string source = proc.SchemaName + "." + proc.Name;
             try
             {
-                sql = ConvertScript(connection, proc.CreateSql, metadata, objects, schema);
-                if (metadata.Warnings.Count > 0)
-                    issues.Add(new(MigrationKind.Procedure, metadata.Source, MigrationOutcome.Partial, metadata.Warnings.ToArray(), metadata.SkippedParts));
-                if (metadata.Notes.Count > 0)
-                    issues.Add(new(MigrationKind.Procedure, metadata.Source, MigrationOutcome.Review, metadata.Notes));
+                string text = ProcedureRuntime.WriteText(metadata, ConvertScript(connection, proc.CreateSql, metadata, objects, schema));
+                Parse(text);
+                string? note = metadata.Warnings.Count > 0 ? string.Join(" | ", metadata.Warnings) : null;
+                converted.Add(new(UniqueName(counts[proc.Name] == 1 ? proc.Name : source, usedNames), text, note, source, default, 0));
+                if (note != null) issues.Add(new(MigrationKind.Procedure, source, MigrationOutcome.Partial, metadata.Warnings.ToArray(), metadata.SkippedParts));
+                if (metadata.Notes.Count > 0) issues.Add(new(MigrationKind.Procedure, source, MigrationOutcome.Review, metadata.Notes));
             }
-            catch (Exception ex) when (ex is NotSupportedException || ex is DbException)
+            catch (Exception ex) when (ex is NotSupportedException or DbException or InvalidInputException)
             {
-                metadata.Error = ex.Message;
-                issues.Add(new(MigrationKind.Procedure, metadata.Source, MigrationOutcome.Skipped,
+                issues.Add(new(MigrationKind.Procedure, source, MigrationOutcome.Skipped,
                     ex.Message.StartsWith(NothingLeft, StringComparison.Ordinal) ? [NothingLeft, .. metadata.Warnings] : [ex.Message]));
-                sql = Unsupported + OnOneLine(ex.Message);
             }
-            WriteText(Path.Combine(folder, name + ".txt"),
-                Header + JsonSerializer.Serialize(metadata, ReadableMetadataJson) + Environment.NewLine + sql);
-            index.Procedures.Add(IndexEntry(proc, name, metadata));
         }
-        index.Procedures = index.Procedures.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        WriteText(IndexPath(sqlitePath), JsonSerializer.Serialize(index, new JsonSerializerOptions(ReadableMetadataJson) { WriteIndented = true }));
+        ProcedureStorage.Save(connection, converted);
         return issues;
     }
 
-    private static string UniqueFileName(string name, string source, HashSet<string> usedNames)
+    private static string UniqueName(string name, HashSet<string> usedNames)
     {
-        string fileName = SafeName(name);
-        if (usedNames.Add(fileName)) return fileName;
-        fileName += "_" + Hash(source);
-        if (!usedNames.Add(fileName)) throw new InvalidOperationException("Duplicate procedure identity.");
-        return fileName;
+        string unique = name;
+        for (int number = 2; !usedNames.Add(unique); number++) unique = name + "_" + number;
+        return unique;
     }
-
-    private static ProcedureExportEntry IndexEntry(Proc proc, string name, Metadata metadata)
-    {
-        string status = metadata.Error != null ? "Failed" : metadata.Warnings.Count > 0 ? "Partial" : "Success";
-        return new ProcedureExportEntry
-        {
-            Name = name, ScriptFile = name + ".txt", Source = metadata.Source, Status = status, Success = status == "Success",
-            Warnings = new List<string>(metadata.Warnings), Error = metadata.Error, SourceSchema = proc.SchemaName, SourceName = proc.Name
-        };
-    }
-
-    private static void WriteText(string path, string text) => File.WriteAllText(path, text, new UTF8Encoding(false));
 
     /// <summary>Converts one procedure and fills in its metadata. Statements that are not supported stay as comments.</summary>
     private static string ConvertScript(DbConnection connection, string? definition, Metadata metadata, HashSet<string> objects, DbSchema schema)
@@ -90,7 +66,6 @@ internal static partial class SQLiteProcedureScripts
         metadata.SkippedParts = statements.Count - executable.Count;
         RemoveUnusedVariables(executable, metadata);
         foreach (var variable in metadata.Parameters.Concat(metadata.Locals)) variable.Declared = DeclaredType(variable);
-        metadata.ReadOnly = executable.All(statement => IsFlow(statement) || statement.StartsWith("SELECT ", StringComparison.OrdinalIgnoreCase));
         string sql = string.Join(Environment.NewLine, Indent(statements));
         return metadata.Warnings.Count == 0 ? sql
             : "-- PARTIAL: unsupported statements were skipped; review before relying on the results." + Environment.NewLine + sql;

@@ -1,3 +1,4 @@
+using DataPie.SQLite.Procedures;
 using System.Data;
 using System.Data.SQLite;
 using System.Globalization;
@@ -197,8 +198,7 @@ internal static class SqlServerValueChecks
             CREATE VIEW STop AS SELECT Id, (SELECT max(x.Kind) FROM SItem x WHERE x.Name = i.Name) AS k FROM SItem i ORDER BY Amount DESC LIMIT 2;
             """, sqlite);
         create.ExecuteNonQuery();
-        string folder = Directory.CreateDirectory(Path.Combine(root, "StoredProcedures")).FullName;
-        File.WriteAllText(Path.Combine(folder, "SAverage.txt"), "INSERT INTO SItem(Id, Amount) SELECT 5, avg(Kind) FROM SItem WHERE Kind > 0;");
+        SQLiteProcedures.Create(sqlite, "SAverage", "AS INSERT INTO SItem(Id, Amount) SELECT 5, avg(Kind) FROM SItem WHERE Kind > 0;");
         var export = SQLiteSqlServerExporter.Generate(connection);
         Check(export is { Tables: 1, Indexes: 2, Views: 4, Procedures: 1 }, "Objects are missing in the script: " + string.Join("|", export.Issues));
         foreach (string batch in export.Sql.ReplaceLineEndings("\n").Split("\nGO\n").Where(batch => batch.Trim().Length > 0)) run(batch);
