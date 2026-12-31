@@ -15,7 +15,7 @@ internal static class ProcedureStorage
 
     internal sealed record Stored(string Name, string Definition, string? Note, string? Source, DateTime ModifiedAt, long Format);
 
-    /// <summary>Whether the table belongs to the user, although it has the name of an internal one.</summary>
+    /// <summary>Whether this is one of the two internal tables. A table of the user with such a name has other columns.</summary>
     internal static bool IsInternal(DbConnection db, string table, DbTransaction? transaction = null)
         => table.Equals(Table, StringComparison.OrdinalIgnoreCase) ? HasColumns(db, Table, Columns, transaction) == true
             : table.Equals(History, StringComparison.OrdinalIgnoreCase) && HasColumns(db, History, HistoryColumns, transaction) == true;
@@ -33,8 +33,7 @@ internal static class ProcedureStorage
         while (reader.Read())
         {
             string? Text(int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
-            DateTime.TryParse(Text(4), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var modified);
-            result.Add(new(reader.GetString(0), Text(1) ?? "", Text(2), Text(3), modified, reader.GetInt64(5)));
+            result.Add(new(reader.GetString(0), Text(1) ?? "", Text(2), Text(3), Time(Text(4)), reader.GetInt64(5)));
         }
         return result;
     }
@@ -89,14 +88,58 @@ internal static class ProcedureStorage
         Keep(db, inside, current);
         // The explanation of what was not converted goes when these parts are gone.
         Execute(db, inside, $"UPDATE main.{Table} SET definition = @definition, note = @note, modified_at = @now, format = {Format} WHERE name = @name",
-            ("@definition", definition), ("@note", script.Metadata.Warnings.Count > 0 ? current.Note : null), ("@now", Now()), ("@name", name));
+            ("@definition", definition), ("@note", script.Metadata.Warnings.Count > 0 ? current.Note ?? Note(script) : null), ("@now", Now()), ("@name", name));
     });
+
+    private static string? Note(ProcedureRuntime.Script script) => script.Metadata.Warnings.Count > 0 ? string.Join(" | ", script.Metadata.Warnings) : null;
 
     internal static void Drop(DbConnection db, string name, string? expected = null, DbTransaction? transaction = null) => Write(db, transaction, inside =>
     {
         Keep(db, inside, Expect(db, inside, name, expected));
         Execute(db, inside, $"DELETE FROM main.{Table} WHERE name = @name", ("@name", name));
     });
+
+    /// <summary>The earlier definitions of one procedure or of all, the latest first.</summary>
+    internal static List<SQLiteProcedureVersion> ReadHistory(DbConnection db, DbTransaction? transaction = null, string? name = null, long? id = null)
+    {
+        var result = new List<SQLiteProcedureVersion>();
+        if (HasColumns(db, History, HistoryColumns, transaction) != true) return result;
+        using var command = Command(db, transaction, $"SELECT id, name, definition, replaced_at FROM main.{History} WHERE (@name IS NULL OR name = @name) AND (@id IS NULL OR id = @id) ORDER BY id DESC", ("@name", name), ("@id", id));
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) result.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), Time(reader.GetString(3))));
+        return result;
+    }
+
+    /// <summary>The last definition of each deleted procedure, the latest first.</summary>
+    internal static List<SQLiteProcedureVersion> ReadDeleted(DbConnection db)
+    {
+        var known = Read(db).Select(stored => stored.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ReadHistory(db).Where(version => known.Add(version.Name)).ToList();
+    }
+
+    internal static int CountDeleted(DbConnection db)
+    {
+        if (!Exists(db) || HasColumns(db, History, HistoryColumns, null) != true) return 0;
+        using var command = Command(db, null, $"SELECT COUNT(DISTINCT name) FROM main.{History} WHERE name NOT IN (SELECT name FROM main.{Table})");
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Saves an earlier definition again. Returns the name of the procedure.</summary>
+    internal static string Restore(DbConnection db, long id, string? expected = null, DbTransaction? transaction = null)
+    {
+        string name = "";
+        Write(db, transaction, inside =>
+        {
+            var version = ReadHistory(db, inside, id: id).SingleOrDefault() ?? throw new InvalidInputException("This earlier definition is no longer kept.", "这份旧内容已不再保留。");
+            name = version.Name;
+            CreateTables(db, inside);
+            if (Read(db, inside, name).Count > 0) { Alter(db, name, version.Definition, expected, inside); return; }
+            var script = ProcedureRuntime.ParseText(version.Definition);
+            Check(db, script, inside);
+            Insert(db, inside, name, version.Definition, Note(script), null);
+        });
+        return name;
+    }
 
     /// <summary>EXPLAIN compiles the statements without running them, and finds missing tables and columns.</summary>
     private static void Check(DbConnection db, ProcedureRuntime.Script script, DbTransaction transaction)
@@ -145,12 +188,17 @@ internal static class ProcedureStorage
     private static void Keep(DbConnection db, DbTransaction transaction, Stored earlier)
     {
         CreateTables(db, transaction);
+        // Going back and forth between two definitions must not push out the others.
+        Execute(db, transaction, $"DELETE FROM main.{History} WHERE name = @name AND definition = @definition", ("@name", earlier.Name), ("@definition", earlier.Definition));
         Execute(db, transaction, $"INSERT INTO main.{History}(name, definition, replaced_at) VALUES(@name, @definition, @now)",
             ("@name", earlier.Name), ("@definition", earlier.Definition), ("@now", Now()));
         Execute(db, transaction, $"DELETE FROM main.{History} WHERE name = @name AND id NOT IN (SELECT id FROM main.{History} WHERE name = @name ORDER BY id DESC LIMIT {KeptDefinitions})", ("@name", earlier.Name));
     }
 
     private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static DateTime Time(string? text)
+        => DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time) ? time : default;
 
     /// <summary>Null if there is no such table, false if it has other columns.</summary>
     private static bool? HasColumns(DbConnection db, string table, string[] expected, DbTransaction? transaction)

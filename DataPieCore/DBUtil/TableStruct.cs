@@ -13,6 +13,8 @@ public sealed class DbSchema
     public IReadOnlyList<DefinitionObject> DefinitionObjects { get; set; } = [];
     /// <summary>For SQLite, the number of procedures that DataPie 3.1 wrote beside the database and that are not saved in it.</summary>
     public int ProceduresInFiles { get; set; }
+    /// <summary>For SQLite, the number of deleted procedures that can be restored.</summary>
+    public int DeletedProcedures { get; set; }
 
     public List<ViewSchema> ViewDefinitions { get; set; } = new();
     public List<Proc> Procedures { get; set; } = new();

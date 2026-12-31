@@ -52,7 +52,8 @@ internal static class NewDefinitionChecks
             foreach (string query in new[] { "SELECT (@a = 1)", "SELECT 1 WHERE @a = 1", "SELECT Id, @a = 1 FROM Items", "SELECT @a", "SET (@a) = SELECT COUNT(*) FROM Items; SELECT @a" })
                 NewDefinition.Prepare(procedure with { Schema = "" }, "SQLITE", "@a INTEGER AS " + query);
             Check(Script("@a INTEGER OUTPUT AS SELECT 1").Contains("输出参数"), "Output"); Check(Script("@a hierarchyid AS SELECT 1").Contains("hierarchyid"), "Type"); Script("@a INTEGER, @A TEXT AS SELECT 1"); Script("@a INTEGER = 'x' AS SELECT @a"); Script("AS DROP TABLE Items"); Script("AS IF 1 = 1; SELECT 1");
-            foreach (string name in new[] { "a/b", "a:b", "CON", "a.", ".." }) Check(Script("AS SELECT 1", name).Contains("文件"), "File name: " + name);
+            // Procedures are no longer files.
+            foreach (string name in new[] { "a/b", "a:b", "CON", "a.", ".." }) NewDefinition.Prepare(procedure with { Schema = "", Name = name }, "SQLITE", "AS SELECT 1");
             return Task.CompletedTask;
         });
         await test("A new SQLite view is checked, never replaces an object, and is shown after a failed attempt is corrected", async () =>
@@ -176,7 +177,7 @@ internal static class NewDefinitionChecks
             database.DropDefinition(plain, database.ReadDefinition(plain).Sql);
 
             await browser.SelectAsync(Procedures().Single(p => p.Name == "Add item")); run = browser.DropSelectedAsync(); await Until(() => context.Dialogs.Current != null, "No question"); var question = context.Dialogs.Current!;
-            Check(question.Backup != null && question.Sql == changed && question.ChineseMessage!.Contains("永久删除存储过程"), "The question: " + question.ChineseMessage); context.Dialogs.Complete(true); await run;
+            Check(question.Backup != null && question.Sql == changed && question.ChineseMessage!.Contains("中删除存储过程") && question.ChineseMessage.Contains("找回"), "The question: " + question.ChineseMessage); context.Dialogs.Complete(true); await run;
             Check(Procedures().Single().Name == "Add item_copy" && browser.Selected == null && Rows("SELECT definition LIKE '%@Unit%' FROM _datapie_procedure_history ORDER BY id DESC LIMIT 1") == "1" && !Directory.Exists(Path.Combine(folder, "StoredProcedures")) && context.Database.Schema!.Tables.All(t => !t.Name.StartsWith("_datapie")), "Not deleted, or no copy was kept: " + context.State.Status);
         });
         await test("Copies of converted SQLite procedures calculate the same values", () =>

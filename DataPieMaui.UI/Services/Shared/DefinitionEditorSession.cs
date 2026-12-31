@@ -32,6 +32,25 @@ public sealed class DefinitionEditorSession(
     public string Message { get; private set; } = "";
     public string ChineseMessage { get; private set; } = "";
     public string? DiscardAction { get; private set; }
+    /// <summary>The earlier definition that is compared with the current one, or null while the history is closed.</summary>
+    public DataPie.SQLite.Procedures.SQLiteProcedureVersion? Earlier { get; private set; }
+    public void ShowEarlier(DataPie.SQLite.Procedures.SQLiteProcedureVersion? version)
+    {
+        if (Saving || Editing) return;
+        Earlier = version; Error = ""; Message = "";
+    }
+    public async Task RestoreAsync()
+    {
+        if (Earlier is not { } version || Saving || Editing) return;
+        Saving = true; Error = "";
+        try
+        {
+            Original = await save(Original, version.Definition);
+            Earlier = null; ResetEdit(); Message = "The earlier text was restored. The one before is in the history."; ChineseMessage = "已恢复旧内容。恢复前的内容可在历史记录中找到。";
+        }
+        catch (Exception ex) { Error = ex.Message; ChineseError = ex.Chinese(); }
+        finally { Saving = false; BecameIdle?.Invoke(); }
+    }
     public void BeginEdit()
     {
         if (!Original.CanEdit || Saving) return;
@@ -101,7 +120,7 @@ public sealed class DefinitionEditorSession(
     public IEnumerable<(string Kind, string Text)> Difference()
     {
         var before = Original.Sql.Replace("\r\n", "\n").Split('\n');
-        var after = (ReviewSql ?? Draft).Replace("\r\n", "\n").Split('\n');
+        var after = (Earlier?.Definition ?? ReviewSql ?? Draft).Replace("\r\n", "\n").Split('\n');
         int prefix = 0, suffix = 0;
         while (prefix < Math.Min(before.Length, after.Length) && before[prefix] == after[prefix]) prefix++;
         while (suffix < Math.Min(before.Length, after.Length) - prefix && before[^(suffix + 1)] == after[^(suffix + 1)]) suffix++;

@@ -46,12 +46,16 @@ find.Execute(db, new Dictionary<string, object?> { ["customer"] = 5 });
 
 SQLiteProcedures.Alter(db, "FindOrders", "@customer INT AS SELECT Id FROM Orders WHERE Customer = @customer;", expected: find.Definition);
 SQLiteProcedures.Drop(db, "FindOrders");
+
+var latest = SQLiteProcedures.History(db, "FindOrders")[0];
+SQLiteProcedures.Restore(db, latest.Id);
 ```
 
 - `Create` 和 `Alter` 在保存前检查语法、变量，以及表和列是否存在，不会运行语句。名称不区分英文大小写，最多 128 个字符。
 - `expected` 是修改所依据的定义。如果定义已被别人修改，就拒绝保存或删除。不传入时直接覆盖。
 - 每次修改使用独立事务。传入 `transaction` 时，由调用方提交或回滚。
 - 过程保存在 `_datapie_procedures` 表中，旧内容保存在 `_datapie_procedure_history` 表中，每个过程保留最近 10 份。第一次修改时才建立这两张表，只读取不会改动数据库。如果已有同名但结构不同的表，会拒绝保存，原表不变。
+- `History` 按时间从新到旧列出旧内容，不传名称时列出全部过程的，包括已删除的。`Restore` 把其中一份重新保存，保存前同样会检查；已删除的过程会重新建立，仍存在的过程则把当前内容留在历史中。相同的内容只保留一份。
 - `Load` 返回的对象不会跟随之后的修改。多次运行同一个过程时，保留这个对象可省去重新解析。
 
 DataPie 3.1 把过程保存为数据库旁 `StoredProcedures` 文件夹中的文件。用 `SQLiteProcedures.ImportFiles(db, databasePath)` 可将它们存入数据库，返回存入的个数，原文件不变；数据库已有自己的过程表时不做任何事。只想读取这些文件时，使用 `SQLiteProcedure.List(databasePath)` 和 `SQLiteProcedure.Load(databasePath, "GetOrders")`。

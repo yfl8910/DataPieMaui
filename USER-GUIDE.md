@@ -92,8 +92,8 @@ SELECT * FROM Products;
 Select a view or a stored procedure, then use the **More** menu:
 
 - **Copy as new view… / Copy as new procedure…** starts from the existing definition. The name gets `_copy`; the name, schema and text can be changed. The original stays as it is, and its permissions, indexes and triggers are not copied. If the text still contains the name of the original procedure, for example because it calls itself, a note asks you to check.
-- **Delete view… / Delete procedure…** first lists the objects that use it and the triggers that are deleted with it, and shows the definition: click **Copy SQL** to keep it. For SQLite, a backup can be made first. Deleting cannot be undone in the program. In SQLite, uses are found by searching the text, so a column with the same name may be listed too; SQL built from text and other programs are not found.
-- When a SQLite procedure is edited or deleted, its last 10 earlier texts stay in the table `_datapie_procedure_history` of the database: `SELECT * FROM _datapie_procedure_history WHERE name = 'My procedure' ORDER BY id DESC`.
+- **Delete view… / Delete procedure…** first lists the objects that use it and the triggers that are deleted with it, and shows the definition: click **Copy SQL** to keep it. For SQLite, a backup can be made first. Deleting a view or a SQL Server procedure cannot be undone in the program. In SQLite, uses are found by searching the text, so a column with the same name may be listed too; SQL built from text and other programs are not found.
+- When a SQLite procedure is edited or deleted, its last 10 earlier texts are kept. Click **History** in its definition to compare and restore them. To bring back a deleted procedure, click **Deleted** on the **Stored procedures** page.
 
 <details>
 <summary>What should I check before editing a definition?</summary>

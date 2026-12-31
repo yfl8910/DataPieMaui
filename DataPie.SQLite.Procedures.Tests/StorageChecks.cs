@@ -59,6 +59,39 @@ internal static class StorageChecks
         Same("10|AS SELECT 14;", Scalar(db, "SELECT COUNT(*) || '|' || (SELECT definition FROM _datapie_procedure_history ORDER BY id DESC LIMIT 1) FROM _datapie_procedure_history"));
         Same(0, SQLiteProcedures.List(db).Count);
 
+        // Earlier definitions, also of a deleted procedure.
+        var history = SQLiteProcedures.History(db, "FIND / 查询");
+        Same("10|AS SELECT 14;|AS SELECT 5;", $"{history.Count}|{history[0].Definition}|{history[^1].Definition}");
+        if (Math.Abs((DateTime.UtcNow - history[0].ReplacedAt).TotalMinutes) > 1) throw new Exception("Time: " + history[0].ReplacedAt);
+        Same(10, SQLiteProcedures.History(db).Count);
+        Same(0, SQLiteProcedures.History(db, "Other").Count);
+        using (var transaction = db.BeginTransaction())
+        {
+            SQLiteProcedures.Restore(db, history[1].Id, transaction: transaction);
+            Same(1, SQLiteProcedures.List(db, transaction).Count);
+            transaction.Rollback();
+        }
+        Same(0, SQLiteProcedures.List(db).Count);
+        SQLiteProcedures.Restore(db, history[0].Id);
+        Same("AS SELECT 14;", SQLiteProcedures.Load(db, "Find / 查询").Definition);
+        Throws<InvalidInputException>(() => SQLiteProcedures.Restore(db, history[1].Id, expected: "AS SELECT 99;"));
+        Throws<InvalidInputException>(() => SQLiteProcedures.Restore(db, -1));
+        // Going back and forth keeps the other definitions.
+        for (int i = 0; i < 12; i++) SQLiteProcedures.Restore(db, SQLiteProcedures.History(db, "Find / 查询").First(version => version.Definition == (i % 2 == 0 ? "AS SELECT 13;" : "AS SELECT 14;")).Id);
+        Same("AS SELECT 14;", SQLiteProcedures.Load(db, "Find / 查询").Definition);
+        Same("10|AS SELECT 5;", $"{SQLiteProcedures.History(db).Count}|{SQLiteProcedures.History(db)[^1].Definition}");
+        // A definition whose table is gone is not restored.
+        SQLiteProcedures.Alter(db, "Find / 查询", "AS SELECT * FROM Orders;");
+        SQLiteProcedures.Alter(db, "Find / 查询", "-- UNSUPPORTED: x\nAS\n-- UNSUPPORTED: x\nSELECT 1;");
+        Run(db, "ALTER TABLE Orders RENAME TO Moved");
+        Throws<DbException>(() => SQLiteProcedures.Restore(db, SQLiteProcedures.History(db)[0].Id));
+        Run(db, "ALTER TABLE Moved RENAME TO Orders");
+        // What was not converted is still told after a deletion.
+        SQLiteProcedures.Drop(db, "Find / 查询");
+        SQLiteProcedures.Restore(db, SQLiteProcedures.History(db)[0].Id);
+        Same("Unsupported statements were skipped", SQLiteProcedures.List(db).Single().Note);
+        SQLiteProcedures.Drop(db, "Find / 查询");
+
         Run(db, "INSERT INTO _datapie_procedures VALUES('Newer', '?', NULL, NULL, '2026-01-01', 2)");
         Same("Newer", SQLiteProcedures.List(db).Single().Name);
         Throws<InvalidInputException>(() => SQLiteProcedures.Load(db, "Newer"));

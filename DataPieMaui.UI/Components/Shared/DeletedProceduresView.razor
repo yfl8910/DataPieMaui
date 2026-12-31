@@ -1,0 +1,13 @@
+@inherits DialogFormView<DeletedProceduresForm>
+@using DataPieMaui.Services.Shared
+<div class="restore-list history-list" role="group" aria-label="@L("Deleted procedures", "已删除的存储过程")">
+    @foreach (var item in Form.Procedures)
+    {
+        <button type="button" data-deleted-procedure @key="item.Id" title="@item.Name" aria-pressed="@Aria(Form.Selected == item)" @onclick="() => Form.Selected = item"><span>@item.Name</span><small>@item.ReplacedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</small></button>
+    }
+</div>
+@if (Form.Selected is { } selected) { <SqlDefinitionView Sql="@selected.Definition" /> }
+<div class="actions dialog-actions">
+    <button type="button" data-dismiss @onclick="() => OnComplete.InvokeAsync(false)">@L("Cancel", "取消")</button>
+    <button type="button" class="primary" data-accept disabled="@(Form.Selected == null)" @onclick="() => OnComplete.InvokeAsync(true)">@L("Restore", "找回")</button>
+</div>

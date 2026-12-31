@@ -140,6 +140,31 @@ internal static class DatabaseFileChecks
             accept = true; await Within(context.Structure.RestoreDatabaseAsync()); context.Dialogs.Changed -= Answer; Check(!Internal(), "Not restored: " + context.State.Status);
         });
 
+        await test("Earlier texts and deleted procedures can be restored on the pages", async () =>
+        {
+            string db = Create("history.db"); var workspace = await Open(db); var context = workspace.Context; DefinitionObject item = new("Procedure", "", "Find");
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db, "SQLITE")) access.CreateDefinition(item, "AS SELECT 1;");
+            await context.RefreshSchemaAsync(); item = context.Database.Schema!.DefinitionObjects.Single();
+            DefinitionEditorSession? editor = null; string shown = "";
+            void Edit() { if (context.Dialogs.Current?.Form is DefinitionEditorSession session) editor = session; }
+            context.Dialogs.Changed += Edit; var pending = context.Definitions.ShowAsync(item); for (int i = 0; editor == null && i < 200; i++) await Task.Delay(20);
+            Check(editor!.Original.Earlier.Count == 0, "History without a change");
+            editor.BeginEdit(); editor.Draft = "@n INTEGER = 1 AS SELECT @n;"; editor.Review(); await editor.ConfirmSaveAsync();
+            Check(editor.Error == "" && context.Database.Schema!.DefinitionObjects.Single().HasParameters, "The new parameter is unknown: " + editor.Error);
+            Check(editor.Original.Earlier.Single().Definition == "AS SELECT 1;", "No history"); editor.ShowEarlier(editor.Original.Earlier[0]);
+            Check(editor.Difference().Any(line => line == ("added", "+ AS SELECT 1;")) && editor.Difference().Any(line => line.Kind == "removed"), "Difference");
+            // Another program changes the procedure meanwhile.
+            Scalar(db, "UPDATE _datapie_procedures SET definition = definition || ' '"); await editor.RestoreAsync(); Check(editor.ChineseError.Contains("刚刚被修改过") && editor.Earlier != null, "Overwritten: " + editor.ChineseError);
+            Scalar(db, "UPDATE _datapie_procedures SET definition = rtrim(definition)"); await editor.RestoreAsync();
+            Check(editor.Error == "" && editor.Earlier == null && editor.Original.Sql == "AS SELECT 1;" && editor.Original.Earlier.Single().Definition.StartsWith("@n") && !context.Database.Schema!.DefinitionObjects.Single().HasParameters, "Not restored: " + editor.Error);
+            context.Dialogs.Complete(true); await Within(pending); context.Dialogs.Changed -= Edit; Check(context.Database.Schema!.DeletedProcedures == 0, "Nothing was deleted");
+            bool accept = false; void Answer() { if (context.Dialogs.Current is not { } dialog) return; if (dialog.Form is DeletedProceduresForm form) { shown = form.Selected!.Name + form.Selected.Definition + form.Procedures.Count; context.Dialogs.Complete(accept); } else { shown = dialog.ChineseMessage!; context.Dialogs.Complete(true); } }
+            context.Dialogs.Changed += Answer; await Within(context.Definitions.DropAsync(context.Database.Schema.DefinitionObjects.Single())); Check(shown.Contains("找回") && !shown.Contains("无法撤销") && context.Database.Schema!.DeletedProcedures == 1 && context.Database.Schema.DefinitionObjects.Count == 0, "Not deleted: " + shown);
+            await Within(context.ProcedureActions.RestoreDeletedAsync()); Check(shown == "FindAS SELECT 1;1" && context.Database.Schema!.DeletedProcedures == 1, "Canceled: " + shown);
+            accept = true; await Within(context.ProcedureActions.RestoreDeletedAsync()); context.Dialogs.Changed -= Answer;
+            Check(context.State.ChineseStatus == "存储过程 Find 已找回。" && context.Database.Schema!.DeletedProcedures == 0 && context.Database.Schema.DefinitionObjects.Single().Name == "Find", "Not restored: " + context.State.ChineseStatus);
+        });
+
         await test("Compacting frees unused space and keeps the data", async () =>
         {
             string db = Create("compact.db"), file = new SQLiteConnectionStringBuilder(db).DataSource; var workspace = await Open(db); var context = workspace.Context; string shown = "";

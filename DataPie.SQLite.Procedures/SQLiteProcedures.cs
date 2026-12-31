@@ -7,6 +7,10 @@ namespace DataPie.SQLite.Procedures;
 /// <param name="ModifiedAt">In UTC.</param>
 public sealed record SQLiteProcedureInfo(string Name, string? Note, string? Source, DateTime ModifiedAt);
 
+/// <summary>An earlier definition of a procedure.</summary>
+/// <param name="ReplacedAt">When it was changed or deleted, in UTC.</param>
+public sealed record SQLiteProcedureVersion(long Id, string Name, string Definition, DateTime ReplacedAt);
+
 /// <summary>
 /// The procedures that are saved in a SQLite database. The connection must be open. Without a transaction, each change is one of its own;
 /// the caller commits or rolls back a supplied one. Only a change creates the internal tables.
@@ -34,7 +38,7 @@ public static class SQLiteProcedures
         ProcedureStorage.Create(connection, name, definition, transaction);
     }
 
-    /// <summary>Checks and replaces a definition. The earlier one is kept in the table _datapie_procedure_history.</summary>
+    /// <summary>Checks and replaces a definition. The earlier one is kept, see <see cref="History"/>.</summary>
     /// <param name="expected">The definition that the change is based on, see <see cref="SQLiteProcedure.Definition"/>. If another one is saved by now, the change is refused.</param>
     public static void Alter(DbConnection connection, string name, string definition, string? expected = null, DbTransaction? transaction = null)
     {
@@ -42,10 +46,23 @@ public static class SQLiteProcedures
         ProcedureStorage.Alter(connection, name, definition, expected, transaction);
     }
 
-    /// <summary>Deletes a procedure. Its definition is kept in the table _datapie_procedure_history.</summary>
+    /// <summary>Deletes a procedure. Its definition is kept, see <see cref="History"/>.</summary>
     /// <param name="expected">If another definition is saved by now, nothing is deleted.</param>
     public static void Drop(DbConnection connection, string name, string? expected = null, DbTransaction? transaction = null)
         => ProcedureStorage.Drop(connection, name, expected, transaction);
+
+    /// <summary>The last 10 earlier definitions of a procedure, or of all when no name is given, also of deleted ones. The latest is first.</summary>
+    public static IReadOnlyList<SQLiteProcedureVersion> History(DbConnection connection, string? name = null, DbTransaction? transaction = null)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return ProcedureStorage.ReadHistory(connection, transaction, name).AsReadOnly();
+    }
+
+    /// <summary>Checks and saves an earlier definition again, also of a deleted procedure. The current one is kept in the history.</summary>
+    /// <param name="id">The <see cref="SQLiteProcedureVersion.Id"/> from <see cref="History"/>.</param>
+    /// <param name="expected">If another definition is saved by now, the change is refused. Not used for a deleted procedure.</param>
+    public static void Restore(DbConnection connection, long id, string? expected = null, DbTransaction? transaction = null)
+        => ProcedureStorage.Restore(connection, id, expected, transaction);
 
     /// <summary>Saves the procedures that DataPie 3.1 wrote to the folder StoredProcedures beside the database. The files are not changed.
     /// Does nothing if the database already keeps its own procedures.</summary>

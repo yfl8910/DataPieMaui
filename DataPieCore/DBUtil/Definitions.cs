@@ -24,4 +24,6 @@ public sealed record ObjectDefinition(string Sql, string Notice = "")
     public bool QuotedIdentifier { get; init; } = true;
     public bool AnsiNulls { get; init; } = true;
     public string Version { get; init; } = "";
+    /// <summary>For a SQLite procedure, its earlier definitions, the latest first.</summary>
+    public IReadOnlyList<DataPie.SQLite.Procedures.SQLiteProcedureVersion> Earlier { get; init; } = [];
 }

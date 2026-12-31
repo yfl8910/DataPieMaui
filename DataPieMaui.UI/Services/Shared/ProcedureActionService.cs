@@ -60,6 +60,21 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
             State.SetStatus("Procedure execution canceled.", "已取消运行存储过程。");
     });
 
+    /// <summary>Lets the user choose a deleted SQLite procedure and saves it again.</summary>
+    public Task RestoreDeletedAsync() => RunAsync("Restore a deleted procedure", async watch =>
+    {
+        Database.EnsureWritable();
+        var connection = Database.Connection!;
+        SQLiteDbAccess Open() => (SQLiteDbAccess)DbAccessFactory.Create(connection.ConnectionString, connection.DatabaseType);
+        var form = new DeletedProceduresForm(await Task.Run(() => { using var access = Open(); return access.ReadDeletedProcedures(); }));
+        if (form.Selected == null || !await Dialogs.ShowAsync(form) || !ReferenceEquals(connection, Database.Connection)) return;
+        watch.Start();
+        string name = form.Selected.Name;
+        await Task.Run(() => { using var access = Open(); access.RestoreProcedure(form.Selected); });
+        State.SetStatus($"Procedure {name} restored.", $"存储过程 {name} 已找回。");
+        await Context.RefreshAfterChangeAsync("Procedure restored", "The procedure was restored", "存储过程已找回");
+    });
+
     /// <summary>Saves the procedures that DataPie 3.1 wrote beside the database in the database itself.</summary>
     public Task SaveFilesAsync() => RunAsync("Save procedures in the database", async watch =>
     {

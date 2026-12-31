@@ -84,9 +84,9 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
         string label = TableSelection.Label(item, connection.DatabaseType);
         bool view = item.Kind == "View", script = !view && connection.DatabaseType == DatabaseTypes.SQLite, hidden = definition.Sql.Length == 0;
         static string List(IReadOnlyList<string> names) => string.Join("\n", names.Take(10).Select(name => "• " + name)) + (names.Count > 10 ? $"\n… (+{names.Count - 10})" : "");
-        string message = $"Permanently delete the {(view ? "view" : "procedure")} {label} from {State.Connection}? "
+        string message = $"{(script ? "Delete" : "Permanently delete")} the {(view ? "view" : "procedure")} {label} from {State.Connection}? "
             + (view || script ? "The data in the tables is not changed." : "Programs and jobs that call it will fail.");
-        string chineseMessage = $"将从 {State.Connection} 中永久删除{(view ? "视图" : "存储过程")} {label}。{(view || script ? "表中的数据不受影响。" : "调用它的程序和作业将会出错。")}";
+        string chineseMessage = $"将从 {State.Connection} 中{(script ? "" : "永久")}删除{(view ? "视图" : "存储过程")} {label}。{(view || script ? "表中的数据不受影响。" : "调用它的程序和作业将会出错。")}";
         if (uses.Users.Count > 0)
         {
             message += "\n\nThese objects appear to use it and may stop working:\n" + List(uses.Users);
@@ -97,8 +97,8 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
             message += "\n\nIts triggers are deleted too:\n" + List(uses.Triggers);
             chineseMessage += "\n\n它的触发器会一起删除：\n" + List(uses.Triggers);
         }
-        message += hidden ? $"\n\n{definition.Notice} It cannot be created again from here." : "\n\nThis cannot be undone here. Copy the definition below first if you may need it again.";
-        chineseMessage += hidden ? $"\n\n{definition.ChineseNotice}删除后无法在这里重新创建。" : "\n\n此操作无法在程序中撤销。如果以后可能用到，请先复制下面的定义。";
+        message += hidden ? $"\n\n{definition.Notice} It cannot be created again from here." : script ? "\n\nIt can be restored on the Stored procedures page." : "\n\nThis cannot be undone here. Copy the definition below first if you may need it again.";
+        chineseMessage += hidden ? $"\n\n{definition.ChineseNotice}删除后无法在这里重新创建。" : script ? "\n\n删除后可在“存储过程”页找回。" : "\n\n此操作无法在程序中撤销。如果以后可能用到，请先复制下面的定义。";
         var backup = Context.Structure.OfferBackup();
         var (title, chineseTitle) = view ? ("Delete view", "删除视图") : ("Delete stored procedure", "删除存储过程");
         if (!await Dialogs.ConfirmAsync(title, message, title, chineseTitle, chineseMessage, chineseTitle, hidden ? null : definition.Sql, backup, danger: true)) return;
@@ -150,15 +150,13 @@ public sealed class DefinitionService(WorkspaceContext context) : WorkspacePageA
                 using var access = DbAccessFactory.Create(current.ConnectionString, current.DatabaseType);
                 return access.SaveDefinition(key, original, draft);
             });
-            if (key.Kind == "View")
+            // The columns of a view or the parameters of a procedure may be others now.
+            try { await Context.RefreshSchemaAsync(afterChange: true, keepBrowserSelection: true); }
+            catch (Exception ex)
             {
-                try { await Context.RefreshSchemaAsync(afterChange: true, keepBrowserSelection: true); }
-                catch (Exception ex)
-                {
-                    // The save committed and this dialog already owns the workspace dialog slot.
-                    System.Diagnostics.Trace.TraceWarning("The view was saved but the object list could not be refreshed: {0}", ex);
-                    State.SetStatus("View saved. Refresh the object list to reload the schema.", "视图已保存。请刷新对象列表以重新读取数据库结构。");
-                }
+                // The save committed and this dialog already owns the workspace dialog slot.
+                System.Diagnostics.Trace.TraceWarning("The definition was saved but the object list could not be refreshed: {0}", ex);
+                State.SetStatus("Definition saved. Refresh the object list to reload the schema.", "定义已保存。请刷新对象列表以重新读取数据库结构。");
             }
             saved?.Invoke();
             return result;

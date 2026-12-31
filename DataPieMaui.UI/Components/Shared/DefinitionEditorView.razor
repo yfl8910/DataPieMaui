@@ -21,10 +21,30 @@ else if (Form.Editing)
     <div class="sql-field definition-field"><span class="field-label">@L("SQL definition", "SQL 定义")</span><SqlCodeEditor Label="@L("SQL definition", "SQL 定义")" Value="@Form.Draft" SaveValue="SaveDraft" Busy="@Form.Saving" /></div>
     <div class="actions"><button disabled="@(Form.Saving || string.IsNullOrWhiteSpace(Form.Draft))" @onclick="Form.FormatDraft">@L("Format SQL", "格式化 SQL")</button><button class="primary" disabled="@(!Form.Dirty || Form.Saving)" @onclick="Form.Review">@L("Save changes…", "保存更改…")</button><button disabled="@Form.Saving" @onclick="Form.CancelEditing">@L("Cancel editing", "取消编辑")</button></div>
 }
+else if (Form.Earlier is { } earlier)
+{
+    <p class="muted">@L("Each entry is the text that was replaced at that time.", "每一项是在所示时间被替换的内容。")</p>
+    <div class="restore-list history-list" role="group" aria-label="@L("History", "历史记录")">
+        @foreach (var version in Form.Original.Earlier)
+        {
+            <button type="button" data-earlier @key="version.Id" aria-pressed="@Aria(version == earlier)" disabled="@Form.Saving" @onclick="() => Form.ShowEarlier(version)"><span>@version.ReplacedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</span></button>
+        }
+    </div>
+    <p>@L("Restoring changes the current definition like this:", "恢复后，当前定义会有以下更改：")</p>
+    <pre class="definition-diff" tabindex="0" aria-label="@L("Definition changes", "定义更改")">@foreach (var line in Form.Difference()) { <span class="@line.Kind">@line.Text@("\n")</span> }</pre>
+    <details @key="earlier.Id"><summary>@L("Full earlier text", "完整的旧内容")</summary><SqlDefinitionView Sql="@earlier.Definition" /></details>
+    <div class="actions"><button class="primary" data-restore-earlier disabled="@Form.Saving" @onclick="Form.RestoreAsync">@(Form.Saving ? L("Restoring…", "正在恢复…") : L("Restore this text", "恢复此内容"))</button><button disabled="@Form.Saving" @onclick="() => Form.ShowEarlier(null)">@L("Back", "返回")</button></div>
+}
 else
 {
     <SqlDefinitionView Sql="@Form.Original.Sql" />
-    @if (Form.Original.CanEdit) { <button @onclick="Form.BeginEdit">@L("Edit", "编辑")</button> }
+    @if (Form.Original.CanEdit)
+    {
+        <div class="actions">
+            <button @onclick="Form.BeginEdit">@L("Edit", "编辑")</button>
+            @if (Form.Original.Earlier.Count > 0) { <button data-history @onclick="() => Form.ShowEarlier(Form.Original.Earlier[0])">@L("History", "历史记录")</button> }
+        </div>
+    }
     else if (!string.IsNullOrEmpty(Form.Original.EditRestriction)) { <p class="muted">@L(Form.Original.EditRestriction, Form.Original.ChineseEditRestriction)</p> }
 }
 <div class="actions dialog-actions"><button data-dismiss disabled="@Form.Saving" @onclick="Close">@L("Close", "关闭")</button></div>

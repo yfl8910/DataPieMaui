@@ -1,3 +1,4 @@
+using DataPie.SQLite.Procedures;
 using DataPieCore;
 using static DataPieCore.SqlQueryBuilder;
 using System.Data.Common;
@@ -118,12 +119,13 @@ namespace DBUtil
             var objects = new List<DefinitionObject>();
             foreach (var (name, type) in conn.Rows("SELECT name, type FROM main.sqlite_master WHERE type IN ('table','view') AND name NOT GLOB 'sqlite_*'", row => (row.GetString(0), row.GetString(1))))
             {
-                if (DataPie.SQLite.Procedures.ProcedureStorage.IsInternal(OpenDatabase(), name)) continue;
+                if (ProcedureStorage.IsInternal(OpenDatabase(), name)) continue;
                 if (type == "table") tables.Add(new TableStruct { Name = name });
                 else objects.Add(new("View", "main", name));
             }
-            objects.AddRange(GetProcs().Select(procedure => new DefinitionObject("Procedure", "", procedure.Name) { HasParameters = procedure.HasParameters }));
-            return new DbSchema { Name = conn.Database, Tables = tables, DefinitionObjects = objects, ProceduresInFiles = SQLiteProcedureScripts.ReadFiles(OpenDatabase()).Found.Count };
+            int files = SQLiteProcedureScripts.InFiles(OpenDatabase(), out var procedures);
+            objects.AddRange(procedures.Select(procedure => new DefinitionObject("Procedure", "", procedure.Name) { HasParameters = procedure.HasParameters }));
+            return new DbSchema { Name = conn.Database, Tables = tables, DefinitionObjects = objects, ProceduresInFiles = files, DeletedProcedures = ProcedureStorage.CountDeleted(OpenDatabase()) };
         }
 
         internal TableStruct? ReadTable(string name)
@@ -138,6 +140,16 @@ namespace DBUtil
         {
             DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
             return SQLiteProcedureScripts.ImportFiles(OpenDatabase());
+        }
+
+        /// <summary>The last definition of each deleted procedure.</summary>
+        public List<SQLiteProcedureVersion> ReadDeletedProcedures() => ProcedureStorage.ReadDeleted(OpenDatabase());
+
+        /// <summary>Saves a deleted procedure again.</summary>
+        public void RestoreProcedure(SQLiteProcedureVersion version)
+        {
+            DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
+            ProcedureStorage.Restore(OpenDatabase(), version.Id);
         }
 
         private DbConnection OpenDatabase()

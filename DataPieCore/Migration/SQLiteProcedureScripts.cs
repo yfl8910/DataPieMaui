@@ -19,7 +19,18 @@ internal static partial class SQLiteProcedureScripts
 
     internal static Script Load(DbConnection db, string name) => Parse(Find(db, name).Definition);
 
-    internal static List<Proc> List(DbConnection db) => ReadAll(db).Select(stored =>
+    internal static List<Proc> List(DbConnection db) => Describe(ReadAll(db));
+
+    /// <summary>The same list, and how many of its procedures are files of DataPie 3.1.</summary>
+    internal static int InFiles(DbConnection db, out List<Proc> procedures)
+    {
+        bool saved = ProcedureStorage.Exists(db);
+        var found = saved ? ProcedureStorage.Read(db) : ReadFiles(db).Found;
+        procedures = Describe(found);
+        return saved ? 0 : found.Count;
+    }
+
+    private static List<Proc> Describe(List<ProcedureStorage.Stored> procedures) => procedures.Select(stored =>
     {
         Metadata? metadata = null;
         try { metadata = Parse(stored.Definition).Metadata; }
@@ -41,7 +52,8 @@ internal static partial class SQLiteProcedureScripts
         var stored = Find(db, name);
         return new(stored.Definition, stored.Note ?? "")
         {
-            ChineseNotice = stored.Note == null ? "" : "转换说明：" + MigrationMessages.ChineseList(stored.Note) + "。", CanEdit = true, EditRestriction = ""
+            ChineseNotice = stored.Note == null ? "" : "转换说明：" + MigrationMessages.ChineseList(stored.Note) + "。", CanEdit = true, EditRestriction = "",
+            Earlier = ProcedureStorage.ReadHistory(db, name: name).Where(version => version.Definition != stored.Definition).ToList()
         };
     }
 

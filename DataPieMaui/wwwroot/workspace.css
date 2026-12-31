@@ -275,6 +275,7 @@ dt { color: var(--muted); } dd { margin: 0; }
 .restore-list button:last-child { border-bottom:0; }
 .restore-list span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .restore-list small { flex:none; color:var(--muted); }
+.history-list { max-height:150px; }
 .restore-list button[aria-pressed=true] { background:var(--green-soft); color:var(--green); }
 .restore-browse { margin-right:auto; }
 .object-browser-source { flex:1; min-width:0; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
