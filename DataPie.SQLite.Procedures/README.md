@@ -45,10 +45,13 @@ var find = SQLiteProcedures.Load(db, "FindOrders");
 find.Execute(db, new Dictionary<string, object?> { ["customer"] = 5 });
 
 SQLiteProcedures.Alter(db, "FindOrders", "@customer INT AS SELECT Id FROM Orders WHERE Customer = @customer;", expected: find.Definition);
-SQLiteProcedures.Drop(db, "FindOrders");
+SQLiteProcedures.Rename(db, "FindOrders", "OrdersOf");
+SQLiteProcedures.Drop(db, "OrdersOf");
 
-var latest = SQLiteProcedures.History(db, "FindOrders")[0];
+var latest = SQLiteProcedures.History(db, "OrdersOf")[0];
 SQLiteProcedures.Restore(db, latest.Id);
+
+foreach (var problem in SQLiteProcedures.Check(db)) Console.WriteLine($"{problem.Name}: {problem.Error.Message}");
 ```
 
 - `Create` 和 `Alter` 在保存前检查语法、变量，以及表和列是否存在，不会运行语句。名称不区分英文大小写，最多 128 个字符。
@@ -56,6 +59,8 @@ SQLiteProcedures.Restore(db, latest.Id);
 - 每次修改使用独立事务。传入 `transaction` 时，由调用方提交或回滚。
 - 过程保存在 `_datapie_procedures` 表中，旧内容保存在 `_datapie_procedure_history` 表中，每个过程保留最近 10 份。第一次修改时才建立这两张表，只读取不会改动数据库。如果已有同名但结构不同的表，会拒绝保存，原表不变。
 - `History` 按时间从新到旧列出旧内容，不传名称时列出全部过程的，包括已删除的。`Restore` 把其中一份重新保存，保存前同样会检查；已删除的过程会重新建立，仍存在的过程则把当前内容留在历史中。相同的内容只保留一份。
+- `Rename` 改名，旧内容一起改到新名称下。新名称已被其他过程使用时拒绝。
+- `Check` 检查全部过程引用的表和列是否存在，只返回有问题的过程，不会运行它们。适合在修改表结构后调用。
 - `Load` 返回的对象不会跟随之后的修改。多次运行同一个过程时，保留这个对象可省去重新解析。
 
 DataPie 3.1 把过程保存为数据库旁 `StoredProcedures` 文件夹中的文件。用 `SQLiteProcedures.ImportFiles(db, databasePath)` 可将它们存入数据库，返回存入的个数，原文件不变；数据库已有自己的过程表时不做任何事。只想读取这些文件时，使用 `SQLiteProcedure.List(databasePath)` 和 `SQLiteProcedure.Load(databasePath, "GetOrders")`。
@@ -100,7 +105,9 @@ procedure.Execute(db, cancellation: token, interrupt: db.Cancel);
 | `InvalidInputException` | 定义的写法有误、名称已存在或无效、定义已被别人修改、缺少必填参数，或参数、变量的值无法转换。`ChineseMessage` 为中文说明 |
 | `ArgumentException` | 传入了不存在或重复的参数。`InvalidInputException` 是它的子类 |
 | `KeyNotFoundException` | 没有该名称的过程。实际类型为 `ProcedureNotFoundException`，`ChineseMessage` 为中文说明 |
-| `DbException` | SQL 有误、数据库只读或被锁定，由驱动抛出 |
+| `ProcedureStatementException` | 过程中的某条语句出错。`Line` 是它在定义中的行号，`Statement` 是语句开头，`InnerException` 是驱动的原始错误。它是 `DbException` 的子类 |
+| `ProcedureRaisedException` | 过程用 `RAISE` 主动停止，修改已撤销。`Message` 是过程给出的提示 |
+| `DbException` | 其他数据库错误，例如开始事务时数据库被锁定，由驱动抛出 |
 | `OperationCanceledException` | 已取消 |
 
 转换 SQL Server 对象由应用负责。写法详见[语法与案例](../SQLITE-PROCEDURES.zh-CN.md)。

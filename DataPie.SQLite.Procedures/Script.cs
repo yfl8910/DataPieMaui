@@ -48,13 +48,15 @@ internal static partial class ProcedureRuntime
     }
 
     /// <summary>The parameters and variables of a procedure, and the statements that follow them.</summary>
-    internal sealed class Script(Metadata metadata, string sql)
+    internal sealed class Script(Metadata metadata, string sql, int firstLine = 1)
     {
         private List<Step>? steps;
         public Metadata Metadata => metadata;
         public string Sql => sql;
         /// <summary>Read once, although a procedure may run many times.</summary>
         public List<Step> Steps => steps ??= ReadSteps(sql);
+        /// <summary>The line of the definition on which a statement starts.</summary>
+        public int LineOf(Step step) => firstLine + sql.AsSpan(0, step.Start).Count('\n');
         private bool? onlyReads;
         public bool OnlyReads => onlyReads ??= Steps.All(step => step.Kind != StepKind.Sql || IsQuery(Statements(step.Sql!)[0]));
 

@@ -173,7 +173,8 @@ public sealed class ProcedureActionService(WorkspaceContext context) : Workspace
                     }
                     catch (Exception ex)
                     {
-                        Add(ProcedureState.Failed, "Check for changes: " + ex.Message, "请核对已产生的更改：" + ex.Chinese());
+                        if (sqlite) Add(ProcedureState.Failed, ex.Message.Sentence(".") + " Nothing was changed.", ex.Chinese().Sentence("。") + "未修改数据。");
+                        else Add(ProcedureState.Failed, "Check for changes: " + ex.Message, "请核对已产生的更改：" + ex.Chinese());
                         break;
                     }
                 }

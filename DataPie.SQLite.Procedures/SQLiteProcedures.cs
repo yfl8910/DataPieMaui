@@ -11,6 +11,10 @@ public sealed record SQLiteProcedureInfo(string Name, string? Note, string? Sour
 /// <param name="ReplacedAt">When it was changed or deleted, in UTC.</param>
 public sealed record SQLiteProcedureVersion(long Id, string Name, string Definition, DateTime ReplacedAt);
 
+/// <summary>A procedure that would fail.</summary>
+/// <param name="Error">A <see cref="ProcedureStatementException"/> for a missing table or column, or an <see cref="InvalidInputException"/>.</param>
+public sealed record SQLiteProcedureProblem(string Name, Exception Error);
+
 /// <summary>
 /// The procedures that are saved in a SQLite database. The connection must be open. Without a transaction, each change is one of its own;
 /// the caller commits or rolls back a supplied one. Only a change creates the internal tables.
@@ -44,6 +48,18 @@ public static class SQLiteProcedures
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(definition);
         ProcedureStorage.Alter(connection, name, definition, expected, transaction);
+    }
+
+    /// <summary>Changes the name. The earlier definitions move with it. Refused if another procedure has the new name.</summary>
+    public static void Rename(DbConnection connection, string name, string newName, DbTransaction? transaction = null)
+        => ProcedureStorage.Rename(connection, name, newName, transaction);
+
+    /// <summary>Checks all saved procedures against the tables and columns that exist now, for example after a change of a table. Nothing is run.</summary>
+    /// <returns>Those that would fail. Empty if there are none.</returns>
+    public static IReadOnlyList<SQLiteProcedureProblem> Check(DbConnection connection, DbTransaction? transaction = null)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return ProcedureStorage.Check(connection, ProcedureStorage.Read(connection, transaction), text => ProcedureRuntime.ParseText(text), transaction).AsReadOnly();
     }
 
     /// <summary>Deletes a procedure. Its definition is kept, see <see cref="History"/>.</summary>

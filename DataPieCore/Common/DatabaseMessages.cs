@@ -2,6 +2,7 @@ using System;
 using System.Data.Common;
 using System.Linq;
 using System.Text.RegularExpressions;
+using DataPie.SQLite.Procedures;
 using Microsoft.Data.SqlClient;
 
 namespace DataPieCore;
@@ -38,6 +39,7 @@ public static class DatabaseMessages
     /// <summary>The explanation in Chinese, or the original message if the error is not known.</summary>
     public static string Chinese(Exception ex)
     {
+        if (ex is ProcedureStatementException { InnerException: { } cause } failed) return $"第 {failed.Line} 行（{failed.Statement}）：" + Chinese(cause);
         if (ex is ILocalizedError localized) return localized.ChineseMessage;
         if (UnreadableDate(ex) is { } date) return $"有日期不是 SQLite 能识别的写法，例如“{date}”。可以在“数据库对象”中选择此表，点击“检查日期”。";
         if (ex is not DbException) return FileMessages.Chinese(ex) ?? ex.Message;

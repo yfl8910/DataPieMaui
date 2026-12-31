@@ -60,7 +60,9 @@ static void Check(DbConnection db)
     ValueChecks.Cancellation(db);
     ValueChecks.Transactions(db);
     ValueChecks.Locks(db);
+    ValueChecks.Failures(db);
     StorageChecks.Changes(db);
+    StorageChecks.Names(db);
     StorageChecks.Files(db);
     Console.WriteLine($"{db.GetType().FullName} passed");
 }

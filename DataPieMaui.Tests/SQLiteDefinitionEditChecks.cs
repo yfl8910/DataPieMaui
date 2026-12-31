@@ -8,7 +8,7 @@ internal static class SQLiteDefinitionEditChecks
     private static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     private static void Reject(Action action)
     {
-        try { action(); } catch (Exception e) when (e is ArgumentException or InvalidOperationException or SQLiteException or IOException) { return; }
+        try { action(); } catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.Data.Common.DbException or IOException) { return; }
         throw new Exception("Invalid edit was accepted");
     }
     public static async Task Run(string root, Func<string, Func<Task>, Task> test)

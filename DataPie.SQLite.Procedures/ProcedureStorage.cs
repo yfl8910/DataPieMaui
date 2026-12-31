@@ -47,14 +47,21 @@ internal static class ProcedureStorage
     private static Stored Known(Stored found) => found.Format <= Format ? found
         : throw new InvalidInputException($"{found.Name} was saved by a newer version of DataPie. Update to use it.", $"{found.Name} 由更新版本的 DataPie 保存，请升级后再使用。");
 
-    /// <summary>Checks a saved procedure against the tables that exist now.</summary>
-    internal static void Check(DbConnection db, Stored procedure, Func<string, ProcedureRuntime.Script> parse) => Check(db, parse(Known(procedure).Definition), null);
+    /// <summary>Checks saved procedures against the tables that exist now. Returns those that would fail.</summary>
+    internal static List<SQLiteProcedureProblem> Check(DbConnection db, IEnumerable<Stored> procedures, Func<string, ProcedureRuntime.Script> parse, DbTransaction? transaction = null)
+    {
+        var problems = new List<SQLiteProcedureProblem>();
+        foreach (var procedure in procedures)
+            try { Check(db, parse(Known(procedure).Definition), transaction); }
+            catch (Exception ex) when (ex is DbException or InvalidInputException) { problems.Add(new(procedure.Name, ex)); }
+        return problems;
+    }
 
     internal static void Create(DbConnection db, string name, string definition, DbTransaction? transaction = null) => Write(db, transaction, inside =>
     {
         CheckName(name);
         CreateTables(db, inside);
-        if (Read(db, inside, name).Count > 0) throw new InvalidInputException($"{name} already exists. Choose another name.", $"{name} 已存在，请换一个名称。");
+        if (Read(db, inside, name).Count > 0) throw Exists(name);
         Check(db, ProcedureRuntime.ParseText(definition), inside);
         Insert(db, inside, name, definition, null, null);
     });
@@ -104,6 +111,21 @@ internal static class ProcedureStorage
         Execute(db, inside, $"DELETE FROM main.{Table} WHERE name = @name", ("@name", name));
     });
 
+    /// <summary>The earlier definitions move with the procedure.</summary>
+    internal static void Rename(DbConnection db, string name, string newName, DbTransaction? transaction = null) => Write(db, transaction, inside =>
+    {
+        CheckName(newName);
+        var current = Find(db, name, inside);
+        // Only the case of the letters may change.
+        if (Read(db, inside, newName).Any(other => other.Name != current.Name)) throw Exists(newName);
+        Execute(db, inside, $"UPDATE main.{Table} SET name = @new WHERE name = @name", ("@new", newName), ("@name", name));
+        if (HasColumns(db, History, HistoryColumns, inside) != true) return;
+        Execute(db, inside, $"UPDATE main.{History} SET name = @new WHERE name = @name", ("@new", newName), ("@name", name));
+        Trim(db, inside, newName);
+    });
+
+    private static InvalidInputException Exists(string name) => new($"{name} already exists. Choose another name.", $"{name} 已存在，请换一个名称。");
+
     /// <summary>The earlier definitions of one procedure or of all, the latest first.</summary>
     internal static List<SQLiteProcedureVersion> ReadHistory(DbConnection db, DbTransaction? transaction = null, string? name = null, long? id = null)
     {
@@ -150,12 +172,14 @@ internal static class ProcedureStorage
     private static void Check(DbConnection db, ProcedureRuntime.Script script, DbTransaction? transaction)
     {
         var variables = ProcedureRuntime.CheckVariables(script).Select(variable => (variable, (object?)null)).ToArray();
-        foreach (string sql in script.Steps.Select(step => step.Sql).OfType<string>())
-        {
-            using var command = Command(db, transaction, "EXPLAIN " + sql, variables);
-            using var reader = command.ExecuteReader();
-            while (reader.Read()) { }
-        }
+        foreach (var step in script.Steps.Where(step => step.Sql != null))
+            try
+            {
+                using var command = Command(db, transaction, "EXPLAIN " + step.Sql, variables);
+                using var reader = command.ExecuteReader();
+                while (reader.Read()) { }
+            }
+            catch (DbException ex) { throw ProcedureRuntime.At(script, step, ex); }
     }
 
     internal static void CheckName(string name)
@@ -197,8 +221,11 @@ internal static class ProcedureStorage
         Execute(db, transaction, $"DELETE FROM main.{History} WHERE name = @name AND definition = @definition", ("@name", earlier.Name), ("@definition", earlier.Definition));
         Execute(db, transaction, $"INSERT INTO main.{History}(name, definition, replaced_at) VALUES(@name, @definition, @now)",
             ("@name", earlier.Name), ("@definition", earlier.Definition), ("@now", Now()));
-        Execute(db, transaction, $"DELETE FROM main.{History} WHERE name = @name AND id NOT IN (SELECT id FROM main.{History} WHERE name = @name ORDER BY id DESC LIMIT {KeptDefinitions})", ("@name", earlier.Name));
+        Trim(db, transaction, earlier.Name);
     }
+
+    private static void Trim(DbConnection db, DbTransaction transaction, string name)
+        => Execute(db, transaction, $"DELETE FROM main.{History} WHERE name = @name AND id NOT IN (SELECT id FROM main.{History} WHERE name = @name ORDER BY id DESC LIMIT {KeptDefinitions})", ("@name", name));
 
     private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 

@@ -5,31 +5,38 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace DataPie.SQLite.Procedures;
 
 /// <summary>
 /// Runs converted procedures. SQLite has no variables and no IF, so DataPie carries out these statements itself:
-/// SET @name = value; SET (@a, @b) = SELECT …; IF condition; … ELSE; … END IF; RETURN;
+/// SET @name = value; SET (@a, @b) = SELECT …; IF condition; … ELSE; … END IF; RAISE message; RETURN;
 /// </summary>
 internal static partial class ProcedureRuntime
 {
-    internal enum StepKind { Sql, Set, Read, If, Else, EndIf, Return }
+    internal enum StepKind { Sql, Set, Read, If, Else, EndIf, Raise, Return }
 
     /// <summary>One statement. Next is the step after a condition that is not met, or after the first part of an IF.</summary>
-    internal sealed record Step(StepKind Kind, string? Sql, string[] Targets) { public int Next { get; set; } }
+    internal sealed record Step(StepKind Kind, string? Sql, string[] Targets)
+    {
+        public int Next { get; set; }
+        /// <summary>Where its first word is in the script, and where it ends.</summary>
+        public int Start { get; set; }
+        public int End { get; set; }
+    }
 
     internal static List<Step> ReadSteps(string script)
     {
         var steps = new List<Step>();
         var open = new Stack<Step>();
-        var statements = Statements(script, out var texts, out var offsets);
+        var statements = Statements(script, out var ranges, out var offsets);
         for (int i = 0; i < statements.Count; i++)
         {
             var tokens = statements[i];
-            string text = texts[i];
-            string Rest(int token) => token < tokens.Count ? text[offsets[i][token]..] : throw Invalid(tokens);
+            var (start, end) = ranges[i];
+            string Rest(int token) => token < tokens.Count ? script[offsets[i][token]..end] : throw Invalid(tokens);
             bool Is(int token, string word) => token < tokens.Count && tokens[token].Equals(word, StringComparison.OrdinalIgnoreCase);
             Step step;
             switch (tokens[0].ToUpperInvariant())
@@ -56,16 +63,29 @@ internal static partial class ProcedureRuntime
                     open.Pop().Next = steps.Count;
                     step = new(StepKind.EndIf, null, []);
                     break;
+                case "RAISE": step = new(StepKind.Raise, "SELECT " + Rest(1), []); break;
                 case "RETURN":
                     if (tokens.Count > 1) throw Invalid(tokens);
                     step = new(StepKind.Return, null, []);
                     break;
-                default: step = new(StepKind.Sql, text, []); break;
+                default: step = new(StepKind.Sql, script[start..end], []); break;
             }
+            (step.Start, step.End) = (offsets[i][0], end);
             steps.Add(step);
         }
         if (open.Count > 0) throw new InvalidInputException("IF without END IF; in the script.", "脚本中的 IF 缺少 END IF;。");
         return steps;
+    }
+
+    /// <summary>The error with the line and the start of the statement that failed.</summary>
+    internal static Exception At(Script script, Step step, Exception error)
+    {
+        int line = script.LineOf(step);
+        string statement = Regex.Replace(script.Sql[step.Start..step.End].Trim(), @"\s+", " ");
+        if (statement.Length > 60) statement = statement[..60] + "…";
+        return error is InvalidInputException input
+            ? new InvalidInputException($"Line {line} ({statement}): {input.Message}", $"第 {line} 行（{statement}）：{input.ChineseMessage}", input)
+            : new ProcedureStatementException(line, statement, (DbException)error);
     }
 
     /// <summary>Runs an action that is undone as a whole when it fails, also inside a transaction of the caller.
@@ -117,7 +137,6 @@ internal static partial class ProcedureRuntime
         Func<DbDataReader, int, object>? storedValue = null)
     {
         var steps = script.Steps;
-        bool simple = steps.All(step => step.Kind == StepKind.Sql);
         var variables = bound.ToDictionary(variable => variable.ParameterName,
             variable => (variable.DbType, variable.Value), StringComparer.OrdinalIgnoreCase);
         var declared = script.Metadata.Parameters.Concat(script.Metadata.Locals).ToDictionary(variable => variable.Name, StringComparer.OrdinalIgnoreCase);
@@ -194,30 +213,34 @@ internal static partial class ProcedureRuntime
             catch (DbException ex) when (cancellation.IsCancellationRequested) { throw new OperationCanceledException("SQL execution canceled.", ex, cancellation); }
         }
 
-        if (simple) return Execute(script.Sql);
         // As from the driver, -1 means that no statement can change rows.
         int changed = script.OnlyReads ? -1 : 0;
         for (int i = 0; i < steps.Count; i++)
         {
             cancellation.ThrowIfCancellationRequested();
             var step = steps[i];
-            switch (step.Kind)
+            try
             {
-                case StepKind.Return: return changed;
-                case StepKind.Else: i = step.Next - 1; break;
-                case StepKind.If: if (Convert.ToInt64(LastRow(step.Sql!, 1)![0], CultureInfo.InvariantCulture) == 0) i = step.Next - 1; break;
-                case StepKind.Set or StepKind.Read:
-                    var row = LastRow(step.Sql!, step.Targets.Length);
-                    if (row == null) break;
-                    for (int target = 0; target < row.Length; target++)
-                    {
-                        var variable = declared[step.Targets[target]];
-                        object value = Fit(ToVariable(row[target], variable), variable);
-                        variables[variable.Name] = (DbType.Object, IsDay(variable) ? Day(value, daysHaveTime) : value);
-                    }
-                    break;
-                case StepKind.Sql: changed += Math.Max(Execute(step.Sql!), 0); break;
+                switch (step.Kind)
+                {
+                    case StepKind.Return: return changed;
+                    case StepKind.Raise: throw new ProcedureRaisedException(LastRow(step.Sql!, 1)![0]);
+                    case StepKind.Else: i = step.Next - 1; break;
+                    case StepKind.If: if (Convert.ToInt64(LastRow(step.Sql!, 1)![0], CultureInfo.InvariantCulture) == 0) i = step.Next - 1; break;
+                    case StepKind.Set or StepKind.Read:
+                        var row = LastRow(step.Sql!, step.Targets.Length);
+                        if (row == null) break;
+                        for (int target = 0; target < row.Length; target++)
+                        {
+                            var variable = declared[step.Targets[target]];
+                            object value = Fit(ToVariable(row[target], variable), variable);
+                            variables[variable.Name] = (DbType.Object, IsDay(variable) ? Day(value, daysHaveTime) : value);
+                        }
+                        break;
+                    case StepKind.Sql: changed += Math.Max(Execute(step.Sql!), 0); break;
+                }
             }
+            catch (Exception ex) when (ex is DbException or InvalidInputException) { throw At(script, step, ex); }
         }
         return changed;
     }

@@ -90,7 +90,7 @@ namespace DBUtil
                 });
             }
             // A procedure that only reads can run on a read-only connection.
-            catch (DbException ex) when (ex is SQLiteException { ResultCode: SQLiteErrorCode.ReadOnly } or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 8 } && ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SQLite))
+            catch (DbException ex) when ((ex.InnerException ?? ex) is SQLiteException { ResultCode: SQLiteErrorCode.ReadOnly } or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 8 } && ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SQLite))
             { throw new ReadOnlyConnectionException(); }
             finally { conn.Close(); }
         }

@@ -113,14 +113,10 @@ namespace DBUtil
         }
 
         /// <summary>Compiles all procedures without running them. Returns their number and those that would fail, for example because a table is gone.</summary>
-        public (int Count, IReadOnlyList<(string Name, Exception Error)> Problems) CheckProcedures()
+        public (int Count, IReadOnlyList<SQLiteProcedureProblem> Problems) CheckProcedures()
         {
             var procedures = SQLiteProcedureScripts.ReadAll(OpenDatabase());
-            var problems = new List<(string, Exception)>();
-            foreach (var procedure in procedures)
-                try { ProcedureStorage.Check(OpenDatabase(), procedure, SQLiteProcedureScripts.Parse); }
-                catch (Exception ex) when (ex is DbException or InvalidInputException) { problems.Add((procedure.Name, ex)); }
-            return (procedures.Count, problems);
+            return (procedures.Count, ProcedureStorage.Check(OpenDatabase(), procedures, SQLiteProcedureScripts.Parse));
         }
 
         public void DropDefinition(DefinitionObject item, string sql)

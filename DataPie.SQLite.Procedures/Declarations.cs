@@ -18,31 +18,29 @@ internal static partial class ProcedureRuntime
     /// <summary>Reads the parameters and variables of the text, and keeps the statements as they are.</summary>
     internal static Script ParseText(string text, Func<string, string>? translate = null)
     {
-        var statements = Statements(text, out var texts, out var offsets);
+        var statements = Statements(text, out var ranges, out var offsets);
         // AS may also stand between a parameter and its type.
         int before = statements[0].FindIndex(word => word.Equals("AS", StringComparison.OrdinalIgnoreCase));
         while (before > 0 && IsVariable(statements[0][before - 1]))
             before = statements[0].FindIndex(before + 1, word => word.Equals("AS", StringComparison.OrdinalIgnoreCase));
         if (before < 0) throw new InvalidInputException("Write AS after the parameters, or first if there are none. The statements follow it.", "请在参数后面写 AS，没有参数时以 AS 开头，然后再写语句。");
         var metadata = new Metadata();
-        int statementStart = text.IndexOf(texts[0], StringComparison.Ordinal);
-        int bodyStart = statementStart + offsets[0][before] + 2;
+        int bodyStart = offsets[0][before] + 2;
         try
         {
             ReadParameters(Tokenize(text[..(bodyStart - 2)].TrimStart(';', ' ', '\r', '\n')), metadata);
             var variables = new Variables(metadata, []);
             for (int i = 0; i < statements.Count; i++)
             {
-                if (i > 0) statementStart = text.IndexOf(texts[i], statementStart, StringComparison.Ordinal);
-                int first = i == 0 ? before + 1 : 0, end = statementStart + texts[i].Length;
+                int first = i == 0 ? before + 1 : 0, end = ranges[i].End;
                 if (first < statements[i].Count)
                 {
                     if (!statements[i][first].Equals("DECLARE", StringComparison.OrdinalIgnoreCase)) break;
-                    var declaration = Tokenize(texts[i][offsets[i][first]..]);
+                    var declaration = Tokenize(text[offsets[i][first]..end]);
                     ReadLocals(declaration, variables);
                     if (declaration.Count > 0) throw new InvalidInputException($"End DECLARE with a semicolon. Unexpected: {declaration[0]}", $"DECLARE 语句要以分号结尾，“{declaration[0]}”的位置不对。");
                 }
-                statementStart = bodyStart = Math.Min(end + 1, text.Length);
+                bodyStart = Math.Min(end + 1, text.Length);
             }
         }
         catch (NotSupportedException ex) { throw new InvalidInputException("Parameters or variables: " + ex.Message, "参数或变量的写法有误：" + (translate?.Invoke(ex.Message) ?? ex.Message) + "。", ex); }
@@ -56,7 +54,7 @@ internal static partial class ProcedureRuntime
         // A copy of a partly converted procedure stays marked.
         if (body.Contains("-- UNSUPPORTED: ", StringComparison.Ordinal)) metadata.Warnings.Add("Unsupported statements were skipped");
         CheckProcedureStatements(body);
-        return new Script(metadata, body);
+        return new Script(metadata, body, text.AsSpan(0, bodyStart).Count('\n') + 1);
     }
 
     private static void ReadParameters(List<string> tokens, Metadata metadata)

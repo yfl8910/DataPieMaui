@@ -83,8 +83,8 @@ public sealed class ProcedureExecutionSession(string database, DefinitionObject 
         }
         catch (Exception ex)
         {
-            Error = ex.Message + (RollsBack ? " Nothing was changed." : " Execution may have partially modified data. Check the database before retrying.");
-            ChineseError = ex.Chinese() + (RollsBack ? " 未修改任何数据。" : " 执行可能已修改部分数据，重试前请检查数据库。");
+            Error = ex.Message.Sentence(".") + (RollsBack ? " Nothing was changed." : " Execution may have partially modified data. Check the database before retrying.");
+            ChineseError = ex.Chinese().Sentence("。") + (RollsBack ? "未修改任何数据。" : "执行可能已修改部分数据，重试前请检查数据库。");
         }
         finally { cancellation = null; ElapsedSeconds = watch.Elapsed.TotalSeconds; Running = false; Reviewing = false; approved = []; BecameIdle?.Invoke(); }
     }

@@ -135,19 +135,29 @@ END IF;
 - 条件的结果是 `NULL` 时按“不成立”处理，例如 `@a = 1` 中的 `@a` 是 `NULL`。判断空值请用 `@a IS NULL`。
 - 没有 `ELSE IF`，请在 `ELSE;` 里再写一个 `IF`，见[案例 6](#案例-6多级判断会员折扣)。
 
-### 2.5 提前结束
+### 2.5 提前结束和主动报错
 
-`RETURN;` 立即结束过程。**它不会撤销前面的修改**，已经执行的语句会正常保存，所以应当先检查、再修改。
+`RETURN;` 立即结束过程。**它不会撤销前面的修改**，已经执行的语句会正常保存。
+
+`RAISE` 报错并停止，**同时撤销过程的所有修改**。后面写提示文字，也可以用 `||` 拼接变量：
+
+```sql
+IF @库存 < @数量;
+    RAISE '库存不足，现有 ' || @库存;
+END IF;
+```
+
+只想说明原因、不算出错时用 `SELECT` 加 `RETURN;`，需要撤销或让调用方知道失败时用 `RAISE`。
 
 ### 2.6 可以使用的语句
 
-`SELECT`、`INSERT`、`UPDATE`、`DELETE`、`REPLACE`、`WITH`，以及上面的 `SET`、`IF`、`RETURN`。
+`SELECT`、`INSERT`、`UPDATE`、`DELETE`、`REPLACE`、`WITH`，以及上面的 `SET`、`IF`、`RETURN`、`RAISE`。
 
 不支持：循环、游标、临时表、建表和改表、`PRINT`、调用其他存储过程、手动控制事务。需要逐行处理时，通常可以改成一条 `UPDATE` 或 `INSERT … SELECT`。
 
 ### 2.7 失败时会怎样
 
-整个过程在一个事务中运行。任何一条语句出错，或者中途取消，**所有修改都会撤销**，数据保持运行前的样子。
+整个过程在一个事务中运行。任何一条语句出错，或者中途取消，**所有修改都会撤销**，数据保持运行前的样子。提示中会写明是定义的第几行、哪条语句出错，例如“第 7 行（INSERT INTO 订单 …）：找不到列 单价。”
 
 ## 3. 案例
 
@@ -562,7 +572,7 @@ ORDER BY 名次, 客户;
 | `SCOPE_IDENTITY()` | `last_insert_rowid()` |
 | `MERGE` | `INSERT … ON CONFLICT … DO UPDATE` |
 | `PRINT '消息'` | `SELECT '消息' AS 结果;` |
-| `RAISERROR` / `THROW` | 先检查，再 `SELECT '原因' AS 结果; RETURN;` |
+| `RAISERROR` / `THROW` | `RAISE '原因';` |
 
 已有整个 SQL Server 数据库时，可以在 **数据库迁移** 页自动转换，存储过程会一起转换。
 

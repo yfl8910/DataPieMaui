@@ -104,6 +104,36 @@ internal static class StorageChecks
         Run(db, "DROP TABLE _datapie_procedures; DROP TABLE _datapie_procedure_history; DROP TABLE Orders");
     }
 
+    /// <summary>A new name keeps the earlier definitions. A check finds procedures whose tables are gone.</summary>
+    public static void Names(DbConnection db)
+    {
+        ValueChecks.Run(db, "CREATE TABLE named (id INTEGER, extra INTEGER)");
+        SQLiteProcedures.Create(db, "First", "AS SELECT 1;");
+        SQLiteProcedures.Alter(db, "First", "AS\nSELECT extra\nFROM named;");
+        SQLiteProcedures.Create(db, "Other", "AS SELECT id FROM named;");
+        foreach (string name in new[] { "Other", "OTHER", "", "a\nb" }) ValueChecks.Throws<InvalidInputException>(() => SQLiteProcedures.Rename(db, "First", name));
+        ValueChecks.Throws<KeyNotFoundException>(() => SQLiteProcedures.Rename(db, "Missing", "New"));
+        SQLiteProcedures.Rename(db, "first", "FIRST");
+        SQLiteProcedures.Rename(db, "First", "新名称");
+        ValueChecks.Throws<KeyNotFoundException>(() => SQLiteProcedures.Load(db, "First"));
+        ValueChecks.Same("AS\nSELECT extra\nFROM named;|AS SELECT 1;|0", SQLiteProcedures.Load(db, "新名称").Definition + "|" + SQLiteProcedures.History(db, "新名称").Single().Definition + "|" + SQLiteProcedures.History(db, "First").Count);
+        using (var tx = db.BeginTransaction())
+        {
+            SQLiteProcedures.Rename(db, "新名称", "Undone", tx);
+            tx.Rollback();
+        }
+        // The name of a deleted procedure can be used. Its definitions stay.
+        SQLiteProcedures.Drop(db, "Other");
+        SQLiteProcedures.Rename(db, "新名称", "Other");
+        ValueChecks.Same(2, SQLiteProcedures.History(db, "Other").Count);
+        SQLiteProcedures.Create(db, "Fine", "AS SELECT id FROM named;");
+        ValueChecks.Same(0, SQLiteProcedures.Check(db).Count);
+        ValueChecks.Run(db, "ALTER TABLE named DROP COLUMN extra");
+        var problem = SQLiteProcedures.Check(db).Single();
+        ValueChecks.Same("Other|2", problem.Name + "|" + ((ProcedureStatementException)problem.Error).Line);
+        ValueChecks.Run(db, "DROP TABLE _datapie_procedures; DROP TABLE _datapie_procedure_history");
+    }
+
     public static void Files(DbConnection db)
     {
         string folder = Directory.CreateTempSubdirectory("datapie-procedures-").FullName;

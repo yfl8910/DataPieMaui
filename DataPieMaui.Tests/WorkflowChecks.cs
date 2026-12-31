@@ -117,7 +117,7 @@ internal static class WorkflowChecks
             context.Dialogs.Complete(true); await running!;
             Check(context.State.ChineseStatus!.StartsWith("存储过程 Add 已完成"), context.State.ChineseStatus);
             form = await Ask(); form.Inputs[0].Text = "2"; form.Inputs[1].Mode = "NULL"; form.Inputs[2].Mode = "Value"; form.Inputs[2].Text = "1"; form.Review(); await form.ConfirmAsync();
-            Check(form.ChineseError == "T.Id 的值重复。 未修改任何数据。" && Rows() == "1已完成", "A failed run changed data: " + form.ChineseError + Rows());
+            Check(form.ChineseError.StartsWith("第 6 行（INSERT INTO ") && form.ChineseError.EndsWith("）：T.Id 的值重复。未修改任何数据。") && Rows() == "1已完成", "A failed run changed data: " + form.ChineseError + Rows());
             context.Dialogs.Complete(true); await running!; Check(context.State.ChineseStatus!.EndsWith("未修改任何数据。"), context.State.ChineseStatus);
             form = await Ask(); form.Inputs[0].Text = "2"; form.Inputs[1].Mode = "Value"; form.Inputs[2].Mode = "Value"; form.Inputs[2].Text = "3"; form.Review(); await form.ConfirmAsync();
             context.Dialogs.Complete(true); await running!; Check(Rows() == "1已完成 2 3n", "Entered values: " + Rows());

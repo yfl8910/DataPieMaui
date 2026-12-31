@@ -252,7 +252,7 @@ internal static class TableStructureChecks
             await context.ProcedureActions.CheckAsync().WaitAsync(TimeSpan.FromSeconds(20)); Check(question == "" && context.State.ChineseStatus == "已检查 4 个存储过程，没有发现问题。", "Checked: " + question + context.State.ChineseStatus);
             Check(await context.Structure.EditAsync(Items(), StructureForm.ForColumn("Items", "SQLITE", stock)), "Not renamed: " + context.State.Status);
             Check(question.EndsWith("以下对象可能使用此字段，修改后请检查：\n• Refill") && !question.Contains("转换"), "Rename: " + question);
-            await context.ProcedureActions.CheckAsync().WaitAsync(TimeSpan.FromSeconds(20)); Check(question.Contains("4 个存储过程中有 1 个") && question.EndsWith("• Refill: 找不到列 Stock。"), "Broken: " + question);
+            await context.ProcedureActions.CheckAsync().WaitAsync(TimeSpan.FromSeconds(20)); Check(question.Contains("4 个存储过程中有 1 个") && question.EndsWith("• Refill: 第 1 行（UPDATE Items SET Stock = 100 WHERE Id = @id）：找不到列 Stock。"), "Broken: " + question);
             using (var access = (SQLiteDbAccess)DbAccessFactory.Create(db + ";Read Only=True", "SQLITE")) Check(access.CheckProcedures().Problems.Single().Name == "Refill", "A read-only connection cannot check");
             accept = false; await context.TableActions.DropAsync(Items()).WaitAsync(TimeSpan.FromSeconds(20)); context.Dialogs.Changed -= Answer;
             Check(question.Contains("• Everything\n• Low\n• Insert") && question.EndsWith("它的触发器会一起删除：\n• Own") && Items() != null, "Drop: " + question);

@@ -15,12 +15,12 @@ internal static partial class ProcedureRuntime
     internal static List<List<string>> Statements(string sql)
         => Statements(sql, out _, out _);
 
-    /// <summary>Also returns the text of each statement and where its words start in that text.</summary>
-    internal static List<List<string>> Statements(string sql, out List<string> text, out List<List<int>> offsets)
+    /// <summary>Also returns where each statement and its words start. A statement ends before its semicolon.</summary>
+    internal static List<List<string>> Statements(string sql, out List<(int Start, int End)> ranges, out List<List<int>> offsets)
     {
         offsets = new();
         var positions = new List<int>();
-        text = new();
+        ranges = new();
         int statementStart = 0;
         var result = new List<List<string>>();
         var tokens = new List<string>();
@@ -35,7 +35,7 @@ internal static partial class ProcedureRuntime
                 if (i < 0) throw new InvalidInputException("Unterminated SQL comment.", "SQL 中有未结束的注释。");
                 continue;
             }
-            if (c == ';') { if (tokens.Count > 0) { result.Add(tokens); offsets.Add(positions); text.Add(sql.Substring(statementStart, i - statementStart)); } tokens = new(); positions = new(); statementStart = ++i; continue; }
+            if (c == ';') { if (tokens.Count > 0) { result.Add(tokens); offsets.Add(positions); ranges.Add((statementStart, i)); } tokens = new(); positions = new(); statementStart = ++i; continue; }
             int start = i++;
             if (c is '\'' or '"' or '`' or '[')
             {
@@ -45,9 +45,9 @@ internal static partial class ProcedureRuntime
             else if (char.IsLetterOrDigit(c) || c is '_' or '@' or ':' or '$' or '?')
                 while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_')) i++;
             else if (i < sql.Length && new[] { "||", "<=", ">=", "!=", "<>", "==", "<<", ">>" }.Contains(sql.Substring(start, 2))) i++;
-            tokens.Add(sql.Substring(start, i - start)); positions.Add(start - statementStart);
+            tokens.Add(sql.Substring(start, i - start)); positions.Add(start);
         }
-        if (tokens.Count > 0) { result.Add(tokens); offsets.Add(positions); text.Add(sql.Substring(statementStart)); }
+        if (tokens.Count > 0) { result.Add(tokens); offsets.Add(positions); ranges.Add((statementStart, sql.Length)); }
         if (result.Count == 0) throw new InvalidInputException("SQL cannot be empty.", "SQL 不能为空。");
         return result;
     }
@@ -71,7 +71,7 @@ internal static partial class ProcedureRuntime
                 throw new InvalidInputException($"SELECT {names[0]} = … only compares values in SQLite. To set the variable, write SET ({list}) = SELECT …;", $"SQLite 会把 SELECT {names[0]} = … 当成比较，不会赋值。请改写为 SET ({list}) = SELECT …;");
             }
             if (statement[0].ToUpperInvariant() is not ("SELECT" or "INSERT" or "UPDATE" or "DELETE" or "REPLACE" or "WITH"))
-                throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements, and SET, IF, ELSE, END IF and RETURN as written by the conversion. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，以及 SET、IF、ELSE、END IF 和 RETURN，不能包含修改结构、事务或连接的命令。");
+                throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements, and SET, IF, ELSE, END IF, RAISE and RETURN. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，以及 SET、IF、ELSE、END IF、RAISE 和 RETURN，不能包含修改结构、事务或连接的命令。");
         }
     }
 

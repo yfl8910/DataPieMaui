@@ -108,6 +108,35 @@ internal static class ValueChecks
         using (db.BeginTransaction()) { }
     }
 
+    /// <summary>RAISE undoes everything and gives its message. Other errors name the line of the definition.</summary>
+    public static void Failures(DbConnection db)
+    {
+        Run(db, "CREATE TABLE stock (id INTEGER PRIMARY KEY, amount INTEGER)");
+        var take = SQLiteProcedure.Parse("@a INT AS INSERT INTO stock VALUES (@a, 1); IF @a > 5; RAISE 'Too many: ' || @a; END IF; INSERT INTO stock VALUES (@a + 100, 1);");
+        var raised = Throws<ProcedureRaisedException>(() => take.Execute(db, new Dictionary<string, object?> { ["a"] = 6 }));
+        Same("Too many: 6|Too many: 6", raised.Message + "|" + raised.ChineseMessage);
+        Same(2, take.Execute(db, new Dictionary<string, object?> { ["a"] = 1 }));
+        Same("1,101", Scalar(db, "SELECT group_concat(id) FROM stock"));
+        if (!Throws<ProcedureRaisedException>(() => SQLiteProcedure.Parse("AS RAISE NULL;").Execute(db)).ChineseMessage.Contains("RAISE")) throw new Exception("RAISE NULL has no message");
+        Throws<InvalidInputException>(() => SQLiteProcedure.Parse("AS RAISE;"));
+        Throws<InvalidInputException>(() => SQLiteProcedure.Parse("AS RAISE 'a', 'b';").Execute(db));
+        Throws<InvalidInputException>(() => SQLiteProcedure.Parse("AS RAISE @missing;"));
+
+        // The same text stands in a comment before, which must not be taken for the statement.
+        const string insert = "INSERT INTO stock VALUES (1, 1)";
+        foreach (string script in new[] { $"@x INT = 0\nAS\n-- {insert}\n/*{insert}*/;\nSELECT 1;\n\n  {insert};", $"AS\nDECLARE @n INT;\nSET @n = 1;\nIF @n = 1;\n  -- note\n  SELECT 1;\n{insert};\nEND IF;", $"AS SELECT '\n\n\n\n\n';\n{insert}" })
+        {
+            var error = Throws<ProcedureStatementException>(() => SQLiteProcedure.Parse(script).Execute(db));
+            Same("7|" + insert, error.Line + "|" + error.Statement);
+            if (!error.Message.StartsWith("Line 7 (") || !error.ChineseMessage.StartsWith("第 7 行（") || error.InnerException!.GetType().Namespace != db.GetType().Namespace || !error.Message.Contains("stock.id")) throw new Exception("Message: " + error.Message);
+        }
+        Same("第 3 行（SET @n = 'abc'）：", Throws<InvalidInputException>(() => SQLiteProcedure.Parse("AS\nDECLARE @n INT;\nSET @n = 'abc';").Execute(db)).ChineseMessage[..22]);
+        // An error of the caller stays as it is.
+        Throws<InvalidOperationException>(() => SQLiteProcedure.Parse("AS SELECT 1;").Execute(db, read: _ => throw new InvalidOperationException()));
+        // Statements without variables run one by one, and count together.
+        Same(3, SQLiteProcedure.Parse("AS INSERT INTO stock VALUES (7, 1); SELECT 1; UPDATE stock SET amount = 2 WHERE id IN (1, 7); SELECT 2;").Execute(db));
+    }
+
     /// <summary>A procedure that only reads does not wait for another connection that writes.</summary>
     public static void Locks(DbConnection db)
     {

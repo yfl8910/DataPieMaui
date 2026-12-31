@@ -29,7 +29,7 @@ else
     </div>
     @if (Form.IsScript)
     {
-        <p class="object-browser-note" data-script-help>@L("Parameters come before AS, variables directly after it: DECLARE @n INTEGER = 0; Then use SELECT, INSERT, UPDATE and DELETE, SET @n = …; and IF condition; … ELSE; … END IF; End each statement with a semicolon. If the procedure fails, nothing is changed.", "参数写在 AS 前面，变量紧跟在 AS 后面：DECLARE @n INTEGER = 0; 然后写 SELECT、INSERT、UPDATE、DELETE，也可以用 SET @n = …; 和 IF 条件; … ELSE; … END IF; 每条语句以分号结尾。运行失败时不会修改任何数据。")</p>
+        <p class="object-browser-note" data-script-help>@L("Parameters come before AS, variables directly after it: DECLARE @n INTEGER = 0; Then use SELECT, INSERT, UPDATE and DELETE, SET @n = …; and IF condition; … ELSE; … END IF; RAISE 'message'; stops with an error. End each statement with a semicolon. If the procedure fails, nothing is changed.", "参数写在 AS 前面，变量紧跟在 AS 后面：DECLARE @n INTEGER = 0; 然后写 SELECT、INSERT、UPDATE、DELETE，也可以用 SET @n = …; 和 IF 条件; … ELSE; … END IF; 需要报错并停止时写 RAISE '提示'; 每条语句以分号结尾。运行失败时不会修改任何数据。")</p>
     }
     @if (Form.CopyOf != null)
     {
