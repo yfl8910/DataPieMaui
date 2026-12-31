@@ -1,6 +1,6 @@
 # DataPie.SQLite.Procedures
 
-在 .NET 11 应用中解析和运行 DataPie SQLite 存储过程。类库使用 ADO.NET，自身不引用 NuGet 包、DataPieCore 或 MAUI。调用方选择 SQLite 驱动，负责打开和关闭连接。SQLite 本身不会因此获得原生 `CALL` 语法。
+在 .NET 11 应用中保存、修改和运行 DataPie SQLite 存储过程。类库使用 ADO.NET，自身不引用 NuGet 包、DataPieCore 或 MAUI。调用方选择 SQLite 驱动，负责打开和关闭连接。SQLite 本身不会因此获得原生 `CALL` 语法。
 
 ## 引用项目
 
@@ -33,12 +33,33 @@ price.Execute(db, new Dictionary<string, object?> { ["amount"] = 100m },
     });
 ```
 
-## 加载已有过程
+## 保存在数据库中
 
-使用 `SQLiteProcedure.List(databasePath)` 列出可以加载的过程名，用 `SQLiteProcedure.Load(databasePath, "GetOrders")` 读取数据库旁的过程定义。传入实际数据库文件路径和不带扩展名的过程名。该方法读取现有索引和脚本，支持按数据库分目录的格式和旧版目录。调用方应传入与该文件对应的连接。脚本更新后需重新加载。
+存储过程可以保存在数据库文件里，随文件一起备份和复制。连接必须已打开。
+
+```csharp
+SQLiteProcedures.Create(db, "FindOrders", "@customer INT AS SELECT * FROM Orders WHERE Customer = @customer;");
+foreach (var item in SQLiteProcedures.List(db)) Console.WriteLine(item.Name);
+
+var find = SQLiteProcedures.Load(db, "FindOrders");
+find.Execute(db, new Dictionary<string, object?> { ["customer"] = 5 });
+
+SQLiteProcedures.Alter(db, "FindOrders", "@customer INT AS SELECT Id FROM Orders WHERE Customer = @customer;", expected: find.Definition);
+SQLiteProcedures.Drop(db, "FindOrders");
+```
+
+- `Create` 和 `Alter` 在保存前检查语法、变量，以及表和列是否存在，不会运行语句。名称不区分英文大小写，最多 128 个字符。
+- `expected` 是修改所依据的定义。如果定义已被别人修改，就拒绝保存或删除。不传入时直接覆盖。
+- 每次修改使用独立事务。传入 `transaction` 时，由调用方提交或回滚。
+- 过程保存在 `_datapie_procedures` 表中，旧内容保存在 `_datapie_procedure_history` 表中，每个过程保留最近 10 份。第一次修改时才建立这两张表，只读取不会改动数据库。如果已有同名但结构不同的表，会拒绝保存，原表不变。
+- `Load` 返回的对象不会跟随之后的修改。多次运行同一个过程时，保留这个对象可省去重新解析。
+
+DataPie 3.1 把过程保存为数据库旁 `StoredProcedures` 文件夹中的文件。用 `SQLiteProcedures.ImportFiles(db, databasePath)` 可将它们存入数据库，返回存入的个数，原文件不变；数据库已有自己的过程表时不做任何事。只想读取这些文件时，使用 `SQLiteProcedure.List(databasePath)` 和 `SQLiteProcedure.Load(databasePath, "GetOrders")`。
+
+## 运行
 
 - 通过 `Parameters` 查看参数名、类型、是否有默认值及默认值文本。省略键表示使用默认值，显式传入 `null` 表示 SQL NULL。
-- `Execute` 返回驱动报告的受影响行数。每个结果集触发一次 `read`，请在回调内读完，不要保存或关闭读取器。
+- `Execute` 返回受影响的行数。过程中只有查询时返回 -1。每个结果集触发一次 `read`，请在回调内读完，不要保存或关闭读取器。
 - 默认每次执行使用独立事务，执行或回调失败时回滚。传入 `transaction` 时，由调用方负责提交及回滚。回调收到结果时事务尚未提交。
 - `cancellation` 支持取消。要立即中断正在执行的长 SQL，请同时传入 `interrupt`，见[取消长查询](#取消长查询)。
 - 仅加载可信定义。按参数传值，避免拼接 SQL。脚本校验无法代替数据库权限控制。
@@ -69,14 +90,13 @@ procedure.Execute(db, cancellation: token, interrupt: db.Cancel);
 
 | 错误 | 原因 |
 | --- | --- |
-| `InvalidInputException` | 定义的写法有误、缺少必填参数，或参数值无法转换。`ChineseMessage` 为中文说明 |
+| `InvalidInputException` | 定义的写法有误、名称已存在或无效、定义已被别人修改、缺少必填参数，或参数值无法转换。`ChineseMessage` 为中文说明 |
 | `ArgumentException` | 传入了不存在或重复的参数。`InvalidInputException` 是它的子类 |
-| `FileNotFoundException` | 数据库的过程列表中没有该名称 |
-| `NotSupportedException` | 该过程迁移失败，不能运行 |
-| `DbException` | 执行 SQL 时出错，由驱动抛出 |
+| `KeyNotFoundException` | 没有该名称的过程。实际类型为 `ProcedureNotFoundException`，`ChineseMessage` 为中文说明 |
+| `DbException` | SQL 有误、数据库只读或被锁定，由驱动抛出 |
 | `OperationCanceledException` | 已取消 |
 
-创建和编辑 DataPie 脚本文件、转换 SQL Server 对象仍由应用负责。详见[语法与案例](../SQLITE-PROCEDURES.zh-CN.md)。
+转换 SQL Server 对象由应用负责。写法详见[语法与案例](../SQLITE-PROCEDURES.zh-CN.md)。
 
 ## 验证
 

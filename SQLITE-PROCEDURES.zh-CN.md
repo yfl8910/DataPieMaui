@@ -2,7 +2,7 @@
 
 [用户操作指南](USER-GUIDE.zh-CN.md) | [项目说明](README.zh-CN.md)
 
-SQLite 本身没有存储过程。DataPie 提供了一种写法与 SQL Server 相近的存储过程：可以带参数、变量和条件判断，由 DataPie 保存和运行，其他程序不能调用。
+SQLite 本身没有存储过程。DataPie 提供了一种写法与 SQL Server 相近的存储过程：可以带参数、变量和条件判断，保存在数据库文件中，由 DataPie 运行，其他程序不能用 SQL 调用。
 
 适合用来做这些事：每天重复执行的几条 SQL、需要填条件的查询、必须“要么全部完成、要么都不改”的数据处理。
 
@@ -14,7 +14,7 @@ SQLite 本身没有存储过程。DataPie 提供了一种写法与 SQL Server �
 4. [从 SQL Server 写法改过来](#4-从-sql-server-写法改过来)
 5. [容易出错的地方](#5-容易出错的地方)
 6. [常见提示和解决办法](#6-常见提示和解决办法)
-7. [脚本文件和备份](#7-脚本文件和备份)
+7. [保存位置、备份和修改历史](#7-保存位置备份和修改历史)
 
 ## 1. 快速开始
 
@@ -592,10 +592,16 @@ ORDER BY 名次, 客户;
 | 查询返回的列数必须与变量个数一致 | `SET (…)` 中的变量个数要与 `SELECT` 的列数相同 |
 | CHECK / UNIQUE constraint failed | 数据不符合表的规则，全部修改已撤销，检查填写的值 |
 
-## 7. 脚本文件和备份
+## 7. 保存位置、备份和修改历史
 
-- 每个存储过程是一个文本文件，保存在数据库旁的 `StoredProcedures\数据库文件名` 文件夹。例如 `D:\数据\shop.db` 的存储过程在 `D:\数据\StoredProcedures\shop.db`。
-- 请在 DataPie 中修改，不要直接改文件。
-- **备份、移动或改名数据库时，要一并处理这个文件夹。** DataPie 的 **备份数据库** 只备份数据库，不包括存储过程。数据库改名后，原有存储过程不再显示。
-- 编辑或删除后，旧内容以 `.bak` 文件保留在同一文件夹，需要时可用记事本打开找回。
-- 把 SQL Server 数据库转换到同一个文件时，数据库和这个文件夹都会被替换。
+- 存储过程保存在数据库文件的 `_datapie_procedures` 表中，备份、复制、移动或改名数据库时会一起带走。这张表不显示在对象列表中，请在 DataPie 中修改存储过程，不要直接改表。
+- 编辑或删除后，每个过程最近 10 份旧内容保留在 `_datapie_procedure_history` 表中。需要时用 SQL 查出来，复制到编辑窗口：
+
+  ```sql
+  SELECT id, replaced_at, definition FROM _datapie_procedure_history WHERE name = '低库存产品' ORDER BY id DESC;
+  ```
+
+  `replaced_at` 是世界标准时间（UTC），比北京时间早 8 小时。
+- 恢复没有存储过程的旧备份时会先提示。当前的存储过程可从恢复前的备份找回。
+- 3.1 版的存储过程保存在数据库旁的 `StoredProcedures` 文件夹中，仍可直接使用。在 **存储过程** 页点击 **存入数据库**，或第一次新建、编辑、删除时，会全部存入数据库，原文件保留不变。
+- 其他 .NET 程序可以用 [DataPie.SQLite.Procedures](DataPie.SQLite.Procedures/README.md) 读取、修改和运行这些存储过程。

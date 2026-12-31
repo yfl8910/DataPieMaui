@@ -85,7 +85,7 @@ SELECT * FROM Products;
 - Variables are declared with `DECLARE`, after `AS` and before all other statements. Later, set them with `SET @name = …;` or `SET (@a, @b) = SELECT …;`. `SELECT @name = …`, as in SQL Server, is refused: SQLite would only compare the values.
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `IF … ELSE … END IF` and `RETURN` can be used. Each statement ends with a semicolon, also `IF condition`, `ELSE` and `END IF`. Loops, output parameters, creating tables and calling other procedures are not supported.
 - A procedure runs in one transaction. If it fails or is canceled, nothing is changed.
-- The scripts are in the folder `StoredProcedures\<database file name>` beside the database. Take this folder along when you move, rename or back up the database; after renaming the database, its procedures are no longer listed. Converting SQL Server to the same file replaces both the database and this folder.
+- Procedures are saved in the database file, so a backup, copy, move or new file name keeps them. Those that version 3.1 converted are in the folder `StoredProcedures` beside the database and can still be used. **Save in the database** on the **Stored procedures** page, or the first procedure that you create, edit or delete, saves all of them in the database. The files stay as they are and are no longer used. Version 3.1 does not see later changes.
 
 ### Copy and delete views and stored procedures
 
@@ -93,7 +93,7 @@ Select a view or a stored procedure, then use the **More** menu:
 
 - **Copy as new view… / Copy as new procedure…** starts from the existing definition. The name gets `_copy`; the name, schema and text can be changed. The original stays as it is, and its permissions, indexes and triggers are not copied. If the text still contains the name of the original procedure, for example because it calls itself, a note asks you to check.
 - **Delete view… / Delete procedure…** first lists the objects that use it and the triggers that are deleted with it, and shows the definition: click **Copy SQL** to keep it. For SQLite, a backup can be made first. Deleting cannot be undone in the program. In SQLite, uses are found by searching the text, so a column with the same name may be listed too; SQL built from text and other programs are not found.
-- After deleting a SQLite procedure, its script file is kept in the same folder with the extension `.bak`. For a procedure converted from SQL Server, only the statements can be edited. To change its parameters, copy it as a new procedure, whose parameters can be edited directly.
+- When a SQLite procedure is edited or deleted, its last 10 earlier texts stay in the table `_datapie_procedure_history` of the database: `SELECT * FROM _datapie_procedure_history WHERE name = 'My procedure' ORDER BY id DESC`.
 
 <details>
 <summary>What should I check before editing a definition?</summary>
@@ -108,13 +108,13 @@ The editor accepts CREATE, ALTER, or CREATE OR ALTER for the selected object and
 
 Saving rechecks the original definition, modification version, and persisted SET options inside a transaction, preserves QUOTED_IDENTIFIER / ANSI_NULLS, and reloads the result before commit. Errors keep the draft for correction. Saves from this editor use a transaction-scoped application lock; external tools such as SSMS do not share that lock, so the optimistic check is not a guarantee against a simultaneous external DDL change between the check and ALTER. Coordinate concurrent schema changes. If a connection fails during commit, reopen the object to verify its actual state before retrying.
 
-### Editing SQLite views and procedure scripts
+### Editing SQLite views and procedures
 
 SQLite uses the same draft, diff, confirmation and unsaved-change controls. Views accept one `CREATE VIEW` statement for the selected `main` view. Saving reserves a database write transaction, checks the original text and schema version, and recreates the view and its triggers atomically. Validation prepares SQL without evaluating it and checks that previously valid views still compile. A view with triggers must retain its column names and order. Failures roll back the replacement and retain the draft. Column compatibility does not guarantee unchanged business semantics of triggers; review those when changing a view's logic.
 
-Converted procedures edit only the SQL body in their existing `StoredProcedures/<database filename>/*.txt` file. Saving checks the active database export, full-file hash, SQL syntax, object references and existing parameter/local names. SELECT/INSERT/UPDATE/DELETE/REPLACE and WITH statements are supported; DDL, transaction and connection commands are rejected. Validation uses EXPLAIN and does not run the procedure. The original metadata header is retained, including parameter defaults, local initializers and conversion warnings. New parameters and changes to conversion metadata are outside this editor's scope.
+The complete text of a procedure can be edited, with its parameters and variables, also if it was converted from SQL Server. SELECT/INSERT/UPDATE/DELETE/REPLACE and WITH statements, `SET`, `IF … ELSE … END IF` and `RETURN` are supported; DDL, transaction and connection commands are rejected. Validation uses EXPLAIN and does not run the procedure.
 
-Each successful script save atomically replaces the file and retains the original as a uniquely named sibling `.bak` file. File permissions must allow this. In-process saves are serialized and the file hash is rechecked immediately before replacement; an external editor can still race that final check, so avoid simultaneous external edits. Backups are retained for manual recovery. Saved scripts are used on the next explicit procedure execution.
+A change is saved in one transaction. If somebody else changed the definition after you opened it, nothing is saved and the draft is kept. The earlier text goes to the history table. The next run uses the saved text.
 
 </details>
 
@@ -323,11 +323,11 @@ SQLite automatically creates the internal `sqlite_sequence` table when an AUTOIN
 
 ## 9. Database migration
 
-> **Back up SQLite procedure files separately.** Copy the adjacent `StoredProcedures\<database filename>` directory along with the database. DataPie stores these scripts outside the database file.
+> SQLite procedures are saved in the database, and a backup contains them. If the **Stored procedures** page says that they are still in a folder, click **Save in the database** first.
 
 Under **Database migration**:
 
-- With SQL Server connected, choose a destination to convert to SQLite. Indexes and unique constraints are converted too. When it is done, a window lists each default value, index, view, procedure, or trigger that was not converted or differs, with the reason; **Show details** on the page opens it again. Procedures can use parameters, local variables, assignments (also from a query, such as `SELECT @a = Price FROM …`), `IF … ELSE`, and queries; views and queries can use common date, text, and conversion functions. `+` is converted when the column types show whether it adds numbers or joins text; otherwise the object is skipped with a note. Unsupported statements such as loops and temporary tables are skipped with a note. Converted text columns ignore upper and lower case of A to Z in comparisons, as SQL Server does, unless the source column distinguishes them. Ranges in `LIKE`, such as `[a-c]`, are not supported and are skipped with a note. `REPLACE` distinguishes upper and lower case in SQLite; objects where this can matter are listed in the result. Unlike in SQL Server, spaces at the end of ordinary text columns matter in comparisons. When you edit or import in a converted database, `char` / `nchar` values are filled with spaces, and texts longer than their column are refused; SQL that you run yourself is not checked. Triggers are not converted, and active ones are listed. SQLite stores decimals with about 15 significant digits; longer ones are rounded, and the result lists the columns and how many values changed. Keep the generated `StoredProcedures` folder and review conversion warnings. You can cancel at any time; if you cancel or the conversion fails, no file is written and an existing file stays unchanged. A destination that another program is using is reported before the conversion starts.
+- With SQL Server connected, choose a destination to convert to SQLite. Indexes and unique constraints are converted too. When it is done, a window lists each default value, index, view, procedure, or trigger that was not converted or differs, with the reason; **Show details** on the page opens it again. Procedures can use parameters, local variables, assignments (also from a query, such as `SELECT @a = Price FROM …`), `IF … ELSE`, and queries; views and queries can use common date, text, and conversion functions. `+` is converted when the column types show whether it adds numbers or joins text; otherwise the object is skipped with a note. Unsupported statements such as loops and temporary tables are skipped with a note. Converted text columns ignore upper and lower case of A to Z in comparisons, as SQL Server does, unless the source column distinguishes them. Ranges in `LIKE`, such as `[a-c]`, are not supported and are skipped with a note. `REPLACE` distinguishes upper and lower case in SQLite; objects where this can matter are listed in the result. Unlike in SQL Server, spaces at the end of ordinary text columns matter in comparisons. When you edit or import in a converted database, `char` / `nchar` values are filled with spaces, and texts longer than their column are refused; SQL that you run yourself is not checked. Triggers are not converted, and active ones are listed. SQLite stores decimals with about 15 significant digits; longer ones are rounded, and the result lists the columns and how many values changed. Procedures are saved in the new database, and the result lists those that were not converted. You can cancel at any time; if you cancel or the conversion fails, no file is written and an existing file stays unchanged. A destination that another program is using is reported before the conversion starts.
 - With SQL Server connected, generate a SQL Server object script containing supported schemas, tables, primary keys, defaults, views, and procedures. It excludes data, other indexes and constraints, functions, triggers, and user-defined types. Review warnings and dependencies.
 - With SQLite connected, generate a SQL Server script with tables, keys, indexes, simple views, and supported procedures. It neither copies data nor executes SQL. Views that might return other values in SQL Server are skipped and listed with the reason. Unique indexes on fields that can be empty ignore the empty values, as in SQLite. Review inferred types, omitted objects, and warnings.
 
@@ -338,7 +338,7 @@ SUBSTRING conversion uses compact `substr` when the start is a positive integer 
 
 YEAR/MONTH/DAY convert directly to integer casts of SQLite strftime. NULL or unparseable dates return NULL using SQLite behavior rather than forcing an overflow error; this differs from SQL Server error handling for invalid date text. LEFT with a nonnegative integer literal length uses compact substr.
 
-When distributing a converted SQLite database, keep its generated `StoredProcedures` folder alongside it. New migrations store scripts in a subfolder named after the database file. Existing shared-folder exports remain readable. The application validates the staged database and script index before publishing, and cancellation before publishing preserves the previous output. Unsupported SQL is reported in the conversion results.
+To distribute a converted SQLite database, only the database file is needed. A `StoredProcedures` folder that exists at the destination is neither changed nor used by the new database.
 
 ### Database migration: SQL Server object script
 
@@ -354,9 +354,9 @@ SQL Server object scripts are saved as UTF-16 LE with a BOM, matching the suppli
 
 ### Converted procedure index
 
-Each `.datapie-<hash>.json` in StoredProcedures now uses a version-2 object with DatabaseFile, GeneratedUtc, and Procedures. Each entry records Name, ScriptFile, Source, Status, Success, Warnings, and Error. Status is Success (fully converted and compiled), Partial (some statements skipped), or Failed. Success is true only for complete conversions; it does not prove business-semantic equivalence. Old name-array indexes remain readable. Regenerate conversion output to upgrade an existing index.
+Procedures that were converted completely or in part are saved in the new database, the latter with a note. Failed ones are not saved and only listed in the result. Procedures with the same name in several schemas get the schema name, for example `dbo.UpdateStock`. A complete conversion means that all statements compile; it does not prove business-semantic equivalence. If the source has a table or view named `_datapie_procedures` or `_datapie_procedure_history`, rename it first.
 
-SQLite → SQL Server translates the current `StoredProcedures/<database filename>/*.txt` bodies rather than restoring original T-SQL. Indexed scripts require Status = Success; independent scripts without an index are also supported. Failed, partial and unsupported scripts are skipped with warnings. SQL Server → SQLite no longer stores original T-SQL.
+SQLite → SQL Server translates the current text of the procedures, including edits. Those that were only partly converted, or use unsupported syntax, are skipped and reported.
 
 ### Database migration: SQLite → SQL Server
 

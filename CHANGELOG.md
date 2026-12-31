@@ -19,7 +19,8 @@ Changes since 3.1.0, to be included in the next version.
 - If the selection in the SQL editor cannot be read, nothing runs, instead of the risk of running the whole script.
 - Definitions of views and procedures can be edited from the **Database objects** page. If a SQL Server definition has no schema name, saving adds it instead of refusing.
 - Views and stored procedures can be created: click **New** beside the category on the **Database objects** page, or keep a query with **More → Save as view** on the SQL page. The complete SQL is shown first, and an existing object is never replaced.
-- Stored procedures can be written for SQLite too, with parameters, variables and `IF … ELSE`. They are script files beside the database, and a failed run changes nothing. A procedure converted from SQL Server can be copied to change its parameters.
+- Stored procedures can be written for SQLite too, with parameters, variables and `IF … ELSE`. A failed run changes nothing. The parameters of procedures converted from SQL Server can be changed too.
+- SQLite procedures are saved in the database file, so a backup, copy or new file name keeps them. After an edit or a deletion, the last 10 earlier texts are kept. Procedures of version 3.1 in the folder `StoredProcedures` can still be used; **Save in the database** on the **Stored procedures** page moves them into the file. Version 3.1 does not see later changes.
 - Views and stored procedures can be copied as a new object or deleted, with **More** on the **Database objects** page. Before deleting, the objects that use it are listed and its definition is shown, so that it can be kept.
 - **Back up** on the **Database objects** page is now in the **⋯** menu beside the data source name, together with **Restore from backup**, so that more of the name is shown.
 - The Up and Down keys go through the object and table lists.
