@@ -2,47 +2,43 @@
 
 English | [简体中文](README.zh-CN.md)
 
-For step-by-step instructions, see the [English user guide](USER-GUIDE.md) or [中文操作指南](USER-GUIDE.zh-CN.md). What changed in each version is in the [release notes](CHANGELOG.md).
+DataPieMaui is a Windows x64 desktop app for SQL Server and SQLite, built with .NET 11 and .NET MAUI Blazor Hybrid. The interface supports English and Simplified Chinese, with light, dark and system themes.
 
-A Windows desktop workspace for querying, importing, exporting, designing tables, and converting SQL Server and SQLite data. Built with .NET 11 and .NET MAUI Blazor Hybrid, with a Blazor interface throughout the workspace, a unified Table editor page for read-only query previews and editable table tabs.
+[User guide](USER-GUIDE.md) · [SQLite procedure examples in Chinese](SQLITE-PROCEDURES.zh-CN.md) · [Release notes](CHANGELOG.md) · [Build and run](#build-and-run) · [Regression checks](#regression-checks)
+
+> This README describes the current main branch. If you use 3.1.0, see the unreleased changes in the release notes for features such as procedure plans, result exports and view creation.
+
+## Quick start
+
+1. In **Connections**, connect to SQL Server or open a local SQLite file. Enable read-only mode when exploring an unfamiliar database. For SQL Server, use a read-only account to enforce permissions on the server.
+2. Open **SQL query**, enter `SELECT 1 AS example` and press **F5** or **Ctrl+Enter**. If you select text, only the selection runs.
+3. The preview shows the first 100 rows. For larger results, choose **Load full result** before searching or exporting. This runs the original SQL again, so the data may change.
+4. To import a worksheet into a new table, use **Table from Excel** to review and create the schema. Then open **Import data**, select the target table manually, check the columns and import the rows. Creating the table alone leaves it empty.
+
+## Features
+
+| Task | What you can do |
+| --- | --- |
+| Query data | Join tables and views in the visual designer, save parameterized SQL and inspect up to 20 results per run. View estimated execution plans on SQL Server. |
+| Manage objects | Inspect schemas, manage columns and indexes, create, copy or delete views and procedures, save a query as a view and review definition changes. |
+| Edit rows | Choose **Query&Edit** on a table to page through records, add, update or delete rows. Query previews are read-only. |
+| Import | Load XLSX, XLS, CSV or SQLite data, or import CSV and XLSX files from a folder. Low-memory XLSX reading is on by default for both column checks and imports. Turn it off in advanced options to use MiniExcel instead of ExcelDataReader. |
+| Export | Excel starts in **Standard** mode and remembers your choice. Save fields, filters and row limits per object in a batch export plan for the current database. |
+| Run procedures | Search by name, run procedures without parameters in batches or supply values for a single procedure. Copy messages and export results. |
+| Maintain databases | In **Database objects**, open **⋯** next to the data source to back up the database. Restore or compact SQLite files. On SQL Server, back up on the server, inspect table sizes, shrink logs and batch updates or deletes. |
+| Migrate | Convert SQL Server schema and data to SQLite. The reverse direction generates a SQL Server schema and procedure script without copying rows or executing the script. |
+
+> **Back up SQLite procedure files separately.** Copy the adjacent `StoredProcedures\<database filename>` directory along with the database. DataPie stores these scripts outside the database file.
+
+<details>
+<summary>Workspace screenshots</summary>
+
 
 <img width="1262" height="937" alt="image" src="https://github.com/user-attachments/assets/b3ca694d-e905-4772-8ec2-1fb8b9aeb46b" />
 
 <img width="1260" height="938" alt="image" src="https://github.com/user-attachments/assets/9efb7965-92d6-4c95-9f90-fb3be5076f4e" />
 
-
-## Features
-
-- Connect to SQL Server using Windows or SQL Server authentication, open a local SQLite database, or create a blank SQLite database and connect automatically without saving its connection configuration.
-- Navigate between Blazor pages without losing SQL or form inputs; review operations in shared confirmation dialogs and a persistent status bar.
-- Save, rename, edit, and delete connections. The most recently used come first, and a connection can be made read-only.
-- Browse tables, views, and stored procedures in a dedicated Database objects page, with search, type filtering, and a data preview.
-- Add, change, and delete table columns and indexes after reviewing the SQL.
-- Back up a SQLite database with one click, or before a risky action, and restore it from a backup.
-- Compact a SQLite file to free the space left by deleted data.
-- Back up a SQL Server database on its server, and see how much space each table uses.
-- Find and replace in the SQL editor, and save statements with parameters to fill in and run again. Export them to a file and import them on another computer.
-- Shrink a SQL Server log, and optionally change to the simple recovery model so that it stops growing without end.
-- Run large SQL Server deletes and updates in batches, with progress and a stop button, to keep the log small.
-- Show the execution plan of a SQL text, with possibly slow steps highlighted, without running it.
-- Light and dark appearance, or follow the system setting.
-- Write SQL with highlighting, formatting, and suggestions for tables, views, columns, and keywords. Run everything or only the selection, and keep up to 10 queries open.
-- Keep SQL drafts and the last 20 statements for each database, and open or save `.sql` files.
-- Join tables, choose fields, and add filters in a visual SQL designer.
-- Confirm SQL that may change data or structure, with warnings for UPDATE/DELETE without WHERE, TRUNCATE, and DROP. Cancel SQL while it runs.
-- Preview query results below the editor with dynamic columns, typed sorting, and full-result search.
-- Export queries and tables to Excel or CSV; export multiple tables or views to worksheets or separate CSV files.
-- Customize an export with chosen fields, filters, row limits, CSV encoding, and dated file names, and save it as a plan.
-- Import Excel, CSV, or a matching table from a SQLite database through Import a file; use Batch import for CSV/XLSX folders. Optional field-length validation reports SQL Server field-length problems.
-- Design tables from Excel worksheets, review CREATE TABLE SQL, and open a separate table data editor from SQL query, Import data or Database objects.
-- Add, edit, and delete table records in editor tabs, with full-table paging, current-page selection, modal dialogs, and conflict checks; drop entire tables through Database objects.
-- Run selected procedures without parameters, or run SQL Server procedures individually with typed parameter inputs, review, OUTPUT values, and RETURN codes.
-- Create, copy, and delete views and stored procedures in SQL Server and SQLite, and save a query as a view.
-- View and edit supported SQL Server and SQLite view/procedure definitions with diff review and explicit save confirmation.
-- Convert SQL Server databases to SQLite, with progress, cancellation, and warnings for unsupported view or procedure SQL.
-- Export SQL Server schemas, supported tables, primary keys, defaults, views and stored procedures to a creation script, with skipped-object and dependency warnings.
-- Generate a SQL Server schema/procedure script from SQLite without copying rows or executing it against a server.
-- Switch the interface between English and Simplified Chinese.
+</details>
 
 ## SQLite passwords
 
@@ -158,19 +154,27 @@ The left side lists tables and views with a search box; double-click a name to g
 
 The top card contains **Target table**, **Query&Edit**, **Export template**, and **Clear data**. The selected SQL Server schema/table identity is used consistently for editing, file/folder import, template export and clearing data. Excel worksheets and SQLite source tables still match the original unqualified table name. Below it, **Import a file** and **Batch import** switch the content inside one shared white card. The target table and file/folder paths remain available when switching tabs or navigating away.
 
-SQL Server bulk import uses a 600-second timeout, including when field-length validation is enabled.
+For SQL Server, the app sets no overall time limit on SQL execution, procedures, imports, exports or migrations. Imports wait up to 10 minutes for locked data. Use **Cancel** to stop a running task. Previously committed changes remain in the database.
 
 **Import a file** supports XLSX, XLS, CSV, and a SQLite database containing the matching source table. SQL Server import normalizes blank strings and whitespace to NULL for numeric, date/time, and bit destination columns in both normal and length-validation modes; text columns retain their contents. NOT NULL constraints without a usable default can still reject missing values. SQLite import resets parameter types for each row, matches shared destination columns case-insensitively, and ignores extra source columns. Blank strings and whitespace in numeric/date destination columns become NULL; text columns retain empty strings and whitespace. NOT NULL constraints still apply. A failed SQLite file import is rolled back, and its errors identify the target table and data-row number. Select **Validate field lengths before importing** to check SQL Server destination field lengths. **Batch import** appends supported CSV/XLSX files sequentially; validation is optional. A failed batch retains data already imported; the status identifies the failing file. **Export template** writes the selected table's columns to an empty Excel workbook. **Clear data** requires confirmation and retains the table structure.
 
 When selected, **Validate field lengths before importing** checks SQL Server `nvarchar`/`nchar` lengths as rows are read. A length failure reports the source file, data-row number excluding the header, column, actual length, and allowed length in UTF-16 units. Values are not truncated. SQL Server bulk import may retain records written before a failure; SQLite file imports use a rollback transaction.
 
-### Running SQL Server procedures with parameters
+### Stored procedures
+
+Procedures without parameters run in selection order. Select several and choose **Run selected procedures** to review the order. Drag entries, use the arrow keys or sort by name. Save the selection and order as a plan to reuse them.
+
+After a run, review printed messages and see which procedures failed or did not run. The dialog previews up to 100 rows per result. Choose **Copy messages** for the log or **Export to Excel** for complete results, one worksheet per result.
+
+SQLite procedures are scripts managed by DataPie. Create them in **Database objects** using parameters, local variables and IF/ELSE. Use SET for variable assignment. SELECT assignment is unsupported. See the [SQLite examples in Chinese](SQLITE-PROCEDURES.zh-CN.md).
+
+#### Running SQL Server procedures with parameters
 
 On **Stored procedures**, SQL Server procedures are grouped into **Without parameters** and **With parameters** tabs. Only the first tab offers selection and batch execution; the second offers **Run with parameters** per procedure. Classification reads only parameter existence alongside object names, excluding RETURN values. Defaulted and OUTPUT parameters count as parameters. Detailed parameter metadata loads only when the execution window is opened; definitions and parameter lists are not fetched at connection time. Reconnect after external signature changes to refresh classification. Enter values, select **NULL**, or choose **Omit** to let SQL Server use a default if one exists. An omitted required parameter produces a server error. Empty text remains an empty string. OUTPUT parameters support initial values; omitting one also means its output is not collected.
 
-**Review and run…** displays the server/database, schema-qualified procedure and submitted values. Only **Confirm run** executes the command. The application passes typed SqlParameters, rechecks parameter metadata before execution, blocks duplicate submissions and window closure while running, and displays elapsed time, OUTPUT values and the procedure RETURN code separately from affected rows. Affected rows may be unavailable with NOCOUNT. Execution errors retain input; a failed or timed-out procedure may already have modified data, so inspect the database before retrying. Timeout is 120 seconds; execution is not automatically wrapped in an application transaction.
+**Review and run…** displays the server/database, schema-qualified procedure and submitted values. Only **Confirm run** executes the command. The application passes typed SqlParameters, rechecks parameter metadata before execution, blocks duplicate submissions and window closure while running, and displays elapsed time, OUTPUT values and the procedure RETURN code separately from affected rows. Affected rows may be unavailable with NOCOUNT. Execution errors retain input; a failed or canceled procedure may already have modified data, so inspect the database before retrying. Execution is not automatically wrapped in an application transaction.
 
-Supported inputs include common numeric, string, date/time, GUID and XML types. Decimal input currently uses .NET decimal's range/precision. Table-valued, binary, CLR/UDT and other unsupported parameter types disable this execution window. Complete value constraints and EXECUTE/metadata permissions are enforced by SQL Server. Result sets are not displayed in the parameter execution dialog. The existing batch button remains available without parameter configuration and now uses schema-qualified SQL Server names. SQLite converted scripts use their existing execution flow.
+Supported inputs include common numeric, string, date/time, GUID and XML types. Decimal input currently uses .NET decimal's range/precision. Table-valued, binary, CLR/UDT and other unsupported parameter types disable this execution window. Complete value constraints and EXECUTE/metadata permissions are enforced by SQL Server.
 
 ### SQL Server driver and dialog reliability
 
@@ -241,7 +245,7 @@ Drafts block paging and refresh. Closing an editor with a modified draft asks wh
 ### Query preview behavior
 
 - Previews read and display the first 100 rows. Sorting operates on the displayed rows only.
-- Query preview uses a 1,000-second command timeout. Search and the **Excel** / **CSV** buttons are available at once for results of up to 100 rows, and otherwise after **Load full result** finishes; loading can be canceled.
+- Search and the **Excel** / **CSV** buttons are available at once for results of up to 100 rows, and otherwise after **Load full result** finishes; loading can be canceled.
 - **Load full result** runs the SQL again. Data may have changed since the preview. Export uses the loaded snapshot.
 - The result table is read-only; SQL entered in the editor can still modify the database.
 
