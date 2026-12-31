@@ -172,6 +172,8 @@ The output is `publish/win-x64-single-file-untrimmed/DataPieMaui.exe`. This uses
 | `DataPieMaui.UI/Components/` | Blazor workspace, business pages, dialogs, and query results |
 | `DataPieMaui.UI/Services/` | Page workflows, shared context, operation execution, and local storage |
 | `DataPieCore/` | Database engine, by folder: `Query`, `Sql`, `Tables`, `ImportExport`, `Migration`, `Maintenance` (backups, log, sizes), `Common`, and `DBUtil` (connections and schema) |
+| [DataPie.SQLite.Procedures](DataPie.SQLite.Procedures/README.md) | Standalone SQLite procedure parser and runtime for .NET applications |
+| `DataPie.SQLite.Procedures.Tests/` | Public API checks with two SQLite providers |
 | `DataPieMaui.Tests/` | Console regression checks |
 
 Generated directories such as `publish/`, `.vs/`, `bin/`, and `obj/` are excluded from Git. Source assets under `DataPieMaui/wwwroot/` remain tracked.

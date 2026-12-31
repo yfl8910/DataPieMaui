@@ -1,3 +1,4 @@
+using DataPie.SQLite.Procedures;
 using System;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -68,11 +69,11 @@ public static class NewDefinition
         if (target.Kind == "Procedure")
         {
             SQLiteProcedureScripts.CheckName(target.Name);
-            CheckStart(target.Kind, SQLiteDefinitionValidator.Statements(body)[0][0]);
+            CheckStart(target.Kind, ProcedureRuntime.Statements(body)[0][0]);
             SQLiteProcedureScripts.Parse(body, "");
             return sql;
         }
-        var statements = SQLiteDefinitionValidator.Statements(body);
+        var statements = ProcedureRuntime.Statements(body);
         CheckStart(target.Kind, statements[0][0]);
         if (statements.Count > 1) throw new InvalidInputException("A view contains exactly one query. Remove the other statements.", "视图只能包含一个查询，请删除其他语句。");
         return sql;

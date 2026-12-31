@@ -1,3 +1,4 @@
+using DataPie.SQLite.Procedures;
 using DataPieCore;
 using System;
 using System.Collections.Generic;
@@ -13,7 +14,7 @@ public partial class SQLiteDbAccess
     public IReadOnlyList<ProcedureParameter> ReadProcedureParameters(DefinitionObject target)
         => SQLiteProcedureScripts.Load(ConnectionString, target.Name).Metadata.Parameters.Select(Describe).ToArray();
 
-    private static ProcedureParameter Describe(SQLiteProcedureScripts.Parameter parameter)
+    private static ProcedureParameter Describe(ProcedureRuntime.Parameter parameter)
     {
         var (type, name) = parameter.Type switch
         {

@@ -5,9 +5,6 @@ using Microsoft.Data.SqlClient;
 
 namespace DataPieCore;
 
-/// <summary>An error with a Chinese explanation for the user.</summary>
-public interface ILocalizedError { string ChineseMessage { get; } }
-
 public sealed class ReadOnlyConnectionException() : InvalidOperationException("This connection is read-only. Edit the saved connection to allow changes, then connect again."), ILocalizedError
 {
     public string ChineseMessage => "此连接为只读，不能修改数据或结构。如需修改，请编辑已保存的连接，取消“只读”后重新连接。";

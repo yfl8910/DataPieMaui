@@ -1,3 +1,4 @@
+using static DataPie.SQLite.Procedures.ProcedureRuntime;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -129,56 +130,5 @@ internal static partial class SQLiteProcedureScripts
             !body[consumed].Equals("SET", StringComparison.OrdinalIgnoreCase) && !body[consumed].Equals("DECLARE", StringComparison.OrdinalIgnoreCase))) return;
         variables.Metadata.Assignments.AddRange(assignments);
         body.RemoveRange(0, consumed);
-    }
-
-    /// <summary>The variables of a procedure while it is converted.</summary>
-    private sealed class Variables(Metadata metadata, IEnumerable<string> body)
-    {
-        private readonly Dictionary<string, string> current = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> names = new(body.Where(IsVariable), StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
-
-        public Metadata Metadata => metadata;
-        public IEnumerable<Parameter> All => metadata.Parameters.Concat(metadata.Locals);
-        /// <summary>Variables that a skipped statement would have set.</summary>
-        public HashSet<string> Unavailable { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>The variable that holds the current value, or null if it was not declared.</summary>
-        public Parameter? Find(string name) => SQLiteProcedureScripts.Find(All, current.GetValueOrDefault(name, name));
-
-        public Parameter? FindAvailable(string name) => Unavailable.Contains(name)
-            ? throw new NotSupportedException($"Variable depends on unsupported SQL: {name}") : Find(name);
-
-        /// <summary>Returns the name to write into a statement.</summary>
-        public string Use(string name)
-        {
-            var variable = FindAvailable(name) ?? throw new NotSupportedException($"Undeclared or system variable: {name}");
-            used.Add(variable.Name);
-            return variable.Name;
-        }
-
-        public void Assign(string name, Parameter value)
-        {
-            var previous = Find(name)!;
-            bool needed = metadata.Parameters.Contains(previous) || used.Contains(previous.Name) ||
-                metadata.Locals.Append(value).Any(local => previous.Name.Equals(local.SourceVariable, StringComparison.OrdinalIgnoreCase)) ||
-                metadata.Assignments.Any(assignment => new[] { assignment.Left, assignment.Right, assignment.Target, assignment.Expression }
-                    .OfType<string>().SelectMany(SQLiteViewMigration.Tokenize).Contains(previous.Name, StringComparer.OrdinalIgnoreCase));
-            if (needed)
-            {
-                int number = 2;
-                while (!names.Add(name + "_" + number)) number++;
-                current[name] = value.Name = name + "_" + number;
-            }
-            else metadata.Locals.Remove(previous);
-            Add(value);
-            Unavailable.Remove(name);
-        }
-
-        public void Add(Parameter local)
-        {
-            local.After = metadata.Assignments.Count;
-            metadata.Locals.Add(local);
-        }
     }
 }

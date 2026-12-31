@@ -1,5 +1,8 @@
 using System;
 
+[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(DataPieCore.InvalidInputException))]
+[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(DataPieCore.ILocalizedError))]
+
 namespace DataPieCore;
 
 /// <summary>An operation that was refused for a reason the user can act on.</summary>
@@ -26,12 +29,6 @@ public sealed class UnknownFieldsException(System.Collections.Generic.IReadOnlyL
 
 /// <summary>A field value that does not fit the type of its column.</summary>
 public sealed class FieldValueException(string message, string chineseMessage, Exception? cause) : FormatException(message, cause), ILocalizedError
-{
-    public string ChineseMessage { get; } = chineseMessage;
-}
-
-/// <summary>Input that must be corrected, such as a search value, a parameter or a definition.</summary>
-public sealed class InvalidInputException(string message, string chineseMessage, Exception? cause = null) : ArgumentException(message, cause), ILocalizedError
 {
     public string ChineseMessage { get; } = chineseMessage;
 }

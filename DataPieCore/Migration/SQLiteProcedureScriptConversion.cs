@@ -1,3 +1,4 @@
+using static DataPie.SQLite.Procedures.ProcedureRuntime;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -65,6 +66,4 @@ internal static partial class SQLiteProcedureScripts
         Name = variable.Name, Type = variable.SqlType!,
         MaxLength = variable.SqlType?.ToLowerInvariant() is not ("char" or "nchar") ? 0 : int.TryParse(variable.Size?.Trim('(', ')') ?? "1", out int length) ? length : 0
     };
-
-    private static bool IsVariable(string token) => token.StartsWith("@", StringComparison.Ordinal);
 }

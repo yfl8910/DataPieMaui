@@ -17,7 +17,7 @@ internal sealed class SQLiteValueReader(SQLiteDataReader reader) : ConvertingDat
 
     /// <summary>The shortest decimal that is stored as this floating-point number.</summary>
     internal static decimal ToDecimal(double number)
-        => decimal.TryParse(number.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal exact) ? exact : (decimal)number;
+        => DataPie.SQLite.Procedures.ProcedureRuntime.ToDecimal(number);
 
     // Declared types stay the same for all rows of a result. Without one, the provider goes by the value.
     private Form FormOf(int i)

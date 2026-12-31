@@ -1,3 +1,4 @@
+using DataPie.SQLite.Procedures;
 using System;
 using System.Data.SQLite;
 using System.Diagnostics;
@@ -19,7 +20,7 @@ internal sealed class SQLiteMigrationOutput : IDisposable
         // SQLite adds journal suffixes to this path on Windows.
         staging = Path.Combine(directory, ".dp-" + Guid.NewGuid().ToString("N")[..16]);
         DatabasePath = Path.Combine(staging, Path.GetFileName(target));
-        Directory.CreateDirectory(SQLiteProcedureScripts.MigrationFolder(DatabasePath));
+        Directory.CreateDirectory(ProcedureRuntime.MigrationFolder(DatabasePath));
     }
 
     public string DatabasePath { get; }
@@ -50,11 +51,11 @@ internal sealed class SQLiteMigrationOutput : IDisposable
             if (!string.Equals(Convert.ToString(command.ExecuteScalar()), "ok", StringComparison.Ordinal))
                 throw new IOException("The migrated SQLite database failed its integrity check.");
         }
-        SQLiteProcedureScripts.ValidateMigrationExport(DatabasePath);
+        ProcedureRuntime.ValidateMigrationExport(DatabasePath);
         cancellation.ThrowIfCancellationRequested();
 
-        string scriptTarget = SQLiteProcedureScripts.MigrationFolder(target);
-        string stagedScripts = SQLiteProcedureScripts.MigrationFolder(DatabasePath);
+        string scriptTarget = ProcedureRuntime.MigrationFolder(target);
+        string stagedScripts = ProcedureRuntime.MigrationFolder(DatabasePath);
         string backup = Path.Combine(staging, "previous-procedures");
         using var publishLock = new FileStream(target + ".datapie-publish.lock", FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);

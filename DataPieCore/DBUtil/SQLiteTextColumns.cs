@@ -52,7 +52,7 @@ internal static class SQLiteTextColumns
 
     /// <summary>Fills a text with spaces. Chinese characters take two bytes in char, but not in nchar.</summary>
     internal static string Fill(string text, int length, bool inBytes)
-        => text + new string(' ', Math.Max(0, length - (inBytes ? text.Sum(letter => char.IsAscii(letter) ? 1 : 2) : text.Length)));
+        => DataPie.SQLite.Procedures.ProcedureRuntime.Fill(text, length, inBytes);
 
     // Letters such as é take one or two bytes, which depends on the collation of the source. They count as one, so that no valid text is refused.
     internal static int Size(string text, bool inBytes) => inBytes ? text.Sum(letter => letter < '\u2E80' || char.IsSurrogate(letter) ? 1 : 2) : text.Length;

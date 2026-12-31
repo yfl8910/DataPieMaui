@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../DataPie.SQLite.Procedures/DataPie.SQLite.Procedures.csproj" />
     <InternalsVisibleTo Include="DataPieMaui.Tests" />
     <InternalsVisibleTo Include="DataPieMaui.UI" />
     <InternalsVisibleTo Include="DataPieMaui" />

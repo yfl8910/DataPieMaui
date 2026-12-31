@@ -11,9 +11,6 @@ namespace DataPieCore
     internal static class SQLiteViewMigration
     {
         // Keep quoted identifiers and string literals intact when rewriting object references.
-        private static readonly Regex Tokens = new Regex(
-            @"--[^\r\n]*|/\*[\s\S]*?\*/|[Nn]?'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|""(?:""""|[^""])*""|[\p{L}_#@][\p{L}\p{N}_$#@]*|\d+(?:\.\d+)?|<>|!=|<=|>=|\S",
-            RegexOptions.Compiled);
 
         public static List<MigrationIssue> Create(DbConnection connection, DbSchema schema)
         {
@@ -108,11 +105,7 @@ namespace DataPieCore
             return $"CREATE VIEW {SQLiteName(view.ViewName)}{columnList} AS {query}";
         }
 
-        internal static List<string> Tokenize(string sql)
-            => Tokens.Matches(sql).Cast<Match>().Select(match => match.Value)
-                .Where(token => !token.StartsWith("--") && !token.StartsWith("/*"))
-                .Select(token => token.StartsWith("N'", StringComparison.OrdinalIgnoreCase) ? token.Substring(1) : token)
-                .ToList();
+        internal static List<string> Tokenize(string sql) => DataPie.SQLite.Procedures.ProcedureRuntime.Tokenize(sql);
 
         internal static string ConvertQuery(List<string> body, HashSet<string> objects, bool allowWrites = false,
             DbSchema? schema = null, IEnumerable<Column>? variables = null, List<string>? notes = null)

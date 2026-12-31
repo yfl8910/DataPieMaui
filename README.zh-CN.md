@@ -130,6 +130,8 @@ dotnet publish DataPieMaui/DataPieMaui.csproj -c Release -p:PublishProfile=Singl
 | `DataPieMaui.UI/Components/` | 页面、共用控件与弹窗 |
 | `DataPieMaui.UI/Services/` | 页面流程、共享状态和本机存储 |
 | `DataPieCore/` | 数据库引擎，按目录划分：`Query` 查询、`Sql` 语句处理、`Tables` 表编辑、`ImportExport` 导入导出、`Migration` 迁移、`Maintenance` 备份和日志等维护、`Common` 公共、`DBUtil` 连接和结构 |
+| [DataPie.SQLite.Procedures](DataPie.SQLite.Procedures/README.md) | 独立的 SQLite 存储过程解析和执行库，可供其他 .NET 项目引用 |
+| `DataPie.SQLite.Procedures.Tests/` | 使用两种 SQLite 驱动验证独立库的公开接口 |
 | `DataPieMaui.Tests/` | 控制台回归检查 |
 
 `publish/`、`.vs/`、`bin/`、`obj/` 和临时目录不提交到 Git；wwwroot 中的源码资源仍受版本管理。

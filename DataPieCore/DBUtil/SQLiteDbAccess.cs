@@ -85,6 +85,7 @@ namespace DBUtil
                 conn.EnsureOpen();
                 using var transaction = (DbTransaction)conn.BeginTransaction();
                 int rows = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation, output == null ? null : reader => output.Add(reader));
+                cancellation.ThrowIfCancellationRequested();
                 transaction.Commit();
                 return rows;
             }

@@ -1,17 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Data.SQLite;
 using System.Globalization;
 using System.Linq;
-using DBUtil;
 
-namespace DataPieCore;
+using DataPieCore;
+
+namespace DataPie.SQLite.Procedures;
 
 /// <summary>Computes the values of the parameters and local variables before a converted procedure runs.</summary>
-internal static partial class SQLiteProcedureScripts
+internal static partial class ProcedureRuntime
 {
-    internal static IDbDataParameter[] Bind(Script script, IDataParameter[] supplied, DateTime? executionTime = null)
+    internal static IDbDataParameter[] Bind(Script script, IDataParameter[] supplied, Func<IDbDataParameter> create, DateTime? executionTime = null)
     {
         // All date-derived locals share one snapshot per invocation, including across result sets.
         DateTime now = executionTime ?? DateTime.Now;
@@ -20,7 +20,10 @@ internal static partial class SQLiteProcedureScripts
         var variables = new Dictionary<string, IDbDataParameter>(StringComparer.OrdinalIgnoreCase);
         void Add(Parameter variable, object value)
         {
-            var parameter = new SQLiteParameter(variable.Name, variable.Type) { Value = Fit(value, variable) };
+            var parameter = create();
+            parameter.ParameterName = variable.Name;
+            parameter.DbType = variable.Type;
+            parameter.Value = Fit(value, variable);
             bound.Add(parameter);
             variables.Add(variable.Name, parameter);
         }
@@ -39,7 +42,7 @@ internal static partial class SQLiteProcedureScripts
     }
 
     /// <summary>The local variables and conditional assignments in the order in which they are computed.</summary>
-    private static IEnumerable<object> Steps(Metadata metadata)
+    internal static IEnumerable<object> Steps(Metadata metadata)
     {
         int done = 0;
         foreach (var local in metadata.Locals)
@@ -65,7 +68,7 @@ internal static partial class SQLiteProcedureScripts
     }
 
     /// <summary>The type if it limits the values. Without a size, texts have one character and decimals no decimals.</summary>
-    private static string? DeclaredType(Parameter variable)
+    internal static string? DeclaredType(Parameter variable)
     {
         string? type = variable.SqlType?.ToLowerInvariant();
         return type switch
@@ -91,7 +94,7 @@ internal static partial class SQLiteProcedureScripts
                 return value switch
                 {
                     decimal number => Math.Round(number, scale, MidpointRounding.AwayFromZero),
-                    double number when Math.Abs(number) < 1e15 => (double)Math.Round(DBUtil.SQLiteValueReader.ToDecimal(number), scale, MidpointRounding.AwayFromZero),
+                    double number when Math.Abs(number) < 1e15 => (double)Math.Round(ToDecimal(number), scale, MidpointRounding.AwayFromZero),
                     _ => value
                 };
         }
@@ -99,7 +102,7 @@ internal static partial class SQLiteProcedureScripts
         // Chinese characters take two bytes in char and varchar.
         bool unicode = type[0] == 'n';
         text = unicode ? text[..Math.Min(text.Length, sizes[0])] : (string)FitBytes(text, sizes[0]);
-        return type is "char" or "nchar" ? SQLiteTextColumns.Fill(text, sizes[0], !unicode) : text;
+        return type is "char" or "nchar" ? Fill(text, sizes[0], !unicode) : text;
     }
 
     private static object InitialValue(Parameter local, DateTime now) => local.Initializer switch
@@ -118,7 +121,7 @@ internal static partial class SQLiteProcedureScripts
         return local.Type switch
         {
             DbType.Int64 => (object)checked(Convert.ToInt64(value, CultureInfo.InvariantCulture) + local.Offset),
-            DbType.Decimal => checked((value is double number ? DBUtil.SQLiteValueReader.ToDecimal(number) : Convert.ToDecimal(value, CultureInfo.InvariantCulture)) + local.Offset),
+            DbType.Decimal => checked((value is double number ? ToDecimal(number) : Convert.ToDecimal(value, CultureInfo.InvariantCulture)) + local.Offset),
             DbType.Double => Convert.ToDouble(value, CultureInfo.InvariantCulture) + local.Offset,
             _ => throw new NotSupportedException("Initializer arithmetic requires a numeric type.")
         };
@@ -142,7 +145,7 @@ internal static partial class SQLiteProcedureScripts
     {
         long total = 0;
         int sign = 1;
-        foreach (string token in SQLiteViewMigration.Tokenize(expression))
+        foreach (string token in Tokenize(expression))
         {
             if (token == "+") continue;
             if (token == "-") { sign = -sign; continue; }
@@ -153,4 +156,10 @@ internal static partial class SQLiteProcedureScripts
         }
         return total;
     }
+
+    internal static decimal ToDecimal(double number)
+        => decimal.TryParse(number.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal exact) ? exact : (decimal)number;
+
+    internal static string Fill(string text, int length, bool inBytes)
+        => text + new string(' ', Math.Max(0, length - (inBytes ? text.Sum(letter => char.IsAscii(letter) ? 1 : 2) : text.Length)));
 }
