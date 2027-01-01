@@ -22,7 +22,18 @@ internal static partial class SQLiteProcedureScripts
                 var variables = metadata.Parameters.Concat(metadata.Locals).ToList();
                 var names = variables.Select(p => p.Name).ToArray();
                 var assignments = LeadingAssignments(script, names, out int first);
-                string body = string.Join("\n", script.Steps.Skip(first).Select(step => StatementText(step, names)));
+                var reasons = new List<string> { "translated from current SQLite script; review SQL Server type, collation and NULL semantics." };
+                string body = string.Join("\n", script.Steps.Skip(first).Select(step =>
+                {
+                    try
+                    {
+                        return StatementText(step, names, () => reasons.Add($"Line {script.LineOf(step)}: UPDATE FROM; verify at most one source match per target row."));
+                    }
+                    catch (NotSupportedException ex)
+                    {
+                        throw new NotSupportedException($"Line {script.LineOf(step)}: {ex.Message}", ex);
+                    }
+                }));
                 if (assignments.Count == 0 && string.IsNullOrWhiteSpace(body)) throw new NotSupportedException("Empty procedure body.");
                 var declarations = new List<string>();
                 string clock = "@__DataPieNow";
@@ -38,7 +49,7 @@ internal static partial class SQLiteProcedureScripts
                 string parameters = string.Join(",\n", metadata.Parameters.Select(p => p.Name + " " + ReverseType(p.Type)
                     + (p.HasDefault ? " = " + DefaultLiteral(p) : "") + (p.IsOutput ? " OUTPUT" : "")));
                 result.Add("CREATE OR ALTER PROCEDURE [dbo]." + SqlQueryBuilder.SqlServerName(name) + "\n" + parameters + "\nAS\nBEGIN\nSET NOCOUNT ON;\n" + string.Join("\n", declarations.Concat(assignments)) + "\n" + body + ";\nEND;");
-                issues.Add(new(MigrationKind.Procedure, name, MigrationOutcome.Review, "translated from current SQLite script; review SQL Server type, collation and NULL semantics."));
+                issues.Add(new(MigrationKind.Procedure, name, MigrationOutcome.Review, reasons));
             }
             catch (Exception ex) when (ex is NotSupportedException or FormatException or InvalidOperationException or InvalidInputException)
             { issues.Add(new(MigrationKind.Procedure, name, MigrationOutcome.Skipped, ex.Message)); }
@@ -46,12 +57,12 @@ internal static partial class SQLiteProcedureScripts
         return result;
     }
 
-    private static string StatementText(Step step, string[] names)
+    private static string StatementText(Step step, string[] names, Action joinedUpdate)
     {
         string Expression() => SQLiteToTSql.Body(step.Sql!, names)["SELECT ".Length..];
         return step.Kind switch
         {
-            StepKind.Sql => SQLiteToTSql.Body(step.Sql!, names) + ";",
+            StepKind.Sql => SQLiteToTSql.Body(step.Sql!, names, joinedUpdate) + ";",
             StepKind.Return => step.Sql == null ? "RETURN;" : "RETURN " + Expression() + ";",
             StepKind.Set => "SET " + step.Targets[0] + " = " + Expression() + ";",
             StepKind.If => "IF (" + Expression() + ") = 1 BEGIN",

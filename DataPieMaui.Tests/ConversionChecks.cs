@@ -831,6 +831,35 @@ internal static class ConversionChecks
             Check(before.SequenceEqual(File.ReadAllBytes(path)) && Count(path,"Info")==1,"Source database changed or script executed");
             return Task.CompletedTask;
         });
+        await test("SQLite joined updates retain targets, filters and subqueries during SQL Server export", () =>
+        {
+            var path = Path.Combine(root, "joined-update.db");
+            SQLiteConnection.CreateFile(path);
+            Sql(path, "CREATE TABLE Ledger(Id INTEGER, Category TEXT, [Check Code] TEXT); CREATE TABLE Map(K INTEGER, Credit TEXT, Debit TEXT);");
+            using (var db = new SQLiteConnection(Connection(path)))
+            {
+                db.Open();
+                SQLiteProcedures.Create(db, "MapCodes", """
+                    AS
+                    UPDATE "Ledger" SET Category=a.Debit, [Check Code]=a.Credit FROM Map a
+                    WHERE [Ledger].Id=a.K AND a.Credit IS NOT NULL;
+                    UPDATE Ledger AS t SET [Check Code]=a.Debit FROM Map AS a
+                    WHERE (t.Id=a.K AND [Check Code] IS NULL);
+                    UPDATE Ledger SET Category=(SELECT MAX(Debit) FROM Map WHERE K=Ledger.Id);
+                    """);
+                SQLiteProcedures.Create(db, "Complex", "AS\nUPDATE Ledger SET Category=a.Debit FROM Map a JOIN Map b ON a.K=b.K WHERE Ledger.Id=a.K;");
+                SQLiteProcedures.Create(db, "Self", "AS UPDATE Ledger SET Category=a.Category FROM Ledger a WHERE Ledger.Id=a.Id;");
+            }
+            var export = SQLiteSqlServerExporter.Generate(Connection(path));
+            var sql = export.Sql;
+            Check(export.Procedures == 1 && sql.Contains("UPDATE [Ledger] SET Category = a . Debit , [Check Code] = a . Credit FROM [Ledger] INNER JOIN Map a ON [Ledger] . Id = a . K AND a . Credit IS NOT NULL")
+                && sql.Contains("UPDATE t SET [Check Code] = a . Debit FROM Ledger AS t INNER JOIN Map AS a ON ( t . Id = a . K AND [Check Code] IS NULL )")
+                && sql.Contains("SELECT MAX(Debit) FROM Map WHERE K = Ledger . Id"), "Joined or nested update changed: " + sql);
+            Check(export.Issues.Single(i => i.Name == "MapCodes").Reasons.Count == 3 &&
+                export.Issues.Single(i => i.Name == "Complex").Reasons.Any(r => MigrationMessages.Chinese(r).StartsWith("第 2 行")) &&
+                export.Issues.Any(i => i.Name == "Self" && i.Outcome == MigrationOutcome.Skipped), "Wrong update diagnostics");
+            return Task.CompletedTask;
+        });
         await test("Independent conversions keep their schemas and cancellation separate", async () =>
         {
             DbSchema Schema(string name) => new()

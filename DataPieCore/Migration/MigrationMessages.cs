@@ -36,6 +36,8 @@ public static class MigrationMessages
     public static string Chinese(string message)
     {
         string text = English(message);
+        if (Regex.Match(text, @"^Line (\d+): (.+)$") is { Success: true } line)
+            return $"第 {line.Groups[1].Value} 行：{Chinese(line.Groups[2].Value)}";
         foreach (var (pattern, chinese) in Patterns)
             if (pattern.Match(text) is { Success: true } match)
                 return Regex.Replace(chinese, @"\{(\d)\}", part => match.Groups["v" + part.Groups[1].Value].Value);
@@ -205,7 +207,8 @@ public static class MigrationMessages
         ("SQLite statement options, DDL or transaction commands require manual conversion", "不支持建表、事务等语句，请手动改写"),
         ("Parameter metadata missing for {0}", "缺少参数 {0} 的信息"),
         ("Only SELECT, INSERT, UPDATE, DELETE and WITH statements are supported", "只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句"),
-        ("SQLite UPDATE FROM requires target/alias review", "不支持 UPDATE … FROM，请手动改写"),
+        ("SQLite UPDATE FROM requires one distinct source table and a WHERE predicate", "UPDATE … FROM 需要一个与目标表不同的来源表和 WHERE 条件，复杂关联请手动改写"),
+        ("UPDATE FROM; verify at most one source match per target row", "关联更新已转换，请确认每条目标记录最多匹配一条来源记录"),
         ("SQLite main schema qualification requires manual conversion", "不支持 main. 前缀，请手动去掉"),
         ("SQLite conflict handling requires manual conversion", "不支持 INSERT OR、UPDATE OR 等冲突处理，请手动改写"),
         ("Aliased SQLite UPDATE requires manual conversion", "不支持使用别名的 UPDATE，请手动改写"),

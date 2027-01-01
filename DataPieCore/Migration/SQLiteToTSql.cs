@@ -11,7 +11,7 @@ internal static class SQLiteToTSql
 {
     private static readonly Regex Lexer = new(@"--[^\r\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|""(?:""""|[^""])*""|`(?:``|[^`])*`|[\p{L}_@][\p{L}\p{N}_$@]*|\d+(?:\.\d+)?|\|\||<>|!=|<=|>=|\S");
     private static readonly HashSet<string> SqlConstructs = new(StringComparer.OrdinalIgnoreCase)
-    { "IN", "EXISTS", "OVER", "VALUES", "AS", "SELECT", "FROM", "WHERE", "AND", "OR", "NOT" };
+    { "IN", "EXISTS", "OVER", "VALUES", "AS", "SELECT", "FROM", "WHERE", "ON", "AND", "OR", "NOT" };
     private static readonly HashSet<string> CommonFunctions = new(StringComparer.OrdinalIgnoreCase)
     { "COALESCE", "NULLIF", "ABS", "UPPER", "LOWER", "REPLACE", "ROUND", "COUNT", "SUM", "AVG", "MIN", "MAX", "ROW_NUMBER", "RANK", "DENSE_RANK", "LAG", "LEAD" };
     private static readonly HashSet<string> ForbiddenTokens = new(StringComparer.OrdinalIgnoreCase)
@@ -98,7 +98,42 @@ internal static class SQLiteToTSql
         }
         return string.Join(" ", result);
     }
-    internal static string Body(string sql, IReadOnlyCollection<string> parameters)
+    // SQLite omits the target from FROM. Bind it explicitly in T-SQL and keep the
+    // entire predicate together, including any AND/OR filters on the target.
+    private static bool PrepareUpdate(List<string> tokens, int start)
+    {
+        int depth = 0, from = -1, where = -1;
+        for (int i = start + 1; i < tokens.Count && tokens[i] != ";"; i++)
+        {
+            if (tokens[i] == "(") depth++;
+            else if (tokens[i] == ")") depth--;
+            else if (depth == 0 && tokens[i].Equals("FROM", StringComparison.OrdinalIgnoreCase)) from = i;
+            else if (depth == 0 && tokens[i].Equals("WHERE", StringComparison.OrdinalIgnoreCase)) { where = i; break; }
+        }
+        if (from < 0) return false;
+        static bool Identifier(string text) => text[0] is '[' or '"' or '`' ||
+            Regex.IsMatch(text, @"^[\p{L}_][\p{L}\p{N}_$]*$");
+        static NotSupportedException Unsupported() => new("SQLite UPDATE FROM requires one distinct source table and a WHERE predicate.");
+        if (from < start + 4) throw Unsupported();
+        bool alias = tokens[start + 2].Equals("AS", StringComparison.OrdinalIgnoreCase);
+        int set = start + (alias ? 4 : 2);
+        if (from <= set || !tokens[set].Equals("SET", StringComparison.OrdinalIgnoreCase)
+            || !Identifier(tokens[start + 1]) || (alias && !Identifier(tokens[start + 3]))
+            || where - from is < 2 or > 4 || !Identifier(tokens[from + 1])
+            || (where - from == 4 && !tokens[from + 2].Equals("AS", StringComparison.OrdinalIgnoreCase))
+            || !Identifier(tokens[where - 1])) throw Unsupported();
+
+        var target = tokens.GetRange(start + 1, set - start - 1);
+        if (Name(target[0]).Equals(Name(tokens[from + 1]), StringComparison.OrdinalIgnoreCase)
+            || Name(target[^1]).Equals(Name(tokens[where - 1]), StringComparison.OrdinalIgnoreCase))
+            throw Unsupported();
+        tokens[where] = "ON";
+        tokens.InsertRange(from + 1, target.Concat(new[] { "INNER", "JOIN" }));
+        if (alias) tokens.RemoveRange(start + 1, 2);
+        return true;
+    }
+
+    internal static string Body(string sql, IReadOnlyCollection<string> parameters, Action? joinedUpdate = null)
     {
         var tokens = Tokens(sql);
         // SQL Server usually ignores the case anyway.
@@ -114,10 +149,10 @@ internal static class SQLiteToTSql
             if (statement == null)
             {
                 statement = tokens[i].ToUpperInvariant();
+                if (statement == "UPDATE" && PrepareUpdate(tokens, i)) joinedUpdate?.Invoke();
                 if (statement is not ("SELECT" or "UPDATE" or "DELETE" or "INSERT" or "WITH"))
                     throw new NotSupportedException("Only SELECT, INSERT, UPDATE, DELETE and WITH statements are supported.");
             }
-            if (statement == "UPDATE" && tokens[i].Equals("FROM", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("SQLite UPDATE FROM requires target/alias review.");
             if (tokens[i].Equals("main", StringComparison.OrdinalIgnoreCase) && i + 1 < tokens.Count && tokens[i + 1] == ".") throw new NotSupportedException("SQLite main schema qualification requires manual conversion.");
             if ((tokens[i].Equals("INSERT", StringComparison.OrdinalIgnoreCase) || tokens[i].Equals("UPDATE", StringComparison.OrdinalIgnoreCase)) && i + 1 < tokens.Count && tokens[i + 1].Equals("OR", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("SQLite conflict handling requires manual conversion.");
             if (tokens[i].Equals("UPDATE", StringComparison.OrdinalIgnoreCase) && i + 3 < tokens.Count && tokens[i + 2].Equals("AS", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("Aliased SQLite UPDATE requires manual conversion.");

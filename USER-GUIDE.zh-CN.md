@@ -368,6 +368,8 @@ SQLite 生成 SQL Server 脚本时，使用存储过程的当前内容，包括�
 
 支持 SELECT、INSERT、UPDATE、DELETE、WITH、常见字符串和日期函数，以及 DataPie 参数和局部变量元数据。动态 SUBSTR 边界、SQLite 专用选项和未知函数需人工转换。生成后请审核类型、排序规则和 NULL 语义。仅保存 .sql 结构脚本，不复制数据、不执行生成的 SQL。
 
+存储过程中的 `UPDATE … SET … FROM … WHERE …` 支持一个与目标表不同的来源表，可使用别名并更新多个字段。生成的 SQL Server 脚本会显式关联目标表，将完整的匹配和筛选条件放入 `INNER JOIN … ON`。请按报告中的行号检查每条目标记录是否最多匹配一条来源记录。多条匹配可能导致更新值不确定。自关联、多来源表和缺少 WHERE 的关联更新需手动改写。
+
 </details>
 
 ## 10. 常见问题

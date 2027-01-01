@@ -367,6 +367,8 @@ Review all mappings: INTEGER becomes BIGINT. Databases converted from SQL Server
 
 Supported procedure bodies include SELECT/INSERT/UPDATE/DELETE/WITH, common string and date functions, and DataPie parameter/local metadata. Dynamic SUBSTR bounds, SQLite-specific options and unknown functions require manual conversion. Review generated SQL for type, collation and NULL semantics. Only a .sql schema script is saved; no data is copied and no generated SQL is executed.
 
+Procedure export supports `UPDATE … SET … FROM … WHERE …` with one source table distinct from the target, optional aliases and multiple assignments. The generated SQL explicitly joins the target and keeps the full predicate in `INNER JOIN … ON`. Use the reported line numbers to check that each target row matches at most one source row. Multiple matches can yield unpredictable values. Rewrite self-joins, multiple sources and joined updates without a WHERE clause manually.
+
 </details>
 
 ## 10. Troubleshooting
