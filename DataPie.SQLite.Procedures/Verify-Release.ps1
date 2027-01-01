@@ -25,14 +25,14 @@ try {
         $source = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }
     }
     $options = @('-c','Release','--no-restore','-m:1','-p:UseSharedCompilation=false')
-    Invoke-VerifiedDotnet restore $tests --source $source -m:1
+    Invoke-VerifiedDotnet restore $tests --source $source '-m:1'
     Invoke-VerifiedDotnet build $tests @options
     $exe = "$tests/bin/Release/net11.0/$tests.dll"
     Invoke-VerifiedDotnet $exe
     if ($PreviousPackage) { Invoke-VerifiedDotnet $exe --previous-package $PreviousPackage }
     if ($Benchmark) { Invoke-VerifiedDotnet $exe --benchmark }
     if (!$SkipApplication) {
-        Invoke-VerifiedDotnet restore DataPieMaui.Tests --source $source -m:1
+        Invoke-VerifiedDotnet restore DataPieMaui.Tests --source $source '-m:1'
         Invoke-VerifiedDotnet build DataPieMaui.Tests @options
         Invoke-VerifiedDotnet DataPieMaui.Tests/bin/Release/net11.0/win-x64/DataPieMaui.Tests.dll --render-ui
     }
@@ -49,7 +49,7 @@ try {
             $metadata.dependencies.group.dependency) { throw 'Unexpected package metadata' }
     } finally { $archive.Dispose() }
     # The sample restores from a fresh cache. Check the actual DLL, even if a feed contains the same version.
-    Invoke-VerifiedDotnet restore $sample --source $feed --source $source --packages $cache -m:1
+    Invoke-VerifiedDotnet restore $sample --source $feed --source $source --packages $cache '-m:1'
     Invoke-VerifiedDotnet build $sample @options
     $output = "$sample/bin/Release/net11.0"
     if ((Get-FileHash "$output/$project.dll").Hash -ne (Get-FileHash "$tests/bin/Release/net11.0/$project.dll").Hash) {
