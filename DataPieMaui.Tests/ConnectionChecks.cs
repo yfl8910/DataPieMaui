@@ -45,6 +45,11 @@ internal static class ConnectionChecks
             Check(context.Form.ImportTable == "", "An import target was preselected");
             Check(Current() == "marked-a", "A newly saved connection was not marked");
 
+            var migration = workspace.Conversion;
+            var showing = migration.ShowResultAsync(new(context.Desktop, "Done", "完成", "Copied", "已复制", first, []));
+            context.Dialogs.Complete(true);
+            await showing;
+
             context.Form.ImportTable = "Zebra"; workspace.Navigate("Import");
             Check(context.State.Status == "Ready." && context.State.ChineseStatus == "就绪。", "The message of the previous page remained");
             context.State.SetStatus("Kept"); workspace.Navigate("Import"); Check(context.State.Status == "Kept", "Staying on the page cleared its message");
@@ -58,7 +63,10 @@ internal static class ConnectionChecks
             var reading = new TaskCompletionSource(); var read = context.Operations.RunReadAsync("Read", async watch => { watch.Start(); await reading.Task; });
             workspace.Navigate("Export"); Check(context.State.Status == "Read…", "Changing pages hid a running read"); reading.SetResult(); await read;
 
+            Check(migration.Report != null && migration.OutputPath == Path.GetFullPath(first), "Navigation or refresh lost the migration report");
             await Connect(second, false); Check(Current() == "" && context.Form.ImportTable == "", "An unsaved database was marked as a saved connection");
+            Check(migration is { Report: null, OutputPath: null, Summary: null, ChineseSummary: null } && File.Exists(first),
+                "Switching connections must clear the migration result and keep its file");
             await Connect(second, true); Check(Current() == "marked-b", "The mark did not follow the connection");
             var copy = context.Connections.Single(c => c.Dbname == "marked-b"); context.ConnectionStore.Save(new Dbinfo { Dbname = "copy", Dbtype = copy.Dbtype, ConnectionStrings = copy.ConnectionStrings });
             await actions.LoadAsync(); actions.Select(context.Connections.Single(c => c.Dbname == "copy").Id); await actions.ConnectSavedAsync().WaitAsync(TimeSpan.FromSeconds(20));

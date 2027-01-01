@@ -212,6 +212,7 @@ public sealed class ConnectionActionService(WorkspaceContext context) : Workspac
             throw new UserException("Unable to open the SQLite database. Check the file, permissions and password. Encrypted files must use SQLCipher 4 with default encryption settings.", "无法打开 SQLite 数据库。请检查文件、权限和密码。加密文件须使用 SQLCipher 4 的默认加密设置。");
         }
         finally { connecting = false; }
+        Context.Conversion.Reset();
         var setupWatch = System.Diagnostics.Stopwatch.StartNew();
         State.DatabaseType = Type;
         connectedId = record.Id;

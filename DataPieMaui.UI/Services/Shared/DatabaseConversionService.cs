@@ -14,11 +14,17 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
     public string? Summary { get; private set; }
     public string? ChineseSummary { get; private set; }
 
+    internal void Reset()
+    {
+        OutputPath = Summary = ChineseSummary = null;
+        Report = null;
+    }
+
     internal async Task ConvertAsync(string path, Stopwatch watch)
     {
         if (activeConversion != null) return;
+        Reset();
         OutputPath = Path.GetFullPath(path);
-        Summary = ChineseSummary = null; Report = null;
         watch.Start();
         using var cancellation = new CancellationTokenSource();
         activeConversion = cancellation;
@@ -47,9 +53,15 @@ public sealed class DatabaseConversionService(WorkspaceContext context) : Worksp
         }
         State.Converting = false;
         string seconds = watch.Elapsed.TotalSeconds.ToString("F1");
-        Report = new(Context.Desktop, "Conversion completed", "转换完成",
+        await ShowResultAsync(new(Context.Desktop, "Conversion completed", "转换完成",
             $"Copied {Plural.Of(result.Tables, "table")} with {Plural.Of(result.Rows, "row")} and created {Plural.Of(result.Indexes, "index", "indexes")} in {seconds} s.",
-            $"已复制 {result.Tables:N0} 张表、{result.Rows:N0} 行，创建 {result.Indexes:N0} 个索引，用时 {seconds} 秒。", path, result.Issues);
+            $"已复制 {result.Tables:N0} 张表、{result.Rows:N0} 行，创建 {result.Indexes:N0} 个索引，用时 {seconds} 秒。", path, result.Issues));
+    }
+
+    internal async Task ShowResultAsync(MigrationReport report)
+    {
+        Report = report;
+        OutputPath = Path.GetFullPath(report.Path);
         State.SetStatus(Report.Line, Report.ChineseLine);
         await Dialogs.ShowAsync(Report);
     }

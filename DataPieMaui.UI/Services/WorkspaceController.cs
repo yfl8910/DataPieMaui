@@ -9,7 +9,7 @@ public sealed class WorkspaceController
 {
     public WorkspaceContext Context { get; }
     internal WorkspaceTabs Tabs { get; }
-    public DatabaseConversionService Conversion { get; }
+    public DatabaseConversionService Conversion => Context.Conversion;
     public bool IsOperationRunning => Context.Operations.IsRunning;
     public bool CanClose => Context.Dialogs.Current is { } dialog ? dialog.Form is not IDialogTask task || task.CanClose : !IsOperationRunning;
     public event Action? Changed
@@ -25,7 +25,6 @@ public sealed class WorkspaceController
     {
         Tabs = tabs;
         Context = new WorkspaceContext(desktop, storePath);
-        Conversion = new DatabaseConversionService(Context);
         Context.Structure.HasOpenEditors = () => Tabs.Items.Any(tab => tab.Editor != null);
     }
 

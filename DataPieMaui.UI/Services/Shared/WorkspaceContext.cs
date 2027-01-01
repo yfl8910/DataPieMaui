@@ -24,6 +24,7 @@ public sealed class WorkspaceContext
     public QueryResultSession ObjectResults { get; } = new();
     public WorkspaceOperationRunner Operations { get; }
     public ConnectionActionService ConnectionActions { get; }
+    internal DatabaseConversionService Conversion { get; }
     public QueryPreviewService Preview { get; }
     public DefinitionService Definitions { get; }
     public TableActionService TableActions { get; }
@@ -59,6 +60,7 @@ public sealed class WorkspaceContext
         Operations = new WorkspaceOperationRunner(State, Dialogs);
         Operations.ReadCompleted += Notify;
         ConnectionActions = new ConnectionActionService(this);
+        Conversion = new DatabaseConversionService(this);
         Preview = new QueryPreviewService(this);
         Definitions = new DefinitionService(this);
         TableActions = new TableActionService(this);
