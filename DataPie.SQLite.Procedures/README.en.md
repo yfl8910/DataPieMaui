@@ -41,6 +41,7 @@ Console.WriteLine(SQLiteProcedures.ExecuteScalar<long>(db, "Quote", input)); // 
 - `ExecuteResult` reports affected rows, output parameters, return status, result set count and elapsed time. The instance method `SQLiteProcedure.Execute` returns the affected row count, or -1 for a query-only procedure.
 - Pass a dictionary or an object with public properties to the result and scalar APIs. An omitted output parameter uses its default or NULL. An explicit null means SQL NULL. Keys in `OutputParameters` omit @ and ignore case.
 - A bare `RETURN;` or normal completion gives `HasReturnCode == false` and `ReturnCode == 0`. An explicit signed 32-bit status sets `HasReturnCode` to true. A nonzero status still completes successfully. Use `RAISE` to abort and roll back.
+- The current source blocks procedures containing both writes and `-- UNSUPPORTED:` migration comments before execution. Restore missing logic before removing the markers. Read-only procedures can still run.
 - `ExecuteScalar<T>` returns the first cell of the first result set, or default(T) for NULL or no row. Use a nullable type to distinguish zero from NULL. Subsequent statements still run. A conversion failure rolls back the procedure.
 
 ## Transfer definitions between databases

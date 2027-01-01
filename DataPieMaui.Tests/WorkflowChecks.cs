@@ -122,11 +122,14 @@ internal static class WorkflowChecks
             form = await Ask(); form.Inputs[0].Text = "2"; form.Inputs[1].Mode = "Value"; form.Inputs[2].Mode = "Value"; form.Inputs[2].Text = "3"; form.Review(); await form.ConfirmAsync();
             context.Dialogs.Complete(true); await running!; Check(Rows() == "1已完成 2 3n", "Entered values: " + Rows());
 
-            // The other procedure runs at once, and its report is translated.
+            // Confirming a partial procedure must not allow the INSERT before its skipped loop.
             running = context.ProcedureActions.RunSingleAsync(Named("Loop")); await Until(() => context.Dialogs.Current != null, "Not asked"); context.Dialogs.Complete(true);
             await Until(() => context.Dialogs.Current != null || running.IsCompleted, "No report");
             var report = (ProcedureReportForm)context.Dialogs.Current!.Form!;
-            Check(report.ChineseSummary.StartsWith("总耗时 ") && report.Outcomes.Single() is { Name: "Loop", State: ProcedureState.Partial, ChineseDetails: "已跳过部分语句：不支持这里的流程语句（例如循环、TRY 或事务），从此处到结尾都已跳过" }, report.ChineseSummary + report.Outcomes[0]);
+            Check(report.ChineseSummary.Contains("因失败而停止") &&
+                report.Outcomes.Single() is { Name: "Loop", State: ProcedureState.Failed } blocked &&
+                blocked.ChineseDetails.Contains("已阻止执行") && Rows() == "1已完成 2 3n",
+                report.ChineseSummary + report.Outcomes[0]);
             context.Dialogs.Complete(true); await running;
             using var definitions = DbAccessFactory.Create(Connection(path), "SQLITE");
             var definition = definitions.ReadDefinition(Named("Loop"));

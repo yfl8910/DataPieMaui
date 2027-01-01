@@ -21,7 +21,19 @@ internal static partial class SQLiteProcedureScripts
         var variables = new Variables(metadata, body);
         // An OUTPUT assignment must update the original slot, never a renamed local.
         var leading = metadata.Parameters.Any(p => p.IsOutput) ? ReadLeadingLocals(body, variables) : ReadLeadingAssignments(body, variables);
-        var result = new BodyConverter(SplitStatements(leading), variables, objects, schema).Convert();
+        var statements = SplitStatements(leading);
+        // A terminal rollback followed by a literal THROW maps to the SQLite procedure's own transaction.
+        // Never remove transaction controls around conditional exits, nested transactions or other flow.
+        bool rollback = statements.Count >= 4 && IsTransaction(statements[0], "BEGIN")
+            && IsTransaction(statements[^2], "ROLLBACK") && IsLiteralThrow(statements[^1])
+            && statements.Skip(1).Take(statements.Count - 3).All(s => Queries.Contains(s[0]));
+        if (rollback)
+        {
+            statements.RemoveAt(statements.Count - 2);
+            statements.RemoveAt(0);
+        }
+        bool writes = statements.Any(s => s[0].ToUpperInvariant() is "INSERT" or "UPDATE" or "DELETE");
+        var result = new BodyConverter(statements, variables, objects, schema, rollback || !writes).Convert();
         if (result.All(IsControlOnly)) throw new NotSupportedException("Procedure has no supported SQL statements.");
         return result;
     }
@@ -31,7 +43,8 @@ internal static partial class SQLiteProcedureScripts
     {
         while (body.LastOrDefault() == ";") body.RemoveAt(body.Count - 1);
         RemoveNoCount(body);
-        if (body.FirstOrDefault()?.Equals("BEGIN", StringComparison.OrdinalIgnoreCase) == true)
+        if (body.FirstOrDefault()?.Equals("BEGIN", StringComparison.OrdinalIgnoreCase) == true &&
+            body.ElementAtOrDefault(1)?.ToUpperInvariant() is not ("TRANSACTION" or "TRAN"))
         {
             if (!body.Last().Equals("END", StringComparison.OrdinalIgnoreCase))
                 throw new NotSupportedException("Unsupported procedure block.");
@@ -39,8 +52,25 @@ internal static partial class SQLiteProcedureScripts
             body.RemoveAt(0);
         }
         RemoveNoCount(body);
+        // Recognize only the exact standalone transaction wrapper emitted by this exporter.
+        while (body.LastOrDefault() == ";") body.RemoveAt(body.Count - 1);
+        if (body is ["IF", "@@TRANCOUNT", ..])
+        {
+            var prefix = Tokenize(RollbackPrefix);
+            var suffix = Tokenize(RollbackSuffix);
+            if (body.Count > prefix.Count + suffix.Count && body.Take(prefix.Count).SequenceEqual(prefix)
+                && body.TakeLast(suffix.Count).SequenceEqual(suffix))
+                body = body.GetRange(prefix.Count, body.Count - prefix.Count - suffix.Count);
+        }
         return body;
     }
+
+    private static bool IsTransaction(List<string> tokens, string verb) => tokens.Count == 2 &&
+        tokens[0].Equals(verb, StringComparison.OrdinalIgnoreCase) && tokens[1].ToUpperInvariant() is "TRANSACTION" or "TRAN";
+
+    private static bool IsLiteralThrow(List<string> tokens) => tokens is [var verb, "50001", ",", var message, ",", "1"]
+        && verb.Equals("THROW", StringComparison.OrdinalIgnoreCase) && message.StartsWith("'") && message.EndsWith("'")
+        && !message.Contains('%') && message.Length <= 2050;
 
     // SELECT @name = value, before FROM or WHERE.
     private static bool AssignsVariable(List<string> statement)

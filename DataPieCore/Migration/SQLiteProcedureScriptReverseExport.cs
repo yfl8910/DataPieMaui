@@ -9,6 +9,8 @@ namespace DataPieCore;
 
 internal static partial class SQLiteProcedureScripts
 {
+    private const string RollbackPrefix = "IF @@TRANCOUNT <> 0 THROW 50002, N'Run outside an existing transaction.', 1;\nBEGIN TRY";
+    private const string RollbackSuffix = "END TRY\nBEGIN CATCH\nIF XACT_STATE() <> 0 ROLLBACK TRANSACTION;\nTHROW;\nEND CATCH";
     internal static List<string> SqlServerDefinitions(DbConnection db, List<MigrationIssue> issues)
     {
         var result = new List<string>();
@@ -23,17 +25,27 @@ internal static partial class SQLiteProcedureScripts
                 var names = variables.Select(p => p.Name).ToArray();
                 var assignments = LeadingAssignments(script, names, out int first);
                 var reasons = new List<string> { "translated from current SQLite script; review SQL Server type, collation and NULL semantics." };
+                bool rollback = script.Steps.Any(s => s.Writes) && script.Steps.Any(s => s.Kind == StepKind.Raise);
+                if (rollback && (first != 0 || script.Steps[^1].Kind != StepKind.Raise ||
+                    script.Steps.SkipLast(1).Any(s => s.Kind != StepKind.Sql)))
+                    throw new NotSupportedException("Conditional rollback requires manual conversion.");
                 string body = string.Join("\n", script.Steps.Skip(first).Select(step =>
                 {
                     try
                     {
-                        return StatementText(step, names, () => reasons.Add($"Line {script.LineOf(step)}: UPDATE FROM; verify at most one source match per target row."));
+                        var sql = StatementText(db, step, names, () => reasons.Add($"Line {script.LineOf(step)}: UPDATE FROM; verify at most one source match per target row."));
+                        return rollback && step.Kind == StepKind.Raise ? "ROLLBACK TRANSACTION;\n" + sql : sql;
                     }
                     catch (NotSupportedException ex)
                     {
                         throw new NotSupportedException($"Line {script.LineOf(step)}: {ex.Message}", ex);
                     }
                 }));
+                if (rollback)
+                {
+                    body = RollbackPrefix + "\nBEGIN TRANSACTION;\n" + body + "\n" + RollbackSuffix;
+                    reasons.Add("Run outside an existing transaction; the procedure rolls back before throwing.");
+                }
                 if (assignments.Count == 0 && string.IsNullOrWhiteSpace(body)) throw new NotSupportedException("Empty procedure body.");
                 var declarations = new List<string>();
                 string clock = "@__DataPieNow";
@@ -57,17 +69,20 @@ internal static partial class SQLiteProcedureScripts
         return result;
     }
 
-    private static string StatementText(Step step, string[] names, Action joinedUpdate)
+    private static string StatementText(DbConnection db, Step step, string[] names, Action joinedUpdate)
     {
         string Expression() => SQLiteToTSql.Body(step.Sql!, names)["SELECT ".Length..];
         return step.Kind switch
         {
-            StepKind.Sql => SQLiteToTSql.Body(step.Sql!, names, joinedUpdate) + ";",
+            StepKind.Sql => SQLiteToTSql.Body(step.Sql!, names, joinedUpdate, db) + ";",
             StepKind.Return => step.Sql == null ? "RETURN;" : "RETURN " + Expression() + ";",
             StepKind.Set => "SET " + step.Targets[0] + " = " + Expression() + ";",
             StepKind.If => "IF (" + Expression() + ") = 1 BEGIN",
             StepKind.Else => "END ELSE BEGIN",
             StepKind.EndIf => "END",
+            StepKind.Raise when Tokenize(step.Sql!) is ["SELECT", var message] &&
+                IsLiteralThrow(["THROW", "50001", ",", message, ",", "1"]) =>
+                "THROW 50001, N" + message + ", 1;",
             _ => throw new NotSupportedException($"Manual conversion required for {step.Kind}.")
         };
     }

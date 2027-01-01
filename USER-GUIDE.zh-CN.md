@@ -358,6 +358,12 @@ YEAR/MONTH/DAY 直接转换为 SQLite strftime 并转为整数。NULL 或无法�
 
 SQLite 生成 SQL Server 脚本时，使用存储过程的当前内容，包括编辑后的内容。只转换了一部分的，以及用到不支持语法的会跳过并报告。
 
+**部分转换的过程如果保留了写入语句，运行时会在第一条语句前停止。** 在定义里查找 `-- UNSUPPORTED:`，对照原过程补全遗漏的业务逻辑，再清除相应标记并在测试库验证。只读过程仍可运行，结果可能不完整。
+
+从 SQLite 导出时，带明确排序的简单查询可将常量 `LIMIT n` 转为 `TOP (n)`。单表查询中，文本列、字符串常量及两项文本 `COALESCE` 之间的简单 `||` 拼接可转为 Unicode 文本相加。分页、复合查询限行和类型不明的拼接需手动处理。
+
+固定消息的 `RAISE` 可生成 `THROW 50001`。对于直接写入后无条件报错的过程，生成的脚本会开启独立事务，先回滚再报错，请在已有事务之外调用。条件回滚、动态错误消息和复杂事务需人工复核。详见[双向转换案例](PROCEDURE-ROUNDTRIP.zh-CN.md)。
+
 过程中的 `IF … ELSE`、`RETURN` 和运行时才能确定的变量赋值，会写成 `IF 条件;`、`ELSE;`、`END IF;`、`RETURN;`、`SET @a = 值;` 和 `SET (@a, @b) = SELECT …;`。这些语句由 DataPie 执行，其他 SQLite 工具和旧版 DataPie 不能运行；整个过程仍在一个事务中，出错或取消时全部撤销。包含这些语句的过程暂不能转换回 SQL Server。
 
 ### Database migration：SQLite → SQL Server

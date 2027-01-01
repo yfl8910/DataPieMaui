@@ -436,7 +436,12 @@ internal static class ConversionChecks
             Run("Upsert", "1中文字 2x", Id(2L), new SQLiteParameter("@s", "x")); Run("Upsert", "1中文字 2b 3x /new", Id(3L), new SQLiteParameter("@s", "x"));
             Run("Read", "1中文字 2b /中文12,2026-01-05 00:00:00 /13", Id(1L)); Run("Read", "1中文字 2b /b2 /2", Id(2L)); Run("Read", "1中文字 2b /none5 /2", Id(9L));
             Run("Stop", "1中文字 2b /stop"); Run("Stop", "1中文字 /big", Id(2L)); Run("Stop", "1中文字 2b /small", Id(1L));
-            Run("Total", "1中文字 2b /end"); Run("Loop", "1中文字 2b /start");
+            foreach (var partial in new[] { "Total", "Loop" })
+            {
+                try { Run(partial, ""); throw new Exception("Partial write was allowed"); }
+                catch (InvalidInputException error) when (error.Message.Contains("Writes blocked")) { }
+                Check(Rows("SELECT COUNT(*) FROM L; SELECT COUNT(*) FROM T") == "0 2", "Partial procedure changed rows");
+            }
 
             // The script can be edited, but only with complete IF statements.
             var target = access.ShowDbSchema().DefinitionObjects.Single(item => item.Kind == "Procedure" && item.Name == "Stop");

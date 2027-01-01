@@ -40,6 +40,7 @@ Console.WriteLine(SQLiteProcedures.ExecuteScalar<long>(db, "Quote", input)); // 
 - 已加载的过程可用 `ExecuteResult` 或 `ExecuteScalar<T>`。新接口接受字典或具有公开属性的对象。原有 `Execute` 仍返回影响行数。
 - `OUTPUT` 和 `OUT` 可传初值。省略时使用默认值，没有默认值则为 NULL。输出字典的键不带 @，忽略大小写。SQL NULL 返回 C# null。
 - `RETURN 整数表达式;` 接受 32 位整数。普通结束或 `RETURN;` 时 ReturnCode 为 0，HasReturnCode 为 false。非零状态码也会正常提交。要撤销修改请使用 RAISE。
+- 当前源码会在执行前阻止含写入语句且带 `-- UNSUPPORTED:` 迁移注释的过程。请补全遗漏的逻辑后再清除标记。只读过程仍可运行。
 - `ExecuteScalar<T>` 读取第一个结果集的首行首列，空集或 NULL 返回 default(T)。后续语句继续执行，转换失败会撤销本次修改。需要区分 0 和 NULL 时使用可空类型。
 - `DECIMAL(p,s)` 和 `NUMERIC(p,s)` 要求 1 ≤ p ≤ 38，0 ≤ s ≤ p。绑定及赋值时先四舍五入（中点远离零），再检查整数位。实际范围受 .NET decimal 限制。SQLite REAL 运算仍有浮点误差，精确金额宜用整数分并检查范围。
 - 多人编辑时先保存 Load 返回的 Definition，再将它传给 Alter、Drop 或 RenameIfUnchanged。定义已变则收到 DP3003。

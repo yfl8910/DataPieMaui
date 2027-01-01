@@ -144,6 +144,9 @@ internal static partial class ProcedureRuntime
         Func<DbDataReader, int, object>? storedValue = null, ExecutionOutput? output = null)
     {
         var steps = script.Steps;
+        if (script.Metadata.Warnings.Count != 0 && !script.OnlyReads)
+            throw new InvalidInputException("Writes blocked in a partially converted procedure. Correct the skipped statements before running it.",
+                "部分转换的过程包含写入操作，已阻止执行。请先补全未转换的语句并清除相应的未转换标记。");
         var variables = bound.ToDictionary(variable => variable.ParameterName,
             variable => (variable.DbType, variable.Value), StringComparer.OrdinalIgnoreCase);
         var declared = script.Metadata.Parameters.Concat(script.Metadata.Locals).ToDictionary(variable => variable.Name, StringComparer.OrdinalIgnoreCase);

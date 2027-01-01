@@ -41,6 +41,15 @@ internal sealed partial class SQLiteExpressionConversion
         {
             case "CAST": return ConvertCast(raw);
             case "CONVERT": return ConvertConvert(raw);
+            case "TRY_CONVERT" when raw is [[var type], _] && type.Equals("DATETIME2", StringComparison.OrdinalIgnoreCase):
+            {
+                var input = ReadAll(raw[1]);
+                if (input.IsDate || input.Kind == ValueKind.Null) return input;
+                if (input.Constant is { } literal && Regex.IsMatch(literal, @"^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?)?$"))
+                    return DateTime.TryParseExact(literal, ConstantFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                        ? Constant(date) : new Value("NULL", ValueKind.Null);
+                throw new NotSupportedException("TRY_CONVERT requires a typed date or an ISO date literal.");
+            }
             case "DATEADD": Expect(3, 3); return StartOfUnit(raw) ?? AddDate(raw[0], ReadAll(raw[1]), ReadAll(raw[2]));
             case "DATEDIFF": Expect(3, 3); return DateDifference(raw[0], ReadAll(raw[1]), ReadAll(raw[2]));
             case "DATEPART": Expect(2, 2); return DatePart(raw[0], ReadAll(raw[1]));

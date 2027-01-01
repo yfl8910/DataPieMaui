@@ -1,6 +1,7 @@
 using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -133,13 +134,71 @@ internal static class SQLiteToTSql
         return true;
     }
 
-    internal static string Body(string sql, IReadOnlyCollection<string> parameters, Action? joinedUpdate = null)
+    private static void ConvertLimit(List<string> tokens)
+    {
+        int end = tokens.Count - 2;
+        if (end < 5 || !tokens[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase) ||
+            !tokens[end].Equals("LIMIT", StringComparison.OrdinalIgnoreCase) ||
+            !long.TryParse(tokens[^1], NumberStyles.None, CultureInfo.InvariantCulture, out _)) return;
+        bool ordered = false;
+        int depth = 0;
+        for (int i = 1; i < end; i++)
+        {
+            if (tokens[i] == "(") depth++;
+            if (tokens[i] == ")") depth--;
+            if (depth != 0) continue;
+            string word = tokens[i].ToUpperInvariant();
+            if (word is "UNION" or "INTERSECT" or "EXCEPT" or "OFFSET" or ";") return;
+            if (word == "ORDER" && tokens[i + 1].Equals("BY", StringComparison.OrdinalIgnoreCase)) ordered = true;
+        }
+        if (!ordered || depth != 0) return;
+        string count = tokens[^1];
+        tokens.RemoveRange(end, 2);
+        tokens.Insert(tokens[1].ToUpperInvariant() is "DISTINCT" or "ALL" ? 2 : 1, $"TOP ({count})");
+    }
+
+    // Restrict + to a single projection of known text operands. Do not change
+    // precedence in arithmetic or use CONCAT, which treats NULL as an empty string.
+    private static void ConvertTextProjection(DbConnection db, List<string> tokens)
+    {
+        if (!tokens[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase)) return;
+        int from = tokens.FindIndex(t => t.Equals("FROM", StringComparison.OrdinalIgnoreCase));
+        if (from < 4 || from + 1 >= tokens.Count || tokens.Skip(from + 2).Any(t =>
+            t.ToUpperInvariant() is "JOIN" or "FROM" or "," or "UNION" or "EXCEPT" or "INTERSECT" or "||")) return;
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT name, type FROM pragma_table_info(@table)";
+        var table = cmd.CreateParameter();
+        table.ParameterName = "@table"; table.Value = Name(tokens[from + 1]); cmd.Parameters.Add(table);
+        using var reader = cmd.ExecuteReader();
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+            if (Regex.IsMatch(reader.GetString(1), @"^(?:TEXT|N?VARCHAR|N?CHAR)(?:\s*\(\d+\))?$", RegexOptions.IgnoreCase))
+                columns.Add(reader.GetString(0));
+        bool Text(string token) => token.StartsWith("'") || columns.Contains(Name(token));
+        var parts = new List<string>();
+        for (int i = 1; i < from;)
+        {
+            int start = i;
+            if (i + 5 < from && tokens[i].Equals("COALESCE", StringComparison.OrdinalIgnoreCase) &&
+                tokens[i+1] == "(" && Text(tokens[i+2]) && tokens[i+3] == "," && Text(tokens[i+4]) && tokens[i+5] == ")")
+                i += 6;
+            else if (Text(tokens[i])) i++;
+            else return;
+            parts.Add("CAST(" + Rewrite(tokens.GetRange(start, i - start)) + " AS NVARCHAR(MAX))");
+            if (i < from && (tokens[i++] != "||" || i == from)) return;
+        }
+        tokens.RemoveRange(1, from - 1);
+        tokens.Insert(1, string.Join(" + ", parts));
+    }
+
+    internal static string Body(string sql, IReadOnlyCollection<string> parameters, Action? joinedUpdate = null, DbConnection? db = null)
     {
         var tokens = Tokens(sql);
         // SQL Server usually ignores the case anyway.
         for (int i = tokens.Count - 2; i >= 0; i--) if (tokens[i].Equals("COLLATE", StringComparison.OrdinalIgnoreCase) && tokens[i + 1].Equals("NOCASE", StringComparison.OrdinalIgnoreCase)) tokens.RemoveRange(i, 2);
         // Bytes, such as a unique identifier.
         for (int i = tokens.Count - 2; i >= 0; i--) if (tokens[i].Equals("X", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(tokens[i + 1], "^'[0-9A-Fa-f]*'$")) { tokens[i] = "0x" + tokens[i + 1].Trim('\''); tokens.RemoveAt(i + 1); }
+        if (tokens.Contains("LIMIT", StringComparer.OrdinalIgnoreCase)) ConvertLimit(tokens);
         if (tokens.Any(ForbiddenTokens.Contains)) throw new NotSupportedException("SQLite statement options, DDL or transaction commands require manual conversion.");
         foreach (var token in tokens.Where(t => t.StartsWith("@"))) if (!parameters.Contains(token, StringComparer.OrdinalIgnoreCase)) throw new NotSupportedException("Parameter metadata missing for " + token);
         string? statement = null;
@@ -157,6 +216,7 @@ internal static class SQLiteToTSql
             if ((tokens[i].Equals("INSERT", StringComparison.OrdinalIgnoreCase) || tokens[i].Equals("UPDATE", StringComparison.OrdinalIgnoreCase)) && i + 1 < tokens.Count && tokens[i + 1].Equals("OR", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("SQLite conflict handling requires manual conversion.");
             if (tokens[i].Equals("UPDATE", StringComparison.OrdinalIgnoreCase) && i + 3 < tokens.Count && tokens[i + 2].Equals("AS", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("Aliased SQLite UPDATE requires manual conversion.");
         }
+        if (db != null && tokens.Contains("||")) ConvertTextProjection(db, tokens);
         return Rewrite(tokens);
     }
 }

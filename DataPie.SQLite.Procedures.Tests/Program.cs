@@ -25,6 +25,13 @@ static void Check(DbConnection db)
     command.CommandText = "SELECT COUNT(*) FROM items";
     long Count() => Convert.ToInt64(command.ExecuteScalar());
 
+    var partial = SQLiteProcedure.Parse("AS SELECT 1; WITH source AS (SELECT 2 AS id) INSERT INTO items SELECT id FROM source;\n-- UNSUPPORTED: THROW");
+    bool emitted = false;
+    Expect<InvalidInputException>(() => partial.Execute(db, read: _ => emitted = true));
+    if (emitted || Count() != 0) throw new Exception("A partial procedure ran before the write guard.");
+    SQLiteProcedure.Parse("AS -- UNSUPPORTED: missing query\nSELECT 1;").Execute(db);
+    SQLiteProcedure.Parse("AS DELETE FROM items WHERE '-- UNSUPPORTED: literal' = 'x';").Execute(db);
+
     var procedure = SQLiteProcedure.Parse("""
         @amount DECIMAL, @id INT = 1 AS
         DECLARE @next INT;

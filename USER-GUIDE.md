@@ -359,6 +359,12 @@ Procedures that were converted completely or in part are saved in the new databa
 
 SQLite → SQL Server translates the current text of the procedures, including edits. Those that were only partly converted, or use unsupported syntax, are skipped and reported.
 
+**A partially converted procedure with remaining writes is blocked before its first statement.** Find `-- UNSUPPORTED:` in the definition, restore the missing logic from the original procedure, then remove the corresponding markers and test the corrected definition. Read-only partial procedures can still run and may return incomplete results.
+
+Export converts a constant `LIMIT n` on a simple ordered query to `TOP (n)`. A single-table text projection can join text columns, string literals and two-argument text `COALESCE` expressions with `||`. The exporter uses Unicode string addition. Review pagination, compound limits and operands of unknown type manually.
+
+A literal `RAISE` can become `THROW 50001`. Straight-line writes followed by an unconditional error use a standalone transaction that rolls back before throwing. Call this generated procedure outside any existing transaction. Conditional rollback, dynamic messages and complex transactions need manual review.
+
 ### Database migration: SQLite → SQL Server
 
 Connect to SQLite, select **Database migration → SQLite → SQL Server**, and choose a `.sql` destination. The export reads schema metadata and samples up to 1,000 returned rows per table for text column lengths and generates SQL Server table columns, primary keys, AUTOINCREMENT identity columns, indexes, supported foreign keys and simple views under dbo. It does not copy rows, connect to SQL Server, execute DDL, drop target tables or modify the source database.

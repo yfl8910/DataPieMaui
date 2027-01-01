@@ -56,7 +56,7 @@ internal static partial class SQLiteProcedureScripts
         return result;
     }
 
-    private sealed class BodyConverter(List<List<string>> statements, Variables variables, HashSet<string> objects, DbSchema schema)
+    private sealed class BodyConverter(List<List<string>> statements, Variables variables, HashSet<string> objects, DbSchema schema, bool allowRaise)
     {
         private readonly List<string> result = new();
         private int at, depth;
@@ -120,6 +120,10 @@ internal static partial class SQLiteProcedureScripts
                     return;
                 // Messages are not shown for SQLite scripts.
                 case "PRINT": at++; return;
+                case "THROW" when allowRaise && IsLiteralThrow(statement):
+                    result.Add("RAISE " + statement[3]);
+                    at++;
+                    return;
                 case "BEGIN" or "END" or "ELSE" or "WHILE" or "GOTO" or "THROW" or "RAISERROR": throw new UnsupportedFlowException();
             }
             at++;

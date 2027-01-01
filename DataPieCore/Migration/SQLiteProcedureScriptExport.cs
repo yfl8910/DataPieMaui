@@ -33,7 +33,9 @@ internal static partial class SQLiteProcedureScripts
             try
             {
                 string text = ProcedureRuntime.WriteText(metadata, ConvertScript(connection, proc.CreateSql, metadata, objects, schema));
-                Parse(text);
+                var script = Parse(text);
+                if (metadata.Warnings.Count != 0 && !script.OnlyReads)
+                    metadata.Warnings.Add("Execution blocked until skipped statements in this write procedure are corrected.");
                 string? note = metadata.Warnings.Count > 0 ? string.Join(" | ", metadata.Warnings) : null;
                 converted.Add(new(UniqueName(counts[proc.Name] == 1 ? proc.Name : source, usedNames), text, note, source, default, 0));
                 if (note != null) issues.Add(new(MigrationKind.Procedure, source, MigrationOutcome.Partial, metadata.Warnings.ToArray(), metadata.SkippedParts));
@@ -77,7 +79,7 @@ internal static partial class SQLiteProcedureScripts
         for (int i = 0; i < statements.Count; i++)
         {
             if (IsSkipped(statements[i])) continue;
-            if (statements[i] is "ELSE" or "END IF" or "RETURN") continue;
+            if (statements[i] is "ELSE" or "END IF" or "RETURN" || statements[i].StartsWith("RAISE ", StringComparison.Ordinal)) continue;
             string? sql = !IsFlow(statements[i]) ? null : ReadSteps(statements[i] + (statements[i].StartsWith("IF ", StringComparison.Ordinal) ? "; END IF" : ""))[0].Sql;
             try
             {

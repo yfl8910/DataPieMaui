@@ -59,7 +59,9 @@ internal static partial class ProcedureRuntime
         }
         string body = text[bodyStart..];
         // A copy of a partly converted procedure stays marked.
-        if (body.Contains("-- UNSUPPORTED: ", StringComparison.Ordinal)) metadata.Warnings.Add("Unsupported statements were skipped");
+        if (body.Contains("-- UNSUPPORTED:", StringComparison.Ordinal) &&
+            Tokens.Matches(body).Any(m => m.Value.StartsWith("-- UNSUPPORTED:", StringComparison.Ordinal)))
+            metadata.Warnings.Add("Unsupported statements were skipped");
         return new Script(metadata, body, text.AsSpan(0, bodyStart).Count('\n') + 1);
     }
 

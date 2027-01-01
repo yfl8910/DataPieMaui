@@ -17,6 +17,7 @@ int passed = 0;
     ("DataTransfer", () => DataTransferChecks.Run(root, Test)),
     ("Connection", () => ConnectionChecks.Run(root, Test)),
     ("Conversion", () => ConversionChecks.Run(root, Test)),
+    ("ProcedureRoundTrip", () => ProcedureRoundTripChecks.Run(Test)),
     ("SqlCipher", () => SqlCipherChecks.Run(root, Test)),
     ("DefinitionEdit", () => DefinitionEditChecks.Run(Test)),
     ("NewDefinition", () => NewDefinitionChecks.Run(root, Test)),
