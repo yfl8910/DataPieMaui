@@ -3,6 +3,8 @@ using DataPie.SQLite.Procedures;
 using Microsoft.Data.Sqlite;
 using System.Data.SQLite;
 
+if (args.Contains("--benchmark")) { Benchmarks.Run(); return; }
+if (args is ["--previous-package", var package]) { CompatibilityChecks.Run(package); return; }
 Check(new SqliteConnection("Data Source=:memory:"));
 Check(new SQLiteConnection("Data Source=:memory:"));
 
@@ -65,5 +67,6 @@ static void Check(DbConnection db)
     StorageChecks.Names(db);
     StorageChecks.Files(db);
     ResultChecks.RunAll(db);
+    TransferChecks.RunAll(db);
     Console.WriteLine($"{db.GetType().FullName} passed");
 }

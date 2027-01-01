@@ -2,6 +2,7 @@ using static DataPie.SQLite.Procedures.ProcedureRuntime;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Linq;
 using DBUtil;
 
@@ -60,7 +61,7 @@ internal static partial class SQLiteProcedureScripts
         private readonly List<string> result = new();
         private int at, depth;
         // Once a value depends on what the script does, later values are also computed while it runs.
-        private bool running, ended;
+        private bool running = variables.Metadata.Parameters.Any(p => p.IsOutput), ended;
 
         private List<string> Warnings => variables.Metadata.Warnings;
         private string Verb => at < statements.Count ? statements[at][0].ToUpperInvariant() : "";
@@ -102,7 +103,20 @@ internal static partial class SQLiteProcedureScripts
                     return;
                 case "RETURN":
                     at++;
-                    if (depth == 0) ended = true; else result.Add("RETURN");
+                    if (statement.Count == 1) result.Add("RETURN");
+                    else
+                    {
+                        var value = statement.Skip(1).ToList();
+                        while (value.Count >= 3 && value[0] == "(" && value[^1] == ")")
+                            value = value.GetRange(1, value.Count - 2);
+                        if (value.Count == 1 && variables.FindAvailable(value[0])?.Type == DbType.Int64)
+                            result.Add("RETURN " + variables.Use(value[0]));
+                        else if ((value.Count == 1 || value.Count == 2 && value[0] is "+" or "-") &&
+                            int.TryParse(string.Concat(value), NumberStyles.Integer, CultureInfo.InvariantCulture, out int code))
+                            result.Add("RETURN " + code.ToString(CultureInfo.InvariantCulture));
+                        else throw new NotSupportedException("Unsupported RETURN expression: " + string.Join(" ", value));
+                    }
+                    if (depth == 0) ended = true;
                     return;
                 // Messages are not shown for SQLite scripts.
                 case "PRINT": at++; return;

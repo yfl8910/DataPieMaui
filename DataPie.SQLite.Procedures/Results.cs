@@ -3,6 +3,8 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Data;
 
 namespace DataPie.SQLite.Procedures;
 
@@ -22,15 +24,20 @@ internal sealed class ExecutionOutput
 
 public sealed partial class SQLiteProcedure
 {
+    // Keep metadata only, never the object's values or a database connection.
+    private static readonly ConditionalWeakTable<Type, PropertyInfo[]> Properties = new();
     private static IReadOnlyDictionary<string, object?>? Arguments(object? parameters)
     {
         if (parameters is null) return null;
         if (parameters is IReadOnlyDictionary<string, object?> map) return map;
         if (parameters is System.Collections.IDictionary dictionary)
             return dictionary.Keys.Cast<string>().ToDictionary(key => key, key => dictionary[key]);
-        var properties = parameters.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0);
-        return properties.ToDictionary(p => p.Name, p => p.GetValue(parameters));
+        var properties = Properties.GetValue(parameters.GetType(), static type =>
+            type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                .Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0).ToArray());
+        var values = new Dictionary<string, object?>(properties.Length);
+        foreach (var property in properties) values.Add(property.Name, property.GetValue(parameters));
+        return values;
     }
 
     /// <summary>Runs all statements up to RETURN. Accepts a dictionary or an object with named properties.</summary>
@@ -64,9 +71,17 @@ public sealed partial class SQLiteProcedure
             var type = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
             try
             {
-                object value = reader.GetValue(0);
-                if (type == typeof(decimal) && value is double d) value = ProcedureRuntime.ToDecimal(d);
+                object value = type == typeof(object) ? reader.GetValue(0) : ProcedureRuntime.StoredValue(reader, 0);
+                DbType? target = type == typeof(Guid) ? DbType.Guid :
+                    type == typeof(DateTime) || type == typeof(DateOnly) ? DbType.DateTime :
+                    type == typeof(decimal) ? DbType.Decimal :
+                    type == typeof(double) || type == typeof(float) ? DbType.Double :
+                    Type.GetTypeCode(type) is >= TypeCode.SByte and <= TypeCode.UInt32 || type == typeof(long) ? DbType.Int64 : null;
+                if (target != null && !(target == DbType.Int64 && value is long) && !(target == DbType.Decimal && value is decimal))
+                    value = ProcedureRuntime.ToDeclared(value, new() { Name = "scalar", Type = target.Value });
+                if (type == typeof(DateOnly)) value = DateOnly.FromDateTime((DateTime)value);
                 result = value is T typed ? typed : (T)Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
+                if (result is float f && !float.IsFinite(f)) throw new OverflowException();
             }
             catch (Exception e) when (e is FormatException or InvalidCastException or OverflowException)
             {

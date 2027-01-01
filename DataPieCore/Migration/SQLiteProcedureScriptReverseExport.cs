@@ -17,13 +17,13 @@ internal static partial class SQLiteProcedureScripts
             string name = stored.Name;
             try
             {
-                var script = Parse(stored.Definition); var metadata = script.Metadata;
+                var script = Parse(DataPie.SQLite.Procedures.ProcedureStorage.Known(stored).Definition); var metadata = script.Metadata;
                 if (stored.Note != null || metadata.Warnings.Count > 0) throw new NotSupportedException("Failed or partial conversion metadata.");
                 var variables = metadata.Parameters.Concat(metadata.Locals).ToList();
                 var names = variables.Select(p => p.Name).ToArray();
                 var assignments = LeadingAssignments(script, names, out int first);
-                string body = SQLiteToTSql.Body(string.Join(";\n", script.Steps.Skip(first).Select(StatementText)), names);
-                if (string.IsNullOrWhiteSpace(body)) throw new NotSupportedException("Empty procedure body.");
+                string body = string.Join("\n", script.Steps.Skip(first).Select(step => StatementText(step, names)));
+                if (assignments.Count == 0 && string.IsNullOrWhiteSpace(body)) throw new NotSupportedException("Empty procedure body.");
                 var declarations = new List<string>();
                 string clock = "@__DataPieNow";
                 while (variables.Any(v => v.Name.Equals(clock, StringComparison.OrdinalIgnoreCase))) clock += "_";
@@ -46,7 +46,20 @@ internal static partial class SQLiteProcedureScripts
         return result;
     }
 
-    private static string StatementText(Step step) => step.Kind == StepKind.Sql ? step.Sql! : throw new NotSupportedException("Only SELECT, INSERT, UPDATE, DELETE and WITH statements are supported.");
+    private static string StatementText(Step step, string[] names)
+    {
+        string Expression() => SQLiteToTSql.Body(step.Sql!, names)["SELECT ".Length..];
+        return step.Kind switch
+        {
+            StepKind.Sql => SQLiteToTSql.Body(step.Sql!, names) + ";",
+            StepKind.Return => step.Sql == null ? "RETURN;" : "RETURN " + Expression() + ";",
+            StepKind.Set => "SET " + step.Targets[0] + " = " + Expression() + ";",
+            StepKind.If => "IF (" + Expression() + ") = 1 BEGIN",
+            StepKind.Else => "END ELSE BEGIN",
+            StepKind.EndIf => "END",
+            _ => throw new NotSupportedException($"Manual conversion required for {step.Kind}.")
+        };
+    }
 
     // IF …; SET @name = …; END IF; before the first SQL statement. Conversions from SQL Server write these for a value that depends on a condition.
     private static List<string> LeadingAssignments(Script script, string[] names, out int first)

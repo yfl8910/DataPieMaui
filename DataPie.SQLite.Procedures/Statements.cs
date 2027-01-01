@@ -53,18 +53,18 @@ internal static partial class ProcedureRuntime
     }
 
     /// <summary>Allows only the statements that a script can contain.</summary>
-    internal static void CheckProcedureStatements(string sql)
+    private static void CheckProcedureStatements(List<List<string>> statements)
     {
-        var statements = Statements(sql);
         // Before the steps are read, because these words would cause a less helpful message.
         foreach (string word in statements.Select(statement => statement[0].ToUpperInvariant()))
         {
             if (word == "DECLARE") throw new InvalidInputException("Put all DECLARE statements directly after AS.", "请把 DECLARE 语句都放在 AS 后面、其他语句之前。");
             if (word == "BEGIN") throw new InvalidInputException("BEGIN and END are not needed. Write IF condition; … ELSE; … END IF; instead.", "不需要 BEGIN 和 END。条件请写成 IF 条件; … ELSE; … END IF;。");
         }
-        foreach (var (statement, step) in statements.Zip(ReadSteps(sql)))
-        {
-            if (step.Kind != StepKind.Sql) continue;
+    }
+
+    private static void CheckSqlStatement(List<string> statement)
+    {
             if (AssignedVariables(statement) is { Count: > 0 } names)
             {
                 string list = string.Join(", ", names);
@@ -72,7 +72,6 @@ internal static partial class ProcedureRuntime
             }
             if (statement[0].ToUpperInvariant() is not ("SELECT" or "INSERT" or "UPDATE" or "DELETE" or "REPLACE" or "WITH"))
                 throw new InvalidInputException("Scripts support SELECT, INSERT, UPDATE, DELETE and WITH statements, and SET, IF, ELSE, END IF, RAISE and RETURN. Schema, transaction and connection commands are not allowed.", "脚本只支持 SELECT、INSERT、UPDATE、DELETE 和 WITH 语句，以及 SET、IF、ELSE、END IF、RAISE 和 RETURN，不能包含修改结构、事务或连接的命令。");
-        }
     }
 
     /// <summary>The variables that a query would set in SQL Server: SELECT @a = …, @b = …. A comparison can be written in parentheses.</summary>
@@ -100,12 +99,22 @@ internal static partial class ProcedureRuntime
     }
 
 
-    internal static HashSet<string> CheckVariables(Script script)
+    // Review may show an incomplete draft. Check the cached finding when saving or loading it.
+    private static string? UnknownVariable(Metadata metadata, List<List<string>> statements)
     {
-        var parameters = script.Metadata.Parameters.Concat(script.Metadata.Locals).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var token in Statements(script.Sql).SelectMany(s => s))
+        var parameters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in metadata.Parameters) parameters.Add(p.Name);
+        foreach (var p in metadata.Locals) parameters.Add(p.Name);
+        foreach (var statement in statements)
+        foreach (var token in statement)
             if (token[0] is '@' or ':' or '$' or '?' && (!parameters.Contains(token) || token[0] != '@'))
-                throw new InvalidInputException("Unknown parameter or variable: " + token + ". Add it before AS, or with DECLARE after AS.", "没有参数或变量 " + token + "。请在 AS 前面添加参数，或在 AS 后面用 DECLARE 声明变量。") { Code = "DP1002" };
-        return parameters;
+                return token;
+        return null;
+    }
+
+    internal static void CheckVariables(Script script)
+    {
+        if (script.Metadata.UnknownVariable is { } token)
+            throw new InvalidInputException("Unknown parameter or variable: " + token + ". Add it before AS, or with DECLARE after AS.", "没有参数或变量 " + token + "。请在 AS 前面添加参数，或在 AS 后面用 DECLARE 声明变量。") { Code = "DP1002" };
     }
 }

@@ -36,7 +36,7 @@ internal static partial class SQLiteProcedureScripts
         Metadata? metadata = null;
         try { metadata = Parse(stored.Definition).Metadata; }
         catch (InvalidInputException) { /* The list shows it all the same. Its definition says more. */ }
-        return new Proc { Name = stored.Name, HasParameters = metadata?.Parameters.Count > 0, ScriptWarning = stored.Note ?? string.Join(" | ", metadata?.Warnings ?? []) };
+        return new Proc { Name = stored.Name, HasParameters = metadata?.Parameters.Any(p => !p.IsOutput) == true, ScriptWarning = stored.Note ?? string.Join(" | ", metadata?.Warnings ?? []) };
     }).ToList();
 
     internal static List<ProcedureStorage.Stored> ReadAll(DbConnection db) => ProcedureStorage.Exists(db) ? ProcedureStorage.Read(db) : ReadFiles(db).Found;

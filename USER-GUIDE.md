@@ -83,7 +83,8 @@ SELECT * FROM Products;
 
 - Parameters come before `AS`; without parameters, start with `AS`. Types are `INTEGER`, `REAL`, `DECIMAL`, `TEXT`, `DATETIME`, `BIT` and `BLOB`, or SQL Server types such as `nvarchar(50)`, which cut values to their size. Default values must be constants.
 - Variables are declared with `DECLARE`, after `AS` and before all other statements. Later, set them with `SET @name = …;` or `SET (@a, @b) = SELECT …;`. `SELECT @name = …`, as in SQL Server, is refused: SQLite would only compare the values.
-- `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `IF … ELSE … END IF` and `RETURN` can be used. Each statement ends with a semicolon, also `IF condition`, `ELSE` and `END IF`. Loops, output parameters, creating tables and calling other procedures are not supported.
+- `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `IF … ELSE … END IF` and `RETURN` can be used. End each statement with a semicolon, including `IF condition`, `ELSE` and `END IF`. Loops, creating tables and calling other procedures are unsupported.
+- SQLite procedures with only `OUTPUT` or `OUT` parameters can run in a batch with default values or NULL. The report shows the outputs and any explicit integer return code. A nonzero code does not roll back changes. Use `RAISE` to fail the procedure.
 - A procedure runs in one transaction. If it fails or is canceled, nothing is changed.
 - Procedures are saved in the database file, so a backup, copy, move or new file name keeps them. Those that version 3.1 converted are in the folder `StoredProcedures` beside the database and can still be used. **Save in the database** on the **Stored procedures** page, or the first procedure that you create, edit or delete, saves all of them in the database. The files stay as they are and are no longer used. Version 3.1 does not see later changes.
 

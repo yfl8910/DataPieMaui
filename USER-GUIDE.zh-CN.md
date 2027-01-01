@@ -83,7 +83,8 @@ SELECT * FROM 产品;
 
 - 参数写在 `AS` 前面，没有参数时直接以 `AS` 开头。类型可用 `INTEGER`、`REAL`、`DECIMAL`、`TEXT`、`DATETIME`、`BIT`、`BLOB`，也可用 `nvarchar(50)` 等 SQL Server 类型，写了长度的会按长度截断。默认值只能是固定值。
 - 变量用 `DECLARE` 声明，放在 `AS` 后面、其他语句之前；之后可用 `SET @变量 = …;` 或 `SET (@a, @b) = SELECT …;` 赋值。不能用 SQL Server 的 `SELECT @变量 = …` 写法，SQLite 会把它当成比较，保存时会提示改写。
-- 可以使用 `SELECT`、`INSERT`、`UPDATE`、`DELETE`、`WITH`、`IF … ELSE … END IF` 和 `RETURN`。每条语句都以分号结尾，`IF 条件`、`ELSE` 和 `END IF` 也一样。不支持循环、输出参数、建表和调用其他存储过程。
+- 可以使用 `SELECT`、`INSERT`、`UPDATE`、`DELETE`、`WITH`、`IF … ELSE … END IF` 和 `RETURN`。每条语句都以分号结尾，`IF 条件`、`ELSE` 和 `END IF` 也一样。不支持循环、建表和调用其他存储过程。
+- 仅含 `OUTPUT` 或 `OUT` 参数的 SQLite 过程可批量运行，初值采用默认值或 NULL。结果报告显示输出参数和显式返回的整数状态码。非零状态码不会撤销修改，失败时请用 `RAISE`。
 - 整个过程在一个事务中运行，失败或取消时不会修改任何数据。
 - 存储过程保存在数据库文件中，备份、复制、移动或改名时会一起带走。3.1 版转换得到的存储过程原来在数据库旁的 `StoredProcedures` 文件夹中，仍可直接使用；在 **存储过程** 页点击 **存入数据库**，或第一次新建、编辑、删除存储过程时，会全部存入数据库。原文件保留不变，之后不再使用。3.1 版看不到存入之后的修改。
 

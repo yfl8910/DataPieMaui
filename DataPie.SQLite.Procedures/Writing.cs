@@ -9,7 +9,8 @@ internal static partial class ProcedureRuntime
     /// <summary>Writes the complete text of a procedure that was converted: its parameters and variables, and the statements. <see cref="ParseText"/> reads it.</summary>
     internal static string WriteText(Metadata metadata, string sql)
     {
-        var text = new StringBuilder(string.Join(",\n", metadata.Parameters.Select(p => "    " + p.Name + " " + TypeText(p) + (p.HasDefault ? " = " + LiteralText(p) : ""))));
+        var text = new StringBuilder(string.Join(",\n", metadata.Parameters.Select(p => "    " + p.Name + " " + TypeText(p)
+            + (p.HasDefault ? " = " + LiteralText(p) : "") + (p.IsOutput ? " OUTPUT" : ""))));
         if (text.Length > 0) text.Append('\n');
         text.Append("AS\n");
         var later = new StringBuilder();

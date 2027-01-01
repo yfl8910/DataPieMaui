@@ -29,6 +29,7 @@ internal static partial class ProcedureRuntime
 
     internal sealed class Metadata
     {
+        internal string? UnknownVariable { get; set; }
         /// <summary>The number of statements that were left out. Only known during the conversion.</summary>
         public int SkippedParts { get; set; }
         public List<string> Warnings { get; } = [];
@@ -51,18 +52,17 @@ internal static partial class ProcedureRuntime
     /// <summary>The parameters and variables of a procedure, and the statements that follow them.</summary>
     internal sealed class Script(Metadata metadata, string sql, int firstLine = 1)
     {
-        private List<Step>? steps;
         public Metadata Metadata => metadata;
         public string Sql => sql;
-        /// <summary>Read once, although a procedure may run many times.</summary>
-        public List<Step> Steps => steps ??= ReadSteps(sql);
+        public List<Step> Steps { get; } = ReadSteps(sql, metadata);
+        public int MinimumFormat => Metadata.Parameters.Any(p => p.IsOutput) ||
+            Steps.Any(s => s.Kind == StepKind.Return && s.Sql != null) ? 2 : 1;
         /// <summary>The line of the definition on which a statement starts.</summary>
         public int LineOf(Step step) => firstLine + sql.AsSpan(0, step.Start).Count('\n');
-        private bool? onlyReads;
-        public bool OnlyReads => onlyReads ??= Steps.All(step => step.Kind != StepKind.Sql || IsQuery(Statements(step.Sql!)[0]));
+        public bool OnlyReads => Steps.All(step => !step.Writes);
 
         // WITH can also start a change. Its own queries are in parentheses.
-        private static bool IsQuery(List<string> words)
+        internal static bool IsQuery(List<string> words)
         {
             int depth = 0;
             foreach (string word in words)

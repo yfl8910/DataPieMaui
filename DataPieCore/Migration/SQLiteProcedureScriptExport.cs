@@ -62,7 +62,7 @@ internal static partial class SQLiteProcedureScripts
         var statements = ConvertProcedure(definition, metadata, objects, schema);
         SkipStatementsThatDoNotCompile(connection, statements, metadata);
         var executable = statements.Where(statement => !IsSkipped(statement)).ToList();
-        if (executable.All(IsFlow)) throw new NotSupportedException(NothingLeft + " " + string.Join(" ", metadata.Warnings));
+        if (executable.All(IsControlOnly)) throw new NotSupportedException(NothingLeft + " " + string.Join(" ", metadata.Warnings));
         metadata.SkippedParts = statements.Count - executable.Count;
         RemoveUnusedVariables(executable, metadata);
         foreach (var variable in metadata.Parameters.Concat(metadata.Locals)) variable.Declared = DeclaredType(variable);
@@ -108,13 +108,16 @@ internal static partial class SQLiteProcedureScripts
         for (int i = metadata.Locals.Count - 1; i >= 0; i--)
             if (used.Contains(metadata.Locals[i].Name) && metadata.Locals[i].SourceVariable is { } source)
                 used.Add(source);
-        metadata.Parameters.RemoveAll(parameter => !used.Contains(parameter.Name));
+        metadata.Parameters.RemoveAll(parameter => !parameter.IsOutput && !used.Contains(parameter.Name));
         metadata.Locals.RemoveAll(local => !used.Contains(local.Name));
     }
 
     /// <summary>Whether DataPie carries out this statement itself, see <see cref="ReadSteps"/>.</summary>
-    private static bool IsFlow(string statement) => statement is "ELSE" or "END IF" or "RETURN" ||
-        statement.StartsWith("IF ", StringComparison.Ordinal) || statement.StartsWith("SET ", StringComparison.Ordinal);
+    private static bool IsFlow(string statement) => IsControlOnly(statement) ||
+        statement.StartsWith("RETURN ", StringComparison.Ordinal) || statement.StartsWith("SET ", StringComparison.Ordinal);
+
+    private static bool IsControlOnly(string statement) => statement is "ELSE" or "END IF" or "RETURN" ||
+        statement.StartsWith("IF ", StringComparison.Ordinal);
 
     private static IEnumerable<string> Indent(List<string> statements)
     {

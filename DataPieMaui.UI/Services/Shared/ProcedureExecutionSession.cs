@@ -12,7 +12,8 @@ public sealed class ProcedureParameterInput(ProcedureParameter parameter)
     public (string English, string Chinese) OmitText => Parameter.HasDefault == true
         ? ($"Default: {DefaultText}", $"默认值：{DefaultText}") : ("Omit (default if available)", "省略（如有默认值则使用）");
     internal string DefaultText => Parameter.DefaultText is not { } text ? "NULL" : Parameter.Type == System.Data.SqlDbType.NVarChar ? "\"" + text + "\"" : text;
-    public string Mode { get; set; } = parameter.Direction is System.Data.ParameterDirection.Output or System.Data.ParameterDirection.InputOutput ? "NULL" : parameter.HasDefault == true ? "Omit" : "Value";
+    public string Mode { get; set; } = parameter.HasDefault == true ? "Omit" :
+        parameter.Direction is System.Data.ParameterDirection.Output or System.Data.ParameterDirection.InputOutput ? "NULL" : "Value";
     public string Text { get; set; } = "";
 }
 

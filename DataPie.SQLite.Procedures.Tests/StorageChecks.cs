@@ -92,9 +92,11 @@ internal static class StorageChecks
         Same("Unsupported statements were skipped", SQLiteProcedures.List(db).Single().Note);
         SQLiteProcedures.Drop(db, "Find / 查询");
 
-        Run(db, "INSERT INTO _datapie_procedures VALUES('Newer', '?', NULL, NULL, '2026-01-01', 2)");
+        Run(db, "INSERT INTO _datapie_procedures VALUES('Newer', 'AS SELECT 1;', NULL, NULL, '2026-01-01', 3)");
         Same("Newer", SQLiteProcedures.List(db).Single().Name);
         Throws<InvalidInputException>(() => SQLiteProcedures.Load(db, "Newer"));
+        Throws<InvalidInputException>(() => SQLiteProcedures.Alter(db, "Newer", "AS SELECT 2;"));
+        Throws<InvalidInputException>(() => SQLiteProcedures.Drop(db, "Newer"));
 
         // A table of the user stays as it is.
         Run(db, "DROP TABLE _datapie_procedures; CREATE TABLE _datapie_procedures(name TEXT); INSERT INTO _datapie_procedures VALUES('mine')");

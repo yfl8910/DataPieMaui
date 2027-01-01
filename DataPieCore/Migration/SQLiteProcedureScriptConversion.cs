@@ -19,8 +19,10 @@ internal static partial class SQLiteProcedureScripts
             throw new NotSupportedException("Definition unavailable: permissions, encryption or CLR procedure.");
         var body = ReadBody(ReadDeclaration(SQLiteViewMigration.Tokenize(definition), metadata));
         var variables = new Variables(metadata, body);
-        var result = new BodyConverter(SplitStatements(ReadLeadingAssignments(body, variables)), variables, objects, schema).Convert();
-        if (result.All(IsFlow)) throw new NotSupportedException("Procedure has no supported SQL statements.");
+        // An OUTPUT assignment must update the original slot, never a renamed local.
+        var leading = metadata.Parameters.Any(p => p.IsOutput) ? ReadLeadingLocals(body, variables) : ReadLeadingAssignments(body, variables);
+        var result = new BodyConverter(SplitStatements(leading), variables, objects, schema).Convert();
+        if (result.All(IsControlOnly)) throw new NotSupportedException("Procedure has no supported SQL statements.");
         return result;
     }
 

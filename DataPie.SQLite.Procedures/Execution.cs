@@ -25,13 +25,15 @@ internal static partial class ProcedureRuntime
         /// <summary>Where its first word is in the script, and where it ends.</summary>
         public int Start { get; set; }
         public int End { get; set; }
+        public bool Writes { get; init; }
     }
 
-    internal static List<Step> ReadSteps(string script)
+    internal static List<Step> ReadSteps(string script, Metadata? declarations = null)
     {
         var steps = new List<Step>();
         var open = new Stack<Step>();
         var statements = Statements(script, out var ranges, out var offsets);
+        if (declarations != null) CheckProcedureStatements(statements);
         for (int i = 0; i < statements.Count; i++)
         {
             var tokens = statements[i];
@@ -67,12 +69,16 @@ internal static partial class ProcedureRuntime
                 case "RETURN":
                     step = new(StepKind.Return, tokens.Count == 1 ? null : "SELECT (" + Rest(1) + "\n)", []);
                     break;
-                default: step = new(StepKind.Sql, script[start..end], []); break;
+                default:
+                    if (declarations != null) CheckSqlStatement(tokens);
+                    step = new(StepKind.Sql, script[start..end], []) { Writes = !Script.IsQuery(tokens) };
+                    break;
             }
             (step.Start, step.End) = (offsets[i][0], end);
             steps.Add(step);
         }
         if (open.Count > 0) throw new InvalidInputException("IF without END IF; in the script.", "脚本中的 IF 缺少 END IF;。");
+        if (declarations != null) declarations.UnknownVariable = UnknownVariable(declarations, statements);
         return steps;
     }
 

@@ -152,6 +152,7 @@ public static class MigrationMessages
         ("Unsupported procedure option: {0}", "不支持过程选项 {0}"),
         ("Duplicate parameter", "参数名称重复"),
         ("Output parameter {0} is unavailable; statements using it are skipped", "不支持输出参数 {0}，用到它的语句已跳过"),
+        ("Unsupported RETURN expression: {0}", "暂不支持此 RETURN 表达式：{0}"),
         ("Invalid or duplicate local variable: {0}", "变量 {0} 的名称无效或重复"),
         ("Initializer offsets must be integer constants", "变量只能加减整数"),
         ("Initializer offset overflow", "变量加减的数字太大"),

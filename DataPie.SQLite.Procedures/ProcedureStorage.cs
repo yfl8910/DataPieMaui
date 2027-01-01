@@ -10,7 +10,7 @@ internal static class ProcedureStorage
     internal const string Table = "_datapie_procedures", History = "_datapie_procedure_history";
     /// <summary>How many earlier definitions are kept for each procedure.</summary>
     internal const int KeptDefinitions = 10;
-    private const int Format = 1;
+    internal const int Format = 2;
     private static readonly string[] Columns = ["name", "definition", "note", "source", "modified_at", "format"], HistoryColumns = ["id", "name", "definition", "replaced_at"];
 
     internal sealed record Stored(string Name, string Definition, string? Note, string? Source, DateTime ModifiedAt, long Format);
@@ -44,7 +44,7 @@ internal static class ProcedureStorage
         return Known(Read(db, transaction, name).SingleOrDefault() ?? throw new ProcedureNotFoundException(name));
     }
 
-    private static Stored Known(Stored found) => found.Format <= Format ? found
+    internal static Stored Known(Stored found) => found.Format is >= 1 and <= Format ? found
         : throw new InvalidInputException($"{found.Name} was saved by a newer version of DataPie. Update to use it.", $"{found.Name} 由更新版本的 DataPie 保存，请升级后再使用。");
 
     /// <summary>Checks saved procedures against the tables that exist now. Returns those that would fail.</summary>
@@ -62,8 +62,9 @@ internal static class ProcedureStorage
         CheckName(name);
         CreateTables(db, inside);
         if (Read(db, inside, name).Count > 0) throw Exists(name);
-        Check(db, ProcedureRuntime.ParseText(definition), inside);
-        Insert(db, inside, name, definition, null, null);
+        var script = ProcedureRuntime.ParseText(definition);
+        Check(db, script, inside);
+        Insert(db, inside, name, definition, Note(script), null, script.MinimumFormat);
     });
 
     /// <summary>Saves converted procedures in a new database. Their names may be longer than those of new ones.
@@ -71,7 +72,9 @@ internal static class ProcedureStorage
     internal static void Save(DbConnection db, IEnumerable<Stored> procedures, DbTransaction? transaction = null) => Write(db, transaction, inside =>
     {
         CreateTables(db, inside);
-        foreach (var procedure in procedures) Insert(db, inside, procedure.Name, procedure.Definition, procedure.Note, procedure.Source);
+        foreach (var procedure in procedures)
+            Insert(db, inside, procedure.Name, procedure.Definition, procedure.Note, procedure.Source,
+                ProcedureRuntime.ParseText(procedure.Definition).MinimumFormat);
     });
 
     /// <summary>Whether this database keeps its procedures itself. Otherwise, there may be files of DataPie 3.1.</summary>
@@ -99,11 +102,24 @@ internal static class ProcedureStorage
         if (current.Definition == definition) return;
         Keep(db, inside, current);
         // The explanation of what was not converted goes when these parts are gone.
-        Execute(db, inside, $"UPDATE main.{Table} SET definition = @definition, note = @note, modified_at = @now, format = {Format} WHERE name = @name",
+        Execute(db, inside, $"UPDATE main.{Table} SET definition = @definition, note = @note, modified_at = @now, format = {script.MinimumFormat} WHERE name = @name",
             ("@definition", definition), ("@note", script.Metadata.Warnings.Count > 0 ? current.Note ?? Note(script) : null), ("@now", Now()), ("@name", name));
     });
 
     private static string? Note(ProcedureRuntime.Script script) => script.Metadata.Warnings.Count > 0 ? string.Join(" | ", script.Metadata.Warnings) : null;
+
+    internal static void Install(DbConnection db, DbTransaction tx, string name, ProcedureImportItem item, bool replace)
+    {
+        var script = ProcedureRuntime.ParseText(item.Definition);
+        Check(db, script, tx);
+        if (replace)
+        {
+            Keep(db, tx, Expect(db, tx, name, item.CurrentDefinition));
+            Execute(db, tx, $"DELETE FROM main.{Table} WHERE name = @name", ("@name", name));
+        }
+        else CreateTables(db, tx);
+        Insert(db, tx, name, item.Definition, item.Note ?? Note(script), item.Source, script.MinimumFormat);
+    }
 
     internal static void Drop(DbConnection db, string name, string? expected = null, DbTransaction? transaction = null) => Write(db, transaction, inside =>
     {
@@ -131,7 +147,9 @@ internal static class ProcedureStorage
     {
         var result = new List<SQLiteProcedureVersion>();
         if (HasColumns(db, History, HistoryColumns, transaction) != true) return result;
-        using var command = Command(db, transaction, $"SELECT id, name, definition, replaced_at FROM main.{History} WHERE (@name IS NULL OR name = @name) AND (@id IS NULL OR id = @id) ORDER BY id DESC", ("@name", name), ("@id", id));
+        string filter = id != null ? " WHERE id = @id" : name != null ? " WHERE name = @name" : "";
+        using var command = Command(db, transaction, $"SELECT id, name, definition, replaced_at FROM main.{History}{filter} ORDER BY id DESC",
+            id != null ? [("@id", id)] : name != null ? [("@name", name)] : []);
         using var reader = command.ExecuteReader();
         while (reader.Read()) result.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), Time(reader.GetString(3))));
         return result;
@@ -152,7 +170,8 @@ internal static class ProcedureStorage
     }
 
     /// <summary>Saves an earlier definition again. Returns the name of the procedure.</summary>
-    internal static string Restore(DbConnection db, long id, string? expected = null, DbTransaction? transaction = null)
+    internal static string Restore(DbConnection db, long id, string? expected = null, DbTransaction? transaction = null,
+        SQLiteProcedureVersion? preview = null)
     {
         string name = "";
         Write(db, transaction, inside =>
@@ -160,18 +179,23 @@ internal static class ProcedureStorage
             var version = ReadHistory(db, inside, id: id).SingleOrDefault() ?? throw new InvalidInputException("This earlier definition is no longer kept.", "这份旧内容已不再保留。");
             name = version.Name;
             CreateTables(db, inside);
-            if (Read(db, inside, name).Count > 0) { Alter(db, name, version.Definition, expected, inside); return; }
+            var current = Read(db, inside, name).SingleOrDefault();
+            if (preview != null && (preview != version || current?.Definition != expected) || current == null && expected != null)
+                throw new InvalidInputException("The restore target changed. Preview it again.", "恢复目标已变化，请重新预览。")
+                    { Code = "DP3003", ProcedureName = name };
+            if (current != null) { Alter(db, name, version.Definition, expected, inside); return; }
             var script = ProcedureRuntime.ParseText(version.Definition);
             Check(db, script, inside);
-            Insert(db, inside, name, version.Definition, Note(script), null);
+            Insert(db, inside, name, version.Definition, Note(script), null, script.MinimumFormat);
         });
         return name;
     }
 
     /// <summary>EXPLAIN compiles the statements without running them, and finds missing tables and columns.</summary>
-    private static void Check(DbConnection db, ProcedureRuntime.Script script, DbTransaction? transaction)
+    internal static void Check(DbConnection db, ProcedureRuntime.Script script, DbTransaction? transaction)
     {
-        var variables = ProcedureRuntime.CheckVariables(script).Select(variable => (variable, (object?)null)).ToArray();
+        ProcedureRuntime.CheckVariables(script);
+        var variables = script.Metadata.Parameters.Concat(script.Metadata.Locals).Select(p => (p.Name, (object?)null)).ToArray();
         foreach (var step in script.Steps.Where(step => step.Sql != null))
             try
             {
@@ -210,13 +234,14 @@ internal static class ProcedureStorage
             }
     }
 
-    private static void Insert(DbConnection db, DbTransaction transaction, string name, string definition, string? note, string? source)
-        => Execute(db, transaction, $"INSERT INTO main.{Table}(name, definition, note, source, modified_at, format) VALUES(@name, @definition, @note, @source, @now, {Format})",
+    private static void Insert(DbConnection db, DbTransaction transaction, string name, string definition, string? note, string? source, int format)
+        => Execute(db, transaction, $"INSERT INTO main.{Table}(name, definition, note, source, modified_at, format) VALUES(@name, @definition, @note, @source, @now, {format})",
             ("@name", name), ("@definition", definition), ("@note", note), ("@source", source), ("@now", Now()));
 
     private static void Keep(DbConnection db, DbTransaction transaction, Stored earlier)
     {
         CreateTables(db, transaction);
+        Execute(db, transaction, $"CREATE INDEX IF NOT EXISTS main._datapie_history_name_id ON {History}(name, id DESC)");
         // Going back and forth between two definitions must not push out the others.
         Execute(db, transaction, $"DELETE FROM main.{History} WHERE name = @name AND definition = @definition", ("@name", earlier.Name), ("@definition", earlier.Definition));
         Execute(db, transaction, $"INSERT INTO main.{History}(name, definition, replaced_at) VALUES(@name, @definition, @now)",
@@ -243,7 +268,7 @@ internal static class ProcedureStorage
         return found.Count == 0 ? null : found.SetEquals(expected);
     }
 
-    private static void Write(DbConnection db, DbTransaction? transaction, Action<DbTransaction> change)
+    internal static void Write(DbConnection db, DbTransaction? transaction, Action<DbTransaction> change)
     {
         ArgumentNullException.ThrowIfNull(db);
         if (db.State != ConnectionState.Open) throw new InvalidOperationException("Open the SQLite connection first.");

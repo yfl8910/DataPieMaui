@@ -79,7 +79,13 @@ namespace DBUtil
         public int RunProcedure(string storedProcName, CancellationToken cancellation = default, ProcedureOutput? output = null) => RunProcedure(storedProcName, [], cancellation, output);
 
         internal int RunProcedure(string storedProcName, IDataParameter[] parameters, CancellationToken cancellation = default, ProcedureOutput? output = null)
-            => ExecuteSaved(storedProcName, parameters, cancellation, output).RowsAffected;
+        {
+            var result = ExecuteSaved(storedProcName, parameters, cancellation, output);
+            if (result.HasReturnCode) output?.AddMessage($"RETURN {result.ReturnCode}");
+            foreach (var pair in result.OutputParameters)
+                output?.AddMessage($"@{pair.Key} = {(pair.Value == null ? "NULL" : Convert.ToString(pair.Value, System.Globalization.CultureInfo.InvariantCulture))}");
+            return result.RowsAffected;
+        }
 
         private SQLiteProcedureResult ExecuteSaved(string storedProcName, System.Collections.Generic.IEnumerable<IDataParameter> parameters,
             CancellationToken cancellation, ProcedureOutput? output)

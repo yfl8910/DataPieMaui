@@ -48,6 +48,12 @@ internal static class ResultChecks
         Same("ok", result.OutputParameters["label"]);
         Same(3.13m, SQLiteProcedures.ExecuteScalar<decimal>(db, "Totals", new { n = 3 }));
         Same(null, SQLiteProcedure.Parse("AS SELECT NULL; SELECT 5;").ExecuteScalar<int?>(db));
+        Same(new DateOnly(2026, 12, 31), SQLiteProcedure.Parse("AS SELECT '2026-12-31';").ExecuteScalar<DateOnly>(db));
+        var guid = Guid.NewGuid();
+        Same(guid, SQLiteProcedure.Parse("@g UNIQUEIDENTIFIER AS SELECT @g;").ExecuteScalar<Guid>(db, new { g = guid }));
+        foreach (string value in new[] { "1.5", "-1.5", "2147483648" })
+            Same("DP2002", Throws<InvalidInputException>(() => SQLiteProcedure.Parse($"AS SELECT {value};").ExecuteScalar<int>(db)).Code);
+        Same(9999999999999999L, SQLiteProcedure.Parse("AS SELECT 9999999999999999;").ExecuteScalar<long>(db));
         Same(null, SQLiteProcedure.Parse("AS SELECT 1 WHERE 0; SELECT 5;").ExecuteScalar<int?>(db));
         var error = Throws<InvalidInputException>(() => saved.ExecuteResult(db, new { n = 1000 }));
         Same("DP2003", error.Code);
@@ -71,5 +77,8 @@ internal static class ResultChecks
             tx.Commit();
         }
         Same("2,0,3,5,8", Scalar(db, "SELECT group_concat(n) FROM ResultLog"));
+        var nonzero = SQLiteProcedure.Parse("AS INSERT INTO ResultLog VALUES(11); RETURN 7; INSERT INTO ResultLog VALUES(12);").ExecuteResult(db);
+        Same(7, nonzero.ReturnCode);
+        Same("11", Scalar(db, "SELECT MAX(n) FROM ResultLog"));
     }
 }

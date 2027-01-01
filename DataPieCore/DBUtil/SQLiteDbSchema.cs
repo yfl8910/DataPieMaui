@@ -171,7 +171,7 @@ namespace DBUtil
         public void RestoreProcedure(SQLiteProcedureVersion version)
         {
             DataPieCore.ConnectionAccess.EnsureWritable(ConnectionString, DatabaseTypes.SQLite);
-            ProcedureStorage.Restore(OpenDatabase(), version.Id);
+            ProcedureStorage.Restore(OpenDatabase(), version.Id, preview: version);
         }
 
         private DbConnection OpenDatabase()

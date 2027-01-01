@@ -60,7 +60,6 @@ internal static partial class ProcedureRuntime
         string body = text[bodyStart..];
         // A copy of a partly converted procedure stays marked.
         if (body.Contains("-- UNSUPPORTED: ", StringComparison.Ordinal)) metadata.Warnings.Add("Unsupported statements were skipped");
-        CheckProcedureStatements(body);
         return new Script(metadata, body, text.AsSpan(0, bodyStart).Count('\n') + 1);
     }
 
@@ -70,7 +69,7 @@ internal static partial class ProcedureRuntime
         bool enclosed = reader.Take("(");
         while (reader.AtVariable)
         {
-            ReadParameter(reader, metadata, allowOutput: true);
+            ReadParameter(reader, metadata);
             if (!reader.Take(",")) break;
         }
         if (enclosed && !reader.Take(")")) throw new NotSupportedException("Unsupported parameter list.");

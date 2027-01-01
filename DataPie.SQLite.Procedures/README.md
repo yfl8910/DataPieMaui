@@ -1,5 +1,7 @@
 # DataPie.SQLite.Procedures
 
+**0.3.0-preview.1** · [English](README.en.md) · [版本记录](CHANGELOG.md)
+
 在 .NET 11 应用中保存、修改和运行 DataPie SQLite 存储过程。类库使用 ADO.NET，自身不引用 NuGet 包、DataPieCore 或 MAUI。调用方选择 SQLite 驱动，负责打开和关闭连接。SQLite 本身不会因此获得原生 `CALL` 语法。
 
 ## 安装和运行
@@ -12,7 +14,7 @@ dotnet restore DataPie.SQLite.Procedures.Sample --source ./publish/packages --so
 dotnet run --project DataPie.SQLite.Procedures.Sample -c Release --no-restore
 ```
 
-应用中安装本地包可用 `dotnet add package DataPie.SQLite.Procedures --version 0.2.0-preview.1 --source ./publish/packages`。请保持该源在后续还原时可用。
+在调用方项目目录运行 `dotnet add package DataPie.SQLite.Procedures --version 0.3.0-preview.1 --source ./publish/packages`。请将源路径改为实际的包目录，并保持该源在后续还原时可用。
 
 ## 按名称执行、输出参数和状态码
 
@@ -41,6 +43,64 @@ Console.WriteLine(SQLiteProcedures.ExecuteScalar<long>(db, "Quote", input)); // 
 - `ExecuteScalar<T>` 读取第一个结果集的首行首列，空集或 NULL 返回 default(T)。后续语句继续执行，转换失败会撤销本次修改。需要区分 0 和 NULL 时使用可空类型。
 - `DECIMAL(p,s)` 和 `NUMERIC(p,s)` 要求 1 ≤ p ≤ 38，0 ≤ s ≤ p。绑定及赋值时先四舍五入（中点远离零），再检查整数位。实际范围受 .NET decimal 限制。SQLite REAL 运算仍有浮点误差，精确金额宜用整数分并检查范围。
 - 多人编辑时先保存 Load 返回的 Definition，再将它传给 Alter、Drop 或 RenameIfUnchanged。定义已变则收到 DP3003。
+
+## 在数据库之间部署过程
+
+接着上面的 `Quote` 示例运行。目标库要先建好定义引用的表和视图。以下示例在系统临时目录创建一个新文件夹，保留导出文件供检查。
+
+```csharp
+using var target = new SqliteConnection("Data Source=:memory:");
+target.Open();
+var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+SQLiteProcedures.ExportAll(db, folder);
+var plan = SQLiteProcedures.PreviewImport(target, folder);
+foreach (var name in plan.Conflicts) Console.WriteLine(name);
+var count = SQLiteProcedures.ApplyImport(target, plan, ProcedureConflict.Error);
+Console.WriteLine(count); // 1
+Console.WriteLine(SQLiteProcedures.ExecuteScalar<long>(target, "Quote", input)); // 375
+```
+
+| 使用场景 | 导出方法 | 导入方法 |
+| --- | --- | --- |
+| 单个过程 | `Export(db, "Quote", "Quote.json")` | `Import(target, "Quote.json")` |
+| 批量部署 | `ExportAll(db, folder)` | `ImportAll(target, folder)` |
+| 先审核后部署 | 单文件或目录均可 | `PreviewImport` 后调用 `ApplyImport` |
+
+以上方法都属于 `SQLiteProcedures`。单个 JSON 文件包含定义和元数据。批量目录包含 `manifest.json` 和按清单顺序编号的 UTF-8 文件，第一项对应 `000001.sql`。请一起保存清单和 SQL，避免单独调整顺序。导出要求使用新文件或新目录，不含业务数据和历史记录。
+
+**只导入可信文件。** 预览会编译定义并检查目标库中的表和列，不执行过程。可在 `plan.Items` 中比较 `CurrentDefinition` 与 `Definition`。应用计划时使用预览快照，不会重新读取文件。文件改动后请重新预览。
+
+| 重名策略 | 处理方式 |
+| --- | --- |
+| `Error`（默认） | 拒绝整批导入，撤销已写入的项目 |
+| `Skip` | 保留已有定义，继续导入其余项目 |
+| `Rename` | 为导入项添加 `_2`、`_3` 等后缀 |
+| `Replace` | 替换内容不同的定义，旧文本进入历史记录 |
+
+导入返回实际写入的数量。整批写入使用同一事务。传入外部事务时，由调用方提交或回滚。预览后目标定义有变会触发 `DP3003`，请重新预览并确认差异。
+
+## 预览和恢复历史版本
+
+以下示例在刚导入的目标库中修改 `Quote`，核对两个版本后恢复。实际应用中应让用户确认差异。
+
+```csharp
+var original = SQLiteProcedures.Load(target, "Quote").Definition;
+SQLiteProcedures.Alter(target, "Quote", "AS SELECT 0;", expected: original);
+var id = SQLiteProcedures.History(target, "Quote")[0].Id;
+var preview = SQLiteProcedures.PreviewRestore(target, id);
+Console.WriteLine(preview.CurrentDefinition);
+Console.WriteLine(preview.Version.Definition);
+if (preview.Version.Definition == original && preview.CurrentDefinition == "AS SELECT 0;")
+    SQLiteProcedures.RestoreReviewed(target, preview);
+```
+
+目标已删除时，`CurrentDefinition` 为 null。若预览后同名过程重新出现，或选中的历史版本发生变化，恢复会停止。历史按名称归组，同名重建后的历史可能合并，不适合作为独立审计记录。
+
+## 升级注意事项
+
+- 新写入的定义使用 `OUTPUT`、`OUT` 或带值的 `RETURN` 时采用格式 2，其余采用格式 1。旧库不会被批量改写。共享数据库前请先升级所有读写端。
+- `ExecuteScalar<int>` 会拒绝带小数部分的值。标量读取也支持 `Guid`、`DateTime` 和 `DateOnly`。
+- 宿主应用的 SQL Server 转换仍属实验功能。转入支持整数常量、整数变量和分支提前返回。其他返回表达式请核对迁移报告。独立组件不连接 SQL Server 执行转换。
 
 ## 引用项目
 
@@ -75,7 +135,7 @@ price.Execute(db, new Dictionary<string, object?> { ["amount"] = 100m },
 
 ## 保存在数据库中
 
-存储过程可以保存在数据库文件里，随文件一起备份和复制。连接必须已打开。
+存储过程可以保存在数据库文件里，随文件一起备份和复制。以下示例要求已打开的连接 `db` 和包含 `Id`、`Customer` 两列的 `Orders` 表。
 
 ```csharp
 SQLiteProcedures.Create(db, "FindOrders", "@customer INT AS SELECT * FROM Orders WHERE Customer = @customer;");
@@ -108,7 +168,7 @@ DataPie 3.1 把过程保存为数据库旁 `StoredProcedures` 文件夹中的文
 ## 运行
 
 - 通过 `Parameters` 查看参数名、类型、是否有默认值及默认值文本。省略键表示使用默认值，显式传入 `null` 表示 SQL NULL。
-- `Execute` 返回受影响的行数。过程中只有查询时返回 -1。每个结果集触发一次 `read`，请在回调内读完，不要保存或关闭读取器。
+- 实例方法 `SQLiteProcedure.Execute` 返回受影响的行数，只有查询时返回 -1。静态方法 `SQLiteProcedures.Execute` 返回结果对象。每个结果集触发一次 `read`，请在回调内读完，不要保存或关闭读取器。
 - 默认每次执行使用独立事务，执行或回调失败时回滚。传入 `transaction` 时，由调用方负责提交及回滚；过程失败只撤销它自己的修改，调用方之前的修改保留。少数严重错误（例如磁盘已满）会使数据库撤销整个事务。回调收到结果时事务尚未提交。
 - 只有查询的过程不占用写锁，其他连接正在写入时也能运行。
 - `cancellation` 支持取消。要立即中断正在执行的长 SQL，请同时传入 `interrupt`，见[取消长查询](#取消长查询)。
@@ -163,8 +223,12 @@ procedure.Execute(db, cancellation: token, interrupt: db.Cancel);
 
 ## 验证
 
-在仓库根目录运行独立测试。测试使用内存数据库，分别覆盖 Microsoft.Data.Sqlite 和 System.Data.SQLite。
+在仓库根目录运行独立测试。测试使用内存数据库和临时文件，覆盖 Microsoft.Data.Sqlite 和 System.Data.SQLite。
 
 ```powershell
 dotnet run --project DataPie.SQLite.Procedures.Tests -c Release
+dotnet run --project DataPie.SQLite.Procedures.Tests -c Release -- --benchmark
+./DataPie.SQLite.Procedures/Verify-Release.ps1 -SkipApplication
 ```
+
+发布脚本使用 PowerShell 7，检查包内容并在全新包缓存中运行示例。去掉 `-SkipApplication` 可在 Windows 上加入应用和 UI 回归。用 `-Offline` 从本地缓存还原，用 `-PreviousPackage` 指定旧版 nupkg 做兼容检查。真实 SQL Server 对照需要将 `DATAPIE_TEST_SQLSERVER` 指向专用测试环境。

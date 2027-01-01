@@ -21,6 +21,38 @@ internal static class ConversionChecks
 
     public static async Task Run(string root, Func<string, Func<Task>, Task> test)
     {
+        const string quoteBody = "@qty int, @total int = 9 OUT AS IF @qty = 0 RETURN 7; SET @total = @qty * 125; SELECT @total; RETURN 0";
+        if (TestServer.Connection() is { } connectionString)
+            await test("SQL Server and SQLite agree on output, result and explicit status", () =>
+            {
+                using var server = new Microsoft.Data.SqlClient.SqlConnection(connectionString);
+                server.Open();
+                using var create = server.CreateCommand();
+                create.CommandText = "CREATE PROCEDURE #Quote " + quoteBody;
+                create.ExecuteNonQuery();
+                using var db = new SQLiteConnection("Data Source=:memory:");
+                db.Open();
+                SQLiteProcedureScripts.Export(db, new DbSchema
+                {
+                    Tables = [], Procedures = [new Proc { Name = "Quote", SchemaName = "dbo", CreateSql = "CREATE PROC dbo.Quote " + quoteBody }]
+                });
+                foreach (int qty in new[] { 0, 3 })
+                {
+                    using var cmd = server.CreateCommand();
+                    cmd.CommandText = "EXEC @code = #Quote @qty, @total OUTPUT";
+                    cmd.Parameters.AddWithValue("@qty", qty);
+                    var code = cmd.Parameters.Add("@code", SqlDbType.Int);
+                    code.Direction = ParameterDirection.Output;
+                    var total = cmd.Parameters.AddWithValue("@total", 9);
+                    total.Direction = ParameterDirection.InputOutput;
+                    object? cell = cmd.ExecuteScalar();
+                    int? sqliteCell = null;
+                    var result = SQLiteProcedures.Execute(db, "Quote", new { qty }, r => { if (r.Read()) sqliteCell = r.GetInt32(0); });
+                    Check(Equals(cell, sqliteCell) && Equals(code.Value, result.ReturnCode) &&
+                        Convert.ToInt32(result.OutputParameters["total"]) == (int)total.Value, "Quote differs");
+                }
+                return Task.CompletedTask;
+            });
         await test("Converted policy UPDATE uses compact substr and executes correctly in SQLite", () =>
         {
             const string source = "UPDATE [dbo].[客户费用余额] SET [Policy reason] =a.[政策原因], [政策描述]=SUBSTRING(a.[政策原因], 1,60) from 客户费用政策 a where [客户费用余额].政策编码=a.[政策编码]";
@@ -189,12 +221,38 @@ internal static class ConversionChecks
                     Procedure("LastMonth", "AS BEGIN SET NOCOUNT ON DECLARE @y int = YEAR(GETDATE()) DECLARE @m int = MONTH(GETDATE()) - 1 IF @m = 0 SET @y = @y - 1 IF @m = 0 SET @m = 12 SELECT @y * 100 + @m END"),
                     Procedure("Defaults", "@id int, @name nvarchar(50) = N'a''b', @unused int = 5 AS DECLARE @next int = @id + 2, @rate decimal(9, 2) = -1.5; SELECT @next, @name, @rate"),
                     Procedure("Partial", "@id int, @out int OUTPUT AS DECLARE @a int; SET @a = 3; SELECT @a; SELECT @id; SET @out = 1"),
-                    Procedure("Refused", "@id int = GETDATE() AS SELECT @id")
+                    Procedure("Refused", "@id int = GETDATE() AS SELECT @id"),
+                    Procedure("Quote", quoteBody),
+                    Procedure("OnlyOut", "@value int OUTPUT AS SET @value = 42; RETURN @value"),
+                    Procedure("BadStatus", "AS SELECT 1; RETURN dbo.Unknown(1)")
                 }
             };
             using var db = new SQLiteConnection(Connection(path)); db.Open();
             var errors = SQLiteProcedureScripts.Export(db, schema);
-            Check(errors.Count == 2 && errors[0].ToString().StartsWith("dbo.Partial: partly converted") && errors[1].ToString() == "dbo.Refused: not converted; Only literal parameter defaults are supported.", "Unexpected conversion messages: " + string.Join(" / ", errors));
+            Check(errors.Count == 2 && errors[0].ToString() == "dbo.Refused: not converted; Only literal parameter defaults are supported." &&
+                errors[1].ToString().Contains("Unsupported RETURN expression"), "Unexpected conversion messages: " + string.Join(" / ", errors));
+            var quote = SQLiteProcedures.Execute(db, "Quote", new { qty = 3 });
+            Check(quote is { ReturnCode: 0, HasReturnCode: true } && Equals(quote.OutputParameters["total"], 375L), "Converted quote");
+            var early = SQLiteProcedures.Execute(db, "Quote", new { qty = 0 });
+            Check(early.ReturnCode == 7 && Equals(early.OutputParameters["total"], 9L), "Early return or default lost");
+            Check(SQLiteProcedures.Execute(db, "Quote", new { qty = 0, total = (int?)null }).OutputParameters["total"] == null, "Explicit NULL");
+            Check(SQLiteProcedures.Execute(db, "OnlyOut").ReturnCode == 42, "Variable return");
+            var reverse = SQLiteProcedureScripts.SqlServerDefinitions(db, new List<MigrationIssue>());
+            Check(reverse.Any(sql => sql.Contains("@value BIGINT OUTPUT") && sql.Contains("RETURN ( @value )")), "Reverse output lost: " + string.Join(" / ", reverse));
+            using (var access = (SQLiteDbAccess)DbAccessFactory.Create(Connection(path), "SQLITE"))
+            using (var messages = new ProcedureOutput())
+            {
+                Check(!access.GetProcs().Single(p => p.Name == "OnlyOut").HasParameters, "Output-only procedure not eligible for batch");
+                access.RunProcedure("OnlyOut", output: messages);
+                Check(messages.Messages.SequenceEqual(["RETURN 42", "@value = 42"]), "Batch result lost");
+                SQLiteProcedures.Create(db, "Zero", "AS RETURN 0;");
+                SQLiteProcedures.Create(db, "Silent", "AS RETURN;");
+                using var statuses = new ProcedureOutput();
+                access.RunProcedure("Silent", output: statuses);
+                Check(statuses.IsEmpty, "A bare return was assigned a code");
+                access.RunProcedure("Zero", output: statuses);
+                Check(statuses.Messages.Single() == "RETURN 0", "Explicit zero was hidden");
+            }
             string Run(string name, DateTime now, params IDataParameter[] supplied)
             {
                 var script = SQLiteProcedureScripts.Load(db, name);
@@ -328,7 +386,9 @@ internal static class ConversionChecks
             Check(Run("LastMonth") == "2025|12|2026", "Assignments ran in the wrong order: " + Run("LastMonth"));
             Check(Run("Computed", new SQLiteParameter("@id", 4L)) == "8 8 4 5", "A computed value differs: " + Run("Computed", new SQLiteParameter("@id", 4L)));
             Check(Run("Case", new SQLiteParameter("@id", 4L)) == "1 9 0", "Statements were separated wrongly: " + Run("Case", new SQLiteParameter("@id", 4L)));
-            Check(SQLiteSqlServerExporter.Generate(Connection(path)).Procedures == 4, "Converted procedures cannot be turned back");
+            var exported = SQLiteSqlServerExporter.Generate(Connection(path));
+            Check(exported.Procedures == 6 && exported.Sql.Contains("[Case]") && exported.Sql.Contains("[Computed]"),
+                $"Reverse conversion count {exported.Procedures}: " + string.Join(" / ", exported.Issues));
             return Task.CompletedTask;
         });
         await test("IF, RETURN and values from queries run as in SQL Server", () =>
@@ -384,7 +444,10 @@ internal static class ConversionChecks
             Check(SQLiteDefinitionValidator.Prepare(target, sql) == sql, "A converted script cannot be saved");
             foreach (string wrong in new[] { "IF 1 = 1; SELECT 1", "ELSE; SELECT 1", "IF 1 = 1; ELSE; ELSE; END IF", "SET @a; SELECT 1", "SET (@a, b) = SELECT 1, 2", "END IF; SELECT 1", "IF; SELECT 1; END IF", "CREATE TABLE X(A)" })
                 try { SQLiteDefinitionValidator.Prepare(target, wrong); throw new Exception("Accepted: " + wrong); } catch (InvalidInputException) { }
-            Check(SQLiteSqlServerExporter.Generate(Connection(path)).Procedures == 0, "Scripts with IF cannot be turned back yet");
+            var reversed = SQLiteSqlServerExporter.Generate(Connection(path));
+            Check(reversed.Sql.Contains("[Stop]") && reversed.Sql.Contains("RETURN;") && reversed.Sql.Contains("IF (CASE WHEN") &&
+                reversed.Issues.Any(i => i.Name == "Read" && i.Outcome == MigrationOutcome.Skipped),
+                "Reverse flow conversion: " + string.Join(" / ", reversed.Issues));
             return Task.CompletedTask;
         });
         await test("Dates, text functions and + return the same values as SQL Server", () =>

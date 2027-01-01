@@ -90,7 +90,7 @@ public static partial class SQLiteProcedures
     /// <param name="id">The <see cref="SQLiteProcedureVersion.Id"/> from <see cref="History"/>.</param>
     /// <param name="connection">Open SQLite connection.</param>
     /// <param name="transaction">Optional caller-owned transaction.</param>
-    /// <param name="expected">If another definition is saved by now, the change is refused. Not used for a deleted procedure.</param>
+    /// <param name="expected">If the current definition changed or disappeared, the change is refused.</param>
     public static void Restore(DbConnection connection, long id, string? expected = null, DbTransaction? transaction = null)
         => ProcedureStorage.Restore(connection, id, expected, transaction);
 
