@@ -12,9 +12,9 @@ public partial class SQLiteDbAccess
 {
     /// <summary>The parameters of a converted procedure, with the default values that are used when they are omitted.</summary>
     public IReadOnlyList<ProcedureParameter> ReadProcedureParameters(DefinitionObject target)
-        => SQLiteProcedureScripts.Load(OpenDatabase(), target.Name).Metadata.Parameters.Select(Describe).ToArray();
+        => SQLiteProcedureScripts.Load(OpenDatabase(), target.Name).Parameters.Select(Describe).ToArray();
 
-    private static ProcedureParameter Describe(ProcedureRuntime.Parameter parameter)
+    private static ProcedureParameter Describe(SQLiteProcedure.Input parameter)
     {
         var (type, name) = parameter.Type switch
         {
@@ -27,7 +27,7 @@ public partial class SQLiteDbAccess
             DbType.Binary => (SqlDbType.VarBinary, "BLOB"),
             _ => (SqlDbType.NVarChar, "TEXT")
         };
-        return new(parameter.Name, type, 0, 0, 0, ParameterDirection.Input)
+        return new(parameter.Name, type, 0, 0, 0, parameter.IsOutput ? ParameterDirection.InputOutput : ParameterDirection.Input)
         {
             TypeName = name, HasDefault = parameter.HasDefault, DefaultText = parameter.HasDefault ? parameter.DefaultValue : null
         };
@@ -37,7 +37,8 @@ public partial class SQLiteDbAccess
     public ProcedureExecutionResult ExecuteProcedure(DefinitionObject target, IReadOnlyList<ProcedureParameter> expected, IReadOnlyList<IDataParameter> values, System.Threading.CancellationToken cancellation = default, ProcedureOutput? output = null)
     {
         if (!ReadProcedureParameters(target).SequenceEqual(expected)) throw new RefusedOperationException("Procedure parameters changed. Close and reopen the parameter window.", "存储过程的参数已改变，请关闭参数窗口后重新打开。");
-        int rows = RunProcedure(target.Name, values.Select(value => (IDataParameter)new SQLiteParameter(value.ParameterName, value.Value)).ToArray(), cancellation, output);
-        return new(rows, null, new Dictionary<string, object>());
+        var result = ExecuteSaved(target.Name, values, cancellation, output);
+        return new(result.RowsAffected, result.HasReturnCode ? result.ReturnCode : null,
+            result.OutputParameters.ToDictionary(pair => "@" + pair.Key, pair => pair.Value ?? DBNull.Value));
     }
 }

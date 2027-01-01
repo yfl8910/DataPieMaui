@@ -28,7 +28,8 @@ internal static partial class ProcedureRuntime
         foreach (var parameter in script.Metadata.Parameters)
         {
             if (!values.TryGetValue(parameter.Name, out var value))
-                value = parameter.HasDefault ? DefaultValue(parameter) : throw new InvalidInputException($"Required parameter: {parameter.Name}", $"请填写参数 {parameter.Name}。");
+                value = parameter.HasDefault ? DefaultValue(parameter) : parameter.IsOutput ? DBNull.Value :
+                    throw new InvalidInputException($"Required parameter: {parameter.Name}", $"请填写参数 {parameter.Name}。") { Code = "DP2001" };
             Add(parameter, value);
         }
         foreach (object step in Steps(script.Metadata))
@@ -58,9 +59,9 @@ internal static partial class ProcedureRuntime
         {
             string name = "@" + parameter.ParameterName.TrimStart('@');
             if (parameter.Direction != ParameterDirection.Input || Find(metadata.Parameters, name) == null)
-                throw new ArgumentException($"Unknown or non-input parameter: {name}");
+                throw new InvalidInputException($"Unknown or non-input parameter: {name}", $"未知参数或非输入参数：{name}") { Code = "DP2004" };
             if (!values.TryAdd(name, parameter.Value ?? DBNull.Value))
-                throw new ArgumentException($"Duplicate parameter: {name}");
+                throw new InvalidInputException($"Duplicate parameter: {name}", $"重复参数：{name}") { Code = "DP1003" };
         }
         return values;
     }
@@ -89,12 +90,24 @@ internal static partial class ProcedureRuntime
             case "date": return value is DateTime date ? date.Date : value;
             case "decimal" or "numeric" or "money" or "smallmoney":
                 int scale = type.EndsWith("money", StringComparison.Ordinal) ? 4 : sizes.Length > 1 ? sizes[1] : 0;
-                return value switch
+                if (value is DBNull) return value;
+                try
                 {
-                    decimal number => Math.Round(number, scale, MidpointRounding.AwayFromZero),
-                    double number when Math.Abs(number) < 1e15 => (double)Math.Round(ToDecimal(number), scale, MidpointRounding.AwayFromZero),
-                    _ => value
-                };
+                    decimal exact = value is double d ? ToDecimal(d) : Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+                    decimal rounded = Math.Round(exact, Math.Min(scale, 28), MidpointRounding.AwayFromZero);
+                    // Check after rounding: 999.995 overflows DECIMAL(5,2).
+                    if (sizes.Length > 0 && sizes[0] - scale <= 28)
+                    {
+                        decimal limit = 1;
+                        for (int i = 0; i < sizes[0] - scale; i++) limit *= 10;
+                        if (Math.Abs(rounded) >= limit) throw new OverflowException();
+                    }
+                    return rounded;
+                }
+                catch (OverflowException ex)
+                {
+                    throw new InvalidInputException($"{variable.Name} exceeds {declared}.", $"{variable.Name} 超出 {declared} 范围。", ex) { Code = "DP2003" };
+                }
         }
         if (value is not string text) return value;
         // Chinese characters take two bytes in char and varchar.

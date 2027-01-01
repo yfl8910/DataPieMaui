@@ -7,20 +7,22 @@ namespace DataPie.SQLite.Procedures;
 /// Finds where comments, texts and quoted names end. Every place that reads SQL shares these rules; each keeps its own words and errors.
 /// An end is the position after the last character, or -1 when the text stops first.
 /// </summary>
-internal static class SqlText
+public static class SqlText
 {
-    internal static bool StartsLineComment(string sql, int at) => sql[at] == '-' && at + 1 < sql.Length && sql[at + 1] == '-';
-    internal static bool StartsBlockComment(string sql, int at) => sql[at] == '/' && at + 1 < sql.Length && sql[at + 1] == '*';
+    /// <summary>Tests for -- at a valid character position.</summary>
+    public static bool StartsLineComment(string sql, int at) => sql[at] == '-' && at + 1 < sql.Length && sql[at + 1] == '-';
+    /// <summary>Tests for a block comment opener at a valid character position.</summary>
+    public static bool StartsBlockComment(string sql, int at) => sql[at] == '/' && at + 1 < sql.Length && sql[at + 1] == '*';
 
     /// <summary>The position of the line break that ends a -- comment, or the end of the SQL.</summary>
-    internal static int LineEnd(string sql, int at)
+    public static int LineEnd(string sql, int at)
     {
         int end = sql.IndexOf('\n', at);
         return end < 0 ? sql.Length : end;
     }
 
     /// <summary>SQL Server comments can be nested. SQLite comments end at the first */.</summary>
-    internal static int BlockCommentEnd(string sql, int start, bool nested)
+    public static int BlockCommentEnd(string sql, int start, bool nested)
     {
         int depth = 1;
         for (int i = start + 2; i + 1 < sql.Length;)
@@ -33,7 +35,7 @@ internal static class SqlText
     }
 
     /// <summary>The end of the text or name whose opening quote is at <paramref name="start"/>. A doubled closing quote stands for one; SQLite has no ]] in names.</summary>
-    internal static int QuoteEnd(string sql, int start, bool bracketEscape)
+    public static int QuoteEnd(string sql, int start, bool bracketEscape)
     {
         char close = Close(sql[start]);
         for (int i = start + 1; i < sql.Length; i++)

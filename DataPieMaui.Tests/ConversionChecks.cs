@@ -199,7 +199,7 @@ internal static class ConversionChecks
             {
                 var script = SQLiteProcedureScripts.Load(db, name);
                 string? row = null; using var transaction = db.BeginTransaction();
-                SQLiteProcedureScripts.Run(db, transaction, script, SQLiteProcedureScripts.Bind(script, supplied, now), default, reader => { if (reader.Read()) row ??= string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture))); });
+                SQLiteProcedureScripts.RunAt(db, transaction, script.Definition, supplied, now, reader => { if (reader.Read()) row ??= string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture))); });
                 return row ?? throw new Exception("No row from " + name);
             }
             void Refused(string message, Action action)
@@ -211,7 +211,7 @@ internal static class ConversionChecks
             var day = new DateTime(2026, 5, 1);
             Check(Run("Defaults", day, new SQLiteParameter("ID", 7L)) == "9|a'b|-1.5", "Defaults or initial values differ: " + Run("Defaults", day, new SQLiteParameter("ID", 7L)));
             Check(Run("Defaults", day, new SQLiteParameter("@id", DBNull.Value), new SQLiteParameter("@name", "x")) == "|x|-1.5", "NULL was not passed on");
-            Check(!SQLiteProcedureScripts.Load(db, "Defaults").Metadata.Parameters.Any(p => p.Name == "@unused"), "An unused parameter is still asked for");
+            Check(!SQLiteProcedureScripts.Load(db, "Defaults").Parameters.Any(p => p.Name == "@unused"), "An unused parameter is still asked for");
             Refused("Required parameter: @id", () => Run("Defaults", day));
             Refused("Unknown or non-input parameter: @other", () => Run("Defaults", day, new SQLiteParameter("@other", 1)));
             Check(Run("Partial", day, new SQLiteParameter("@id", 4L)) == "3", "A supported statement was lost");
@@ -313,7 +313,7 @@ internal static class ConversionChecks
                 var script = SQLiteProcedureScripts.Load(db, name);
                 var rows = new List<string>();
                 using var transaction = db.BeginTransaction();
-                SQLiteProcedureScripts.Run(db, transaction, script, SQLiteProcedureScripts.Bind(script, supplied, new DateTime(2026, 1, 15)), default,
+                SQLiteProcedureScripts.RunAt(db, transaction, script.Definition, supplied, new DateTime(2026, 1, 15),
                     reader => { while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i])))); });
                 transaction.Commit();
                 return string.Join(" ", rows);
@@ -429,7 +429,13 @@ internal static class ConversionChecks
             Read("INSERT INTO T VALUES(5, 10, '中 文', 'x-1', '2026-01-31 10:20:30.12', '2024-02-29 00:00:00', 12.5, 3.5)");
             for (int i = 0; i < queries.Length; i++) { string value = Read($"SELECT Value FROM V{i}"); Check(value == queries[i].Expected, $"{queries[i].Sql} returned {value} instead of {queries[i].Expected}"); }
             var script = SQLiteProcedureScripts.Load(db, "Write");
-            string written = Read(script.Sql, SQLiteProcedureScripts.Bind(script, [new SQLiteParameter("@c", "甲"), new SQLiteParameter("@d", new DateTime(2026, 5, 6, 7, 8, 9))]).ToArray());
+            string written = "";
+            script.Execute(db, new Dictionary<string, object?> { ["c"] = "甲", ["d"] = new DateTime(2026, 5, 6, 7, 8, 9) },
+                reader =>
+                {
+                    if (reader.Read()) written = string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i =>
+                        reader.GetFieldType(i) == typeof(DateTime) ? reader.GetString(i) : Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)));
+                });
             Check(written == "6|甲/x-1号|2026-05-06 07:08:09|2026-05-07 00:00:00", "The procedure wrote other values: " + written);
             Check(SQLiteSqlServerExporter.Generate(Connection(path)).Sql.Contains("GETDATE()"), "GETDATE cannot be turned back");
             return Task.CompletedTask;

@@ -112,10 +112,10 @@ internal static class ProcedureStorage
     });
 
     /// <summary>The earlier definitions move with the procedure.</summary>
-    internal static void Rename(DbConnection db, string name, string newName, DbTransaction? transaction = null) => Write(db, transaction, inside =>
+    internal static void Rename(DbConnection db, string name, string newName, DbTransaction? transaction = null, string? expected = null) => Write(db, transaction, inside =>
     {
         CheckName(newName);
-        var current = Find(db, name, inside);
+        var current = Expect(db, inside, name, expected);
         // Only the case of the letters may change.
         if (Read(db, inside, newName).Any(other => other.Name != current.Name)) throw Exists(newName);
         Execute(db, inside, $"UPDATE main.{Table} SET name = @new WHERE name = @name", ("@new", newName), ("@name", name));
@@ -124,7 +124,7 @@ internal static class ProcedureStorage
         Trim(db, inside, newName);
     });
 
-    private static InvalidInputException Exists(string name) => new($"{name} already exists. Choose another name.", $"{name} 已存在，请换一个名称。");
+    private static InvalidInputException Exists(string name) => new($"{name} already exists. Choose another name.", $"{name} 已存在，请换一个名称。") { Code = "DP3002", ProcedureName = name };
 
     /// <summary>The earlier definitions of one procedure or of all, the latest first.</summary>
     internal static List<SQLiteProcedureVersion> ReadHistory(DbConnection db, DbTransaction? transaction = null, string? name = null, long? id = null)
@@ -193,7 +193,7 @@ internal static class ProcedureStorage
     {
         var current = Find(db, name, transaction);
         return expected == null || current.Definition == expected ? current
-            : throw new InvalidInputException("The definition changed meanwhile. Nothing was saved; open it again first.", "定义刚刚被修改过，没有保存。请重新打开后再操作。");
+            : throw new InvalidInputException("The definition changed meanwhile. Nothing was saved; open it again first.", "定义刚刚被修改过，没有保存。请重新打开后再操作。") { Code = "DP3003", ProcedureName = name };
     }
 
     private static void CreateTables(DbConnection db, DbTransaction transaction)

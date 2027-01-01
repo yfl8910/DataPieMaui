@@ -2,6 +2,8 @@ using static DataPieCore.SqlQueryBuilder;
 using System;
 using System.Data;
 using System.Data.Common;
+using System.Linq;
+using DataPie.SQLite.Procedures;
 using System.Data.SQLite;
 using System.Threading;
 using DataPieCore;
@@ -77,17 +79,22 @@ namespace DBUtil
         public int RunProcedure(string storedProcName, CancellationToken cancellation = default, ProcedureOutput? output = null) => RunProcedure(storedProcName, [], cancellation, output);
 
         internal int RunProcedure(string storedProcName, IDataParameter[] parameters, CancellationToken cancellation = default, ProcedureOutput? output = null)
+            => ExecuteSaved(storedProcName, parameters, cancellation, output).RowsAffected;
+
+        private SQLiteProcedureResult ExecuteSaved(string storedProcName, System.Collections.Generic.IEnumerable<IDataParameter> parameters,
+            CancellationToken cancellation, ProcedureOutput? output)
         {
             try
             {
-                var script = SQLiteProcedureScripts.Load(OpenDatabase(), storedProcName);
-                var bound = SQLiteProcedureScripts.Bind(script, parameters);
-                return DataPie.SQLite.Procedures.ProcedureRuntime.Undoable((DbConnection)conn, null, script.OnlyReads, transaction =>
-                {
-                    int rows = SQLiteProcedureScripts.Run((DbConnection)conn, transaction, script, bound, cancellation, output == null ? null : reader => output.Add(reader));
-                    cancellation.ThrowIfCancellationRequested();
-                    return rows;
-                });
+                var db = OpenDatabase();
+                var procedure = SQLiteProcedureScripts.Load(db, storedProcName);
+                var arguments = parameters.ToDictionary(p => p.ParameterName, p => p.Value);
+                return procedure.ExecuteResult(db, arguments, output == null ? null : reader => output.Add(reader),
+                    cancellation: cancellation, interrupt: () =>
+                    {
+                        if (db is SQLiteConnection plain) plain.Cancel();
+                        else if (db is Microsoft.Data.Sqlite.SqliteConnection encrypted) SQLitePCL.raw.sqlite3_interrupt(encrypted.Handle);
+                    });
             }
             // A procedure that only reads can run on a read-only connection.
             catch (DbException ex) when ((ex.InnerException ?? ex) is SQLiteException { ResultCode: SQLiteErrorCode.ReadOnly } or Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 8 } && ConnectionAccess.IsReadOnly(ConnectionString, DatabaseTypes.SQLite))

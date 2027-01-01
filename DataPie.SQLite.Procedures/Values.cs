@@ -21,7 +21,7 @@ internal static partial class ProcedureRuntime
         InvalidInputException Refused(Exception? cause)
         {
             var (english, chinese) = Expected(parameter.Type);
-            return new($"Parameter {parameter.Name} must be {english}. The {value.GetType().Name} value cannot be converted.", $"参数 {parameter.Name} 应为{chinese}，传入的 {value.GetType().Name} 值无法转换。", cause);
+            return new($"Parameter {parameter.Name} must be {english}. The {value.GetType().Name} value cannot be converted.", $"参数 {parameter.Name} 应为{chinese}，传入的 {value.GetType().Name} 值无法转换。", cause) { Code = cause is OverflowException && parameter.Type == DbType.Decimal ? "DP2003" : "DP2002" };
         }
     }
 
@@ -60,7 +60,7 @@ internal static partial class ProcedureRuntime
         var (english, chinese) = Expected(variable.Type);
         string shown = value is byte[] ? "BLOB" : Convert.ToString(value, CultureInfo.InvariantCulture)!;
         if (shown.Length > 40) shown = shown[..40] + "…";
-        throw new InvalidInputException($"Variable {variable.Name} must be {english}. This value cannot be converted: {shown}", $"变量 {variable.Name} 应为{chinese}，这个值无法转换：{shown}", cause);
+        throw new InvalidInputException($"Variable {variable.Name} must be {english}. This value cannot be converted: {shown}", $"变量 {variable.Name} 应为{chinese}，这个值无法转换：{shown}", cause) { Code = "DP2002" };
     }
 
     private static bool IsDay(Parameter variable) => "date".Equals(variable.SqlType, StringComparison.OrdinalIgnoreCase);
@@ -100,7 +100,10 @@ internal static partial class ProcedureRuntime
                     double large => double.IsFinite(large) ? ToDecimal(large) : null,
                     _ => number ? Convert.ToDecimal(value, culture) : null
                 };
-            case DbType.Double: return value is string digits ? double.Parse(digits, NumberStyles.Float, culture) : number ? Convert.ToDouble(value, culture) : null;
+            case DbType.Double:
+                double floating = value is string digits ? double.Parse(digits, NumberStyles.Float, culture)
+                    : number ? Convert.ToDouble(value, culture) : double.NaN;
+                return double.IsFinite(floating) ? floating : null;
             case DbType.Boolean: return value is string flag ? flag.Trim() switch { "1" => true, "0" => false, var word => bool.Parse(word) } : number ? Convert.ToBoolean(value, culture) : null;
             case DbType.DateTime:
                 DateTime? date = value switch

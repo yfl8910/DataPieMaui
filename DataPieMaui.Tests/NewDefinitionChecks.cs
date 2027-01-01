@@ -51,7 +51,9 @@ internal static class NewDefinitionChecks
                 Check(Script("@a INTEGER, @b INTEGER AS " + query).Contains("SET (@a, @b) = SELECT"), "Assignment: " + query);
             foreach (string query in new[] { "SELECT (@a = 1)", "SELECT 1 WHERE @a = 1", "SELECT Id, @a = 1 FROM Items", "SELECT @a", "SET (@a) = SELECT COUNT(*) FROM Items; SELECT @a" })
                 NewDefinition.Prepare(procedure with { Schema = "" }, "SQLITE", "@a INTEGER AS " + query);
-            Check(Script("@a INTEGER OUTPUT AS SELECT 1").Contains("输出参数"), "Output"); Check(Script("@a hierarchyid AS SELECT 1").Contains("hierarchyid"), "Type"); Script("@a INTEGER, @A TEXT AS SELECT 1"); Script("@a INTEGER = 'x' AS SELECT @a"); Script("AS DROP TABLE Items"); Script("AS IF 1 = 1; SELECT 1");
+            NewDefinition.Prepare(procedure with { Schema = "" }, "SQLITE", "@a INTEGER OUTPUT AS SET @a = 1; RETURN @a;");
+            Script("@a INTEGER OUTPUT OUTPUT AS SELECT 1");
+            Check(Script("@a hierarchyid AS SELECT 1").Contains("hierarchyid"), "Type"); Script("@a INTEGER, @A TEXT AS SELECT 1"); Script("@a INTEGER = 'x' AS SELECT @a"); Script("AS DROP TABLE Items"); Script("AS IF 1 = 1; SELECT 1");
             // Procedures are no longer files.
             foreach (string name in new[] { "a/b", "a:b", "CON", "a.", ".." }) NewDefinition.Prepare(procedure with { Schema = "", Name = name }, "SQLITE", "AS SELECT 1");
             return Task.CompletedTask;
@@ -175,6 +177,13 @@ internal static class NewDefinitionChecks
             var plain = new DefinitionObject("Procedure", "", "Plain"); database.CreateDefinition(plain, "@Unit TEXT = 'kg' AS DECLARE @n INTEGER = 2; UPDATE Items SET Name = @Unit WHERE Id = @n;");
             var issues = new List<MigrationIssue>(); using var plainDb = new System.Data.SQLite.SQLiteConnection(connection); plainDb.Open(); var server = SQLiteProcedureScripts.SqlServerDefinitions(plainDb, issues); Check(server.Count == 1 && server[0].Contains("@Unit NVARCHAR(MAX) = N'kg'") && server[0].Contains("DECLARE @n BIGINT = 2;"), "SQL Server script: " + string.Join(" / ", server.Concat(issues.Select(i => i.ToString()))));
             database.DropDefinition(plain, database.ReadDefinition(plain).Sql);
+            var outputs = new DefinitionObject("Procedure", "", "WithOutput");
+            database.CreateDefinition(outputs, "@a INTEGER OUTPUT AS SET @a = 42; RETURN 7;");
+            var fields = database.ReadProcedureParameters(outputs);
+            var result = database.ExecuteProcedure(outputs, fields, []);
+            Check(fields.Single().Direction == System.Data.ParameterDirection.InputOutput && result.ReturnValue == 7 &&
+                Equals(result.Outputs["@a"], 42L), "SQLite return code or output parameter was lost");
+            database.DropDefinition(outputs, database.ReadDefinition(outputs).Sql);
 
             await browser.SelectAsync(Procedures().Single(p => p.Name == "Add item")); run = browser.DropSelectedAsync(); await Until(() => context.Dialogs.Current != null, "No question"); var question = context.Dialogs.Current!;
             Check(question.Backup != null && question.Sql == changed && question.ChineseMessage!.Contains("中删除存储过程") && question.ChineseMessage.Contains("找回"), "The question: " + question.ChineseMessage); context.Dialogs.Complete(true); await run;
@@ -195,7 +204,7 @@ internal static class NewDefinitionChecks
             string Run(string name, DateTime now)
             {
                 var script = SQLiteProcedureScripts.Load(db, name); var rows = new List<string>(); using var transaction = db.BeginTransaction();
-                SQLiteProcedureScripts.Run(db, transaction, script, SQLiteProcedureScripts.Bind(script, [], now), default, reader => { while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)))); });
+                SQLiteProcedureScripts.RunAt(db, transaction, script.Definition, [], now, reader => { while (reader.Read()) rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i => Convert.ToString(reader[i], System.Globalization.CultureInfo.InvariantCulture)))); });
                 return string.Join(" ", rows);
             }
             foreach (var name in procedures.Select(p => p.Name))
@@ -206,7 +215,7 @@ internal static class NewDefinitionChecks
             Check(Run("Month2", new(2026, 1, 5)) == "202512" && SQLiteProcedureScripts.List(db).Count == 8, "The copies: " + Run("Month2", new(2026, 1, 5)));
             Check(SQLiteProcedureScripts.List(db).Single(p => p.Name == "Part2").ScriptWarning!.Length > 0, "A partial copy looks complete");
             // Their parameters can be changed like those of other procedures.
-            var month = SQLiteProcedureScripts.ReadDefinition(db, "Month"); var saved = SQLiteProcedureScripts.SaveDefinition(db, "Month", month, "@more INTEGER = 5 " + month.Sql); Check(SQLiteProcedureScripts.Load(db, "Month").Metadata.Parameters.Single().Name == "@more" && Run("Month", new(2026, 1, 5)) == "202512", "New parameters: " + saved.Sql);
+            var month = SQLiteProcedureScripts.ReadDefinition(db, "Month"); var saved = SQLiteProcedureScripts.SaveDefinition(db, "Month", month, "@more INTEGER = 5 " + month.Sql); Check(SQLiteProcedureScripts.Load(db, "Month").Parameters.Single().Name == "@more" && Run("Month", new(2026, 1, 5)) == "202512", "New parameters: " + saved.Sql);
             return Task.CompletedTask;
         });
         if (TestServer.Connection() is { Length: > 0 } server) await test("New SQL Server views and procedures use the chosen schema and never replace an object", async () =>

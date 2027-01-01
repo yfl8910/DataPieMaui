@@ -35,7 +35,8 @@ internal static partial class SQLiteProcedureScripts
                     if (local.Offset != 0) initial = "(" + initial + ") + (" + local.Offset.ToString(CultureInfo.InvariantCulture) + ")";
                     declarations.Add("DECLARE " + local.Name + " " + ReverseType(local.Type) + " = " + initial + ";");
                 }
-                string parameters = string.Join(",\n", metadata.Parameters.Select(p => p.Name + " " + ReverseType(p.Type) + (p.HasDefault ? " = " + DefaultLiteral(p) : "")));
+                string parameters = string.Join(",\n", metadata.Parameters.Select(p => p.Name + " " + ReverseType(p.Type)
+                    + (p.HasDefault ? " = " + DefaultLiteral(p) : "") + (p.IsOutput ? " OUTPUT" : "")));
                 result.Add("CREATE OR ALTER PROCEDURE [dbo]." + SqlQueryBuilder.SqlServerName(name) + "\n" + parameters + "\nAS\nBEGIN\nSET NOCOUNT ON;\n" + string.Join("\n", declarations.Concat(assignments)) + "\n" + body + ";\nEND;");
                 issues.Add(new(MigrationKind.Procedure, name, MigrationOutcome.Review, "translated from current SQLite script; review SQL Server type, collation and NULL semantics."));
             }

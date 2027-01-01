@@ -17,7 +17,8 @@ internal static partial class SQLiteProcedureScripts
 {
     internal static Script Parse(string text) => ParseText(text, MigrationMessages.Chinese);
 
-    internal static Script Load(DbConnection db, string name) => Parse(Find(db, name).Definition);
+    internal static SQLiteProcedure Load(DbConnection db, string name) => ProcedureStorage.Exists(db)
+        ? SQLiteProcedures.Load(db, name) : SQLiteProcedure.Load(FilePath(db, null), name);
 
     internal static List<Proc> List(DbConnection db) => Describe(ReadAll(db));
 
@@ -53,20 +54,20 @@ internal static partial class SQLiteProcedureScripts
         return new(stored.Definition, stored.Note ?? "")
         {
             ChineseNotice = stored.Note == null ? "" : "转换说明：" + MigrationMessages.ChineseList(stored.Note) + "。", CanEdit = true, EditRestriction = "",
-            Earlier = ProcedureStorage.ReadHistory(db, name: name).Where(version => version.Definition != stored.Definition).ToList()
+            Earlier = SQLiteProcedures.History(db, name).Where(version => version.Definition != stored.Definition).ToList()
         };
     }
 
-    internal static void Create(DbConnection db, string name, string text) => Change(db, transaction => ProcedureStorage.Create(db, name, text, transaction));
+    internal static void Create(DbConnection db, string name, string text) => Change(db, transaction => SQLiteProcedures.Create(db, name, text, transaction));
 
     internal static ObjectDefinition SaveDefinition(DbConnection db, string name, ObjectDefinition original, string draft)
     {
         Parse(draft);
-        Change(db, transaction => ProcedureStorage.Alter(db, name, draft, original.Sql, transaction));
+        Change(db, transaction => SQLiteProcedures.Alter(db, name, draft, original.Sql, transaction));
         return ReadDefinition(db, name);
     }
 
-    internal static void Delete(DbConnection db, string name, string expected) => Change(db, transaction => ProcedureStorage.Drop(db, name, expected, transaction));
+    internal static void Delete(DbConnection db, string name, string expected) => Change(db, transaction => SQLiteProcedures.Drop(db, name, expected, transaction));
 
     private static ProcedureStorage.Stored Find(DbConnection db, string name) => ProcedureStorage.Exists(db) ? ProcedureStorage.Find(db, name)
         : ReadFiles(db).Found.Find(stored => stored.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? throw new ProcedureNotFoundException(name);

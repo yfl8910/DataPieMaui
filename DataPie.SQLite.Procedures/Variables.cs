@@ -10,7 +10,7 @@ namespace DataPie.SQLite.Procedures;
 /// <summary>Reads the parameters and local variables of a SQL Server procedure.</summary>
 internal static partial class ProcedureRuntime
 {
-    internal static void ReadParameter(TokenReader reader, Metadata metadata)
+    internal static void ReadParameter(TokenReader reader, Metadata metadata, bool allowOutput = false)
     {
         var parameter = new Parameter { Name = reader.Next() };
         reader.Take("AS");
@@ -20,7 +20,8 @@ internal static partial class ProcedureRuntime
         if (reader.Take("=")) SetDefault(parameter, reader.Next(), reader, "Only literal parameter defaults are supported.");
         if (Find(metadata.Parameters, parameter.Name) != null) throw new NotSupportedException("Duplicate parameter.");
         if (parameter.HasDefault) CheckDefault(parameter, "default value");
-        if (reader.Take("OUTPUT") || reader.Take("OUT"))
+        parameter.IsOutput = reader.Take("OUTPUT") || reader.Take("OUT");
+        if (parameter.IsOutput && !allowOutput)
             metadata.Warnings.Add($"Output parameter {parameter.Name} is unavailable; statements using it are skipped.");
         else metadata.Parameters.Add(parameter);
     }

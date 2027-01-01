@@ -2,6 +2,46 @@
 
 在 .NET 11 应用中保存、修改和运行 DataPie SQLite 存储过程。类库使用 ADO.NET，自身不引用 NuGet 包、DataPieCore 或 MAUI。调用方选择 SQLite 驱动，负责打开和关闭连接。SQLite 本身不会因此获得原生 `CALL` 语法。
 
+## 安装和运行
+
+使用 .NET 11。用本地 NuGet 源安装预览包，或使用下面的项目引用。驱动由调用方提供。仓库中的独立示例只引用包，不引用组件源码。
+
+```powershell
+dotnet pack DataPie.SQLite.Procedures -c Release -o ./publish/packages
+dotnet restore DataPie.SQLite.Procedures.Sample --source ./publish/packages --source https://api.nuget.org/v3/index.json
+dotnet run --project DataPie.SQLite.Procedures.Sample -c Release --no-restore
+```
+
+应用中安装本地包可用 `dotnet add package DataPie.SQLite.Procedures --version 0.2.0-preview.1 --source ./publish/packages`。请保持该源在后续还原时可用。
+
+## 按名称执行、输出参数和状态码
+
+```csharp
+using DataPie.SQLite.Procedures;
+using Microsoft.Data.Sqlite;
+
+using var db = new SqliteConnection("Data Source=:memory:");
+db.Open();
+SQLiteProcedures.Create(db, "Quote", """
+    @quantity INT, @cents INT, @total INT OUTPUT AS
+    SET @total = @quantity * @cents;
+    SELECT @total;
+    RETURN 0;
+    """);
+var input = new { quantity = 3, cents = 125 };
+var result = SQLiteProcedures.Execute(db, "Quote", input);
+Console.WriteLine(result.OutputParameters["total"]); // 375
+Console.WriteLine(result.ReturnCode); // 0
+Console.WriteLine(SQLiteProcedures.ExecuteScalar<long>(db, "Quote", input)); // 再执行一次
+```
+
+- 已加载的过程可用 `ExecuteResult` 或 `ExecuteScalar<T>`。新接口接受字典或具有公开属性的对象。原有 `Execute` 仍返回影响行数。
+- `OUTPUT` 和 `OUT` 可传初值。省略时使用默认值，没有默认值则为 NULL。输出字典的键不带 @，忽略大小写。SQL NULL 返回 C# null。
+- `RETURN 整数表达式;` 接受 32 位整数。普通结束或 `RETURN;` 时 ReturnCode 为 0，HasReturnCode 为 false。非零状态码也会正常提交。要撤销修改请使用 RAISE。
+- `ExecuteScalar<T>` 读取第一个结果集的首行首列，空集或 NULL 返回 default(T)。后续语句继续执行，转换失败会撤销本次修改。需要区分 0 和 NULL 时使用可空类型。
+- `DECIMAL(p,s)` 和 `NUMERIC(p,s)` 要求 1 ≤ p ≤ 38，0 ≤ s ≤ p。绑定及赋值时先四舍五入（中点远离零），再检查整数位。实际范围受 .NET decimal 限制。SQLite REAL 运算仍有浮点误差，精确金额宜用整数分并检查范围。
+- 多人编辑时先保存 Load 返回的 Definition，再将它传给 Alter、Drop 或 RenameIfUnchanged。定义已变则收到 DP3003。
+
 ## 引用项目
 
 在调用方的项目中添加项目引用，按实际目录调整相对路径。
@@ -103,14 +143,23 @@ procedure.Execute(db, cancellation: token, interrupt: db.Cancel);
 | 错误 | 原因 |
 | --- | --- |
 | `InvalidInputException` | 定义的写法有误、名称已存在或无效、定义已被别人修改、缺少必填参数，或参数、变量的值无法转换。`ChineseMessage` 为中文说明 |
-| `ArgumentException` | 传入了不存在或重复的参数。`InvalidInputException` 是它的子类 |
+| `ArgumentException` | API 参数错误。`InvalidInputException` 是它的子类 |
 | `KeyNotFoundException` | 没有该名称的过程。实际类型为 `ProcedureNotFoundException`，`ChineseMessage` 为中文说明 |
 | `ProcedureStatementException` | 过程中的某条语句出错。`Line` 是它在定义中的行号，`Statement` 是语句开头，`InnerException` 是驱动的原始错误。它是 `DbException` 的子类 |
 | `ProcedureRaisedException` | 过程用 `RAISE` 主动停止，修改已撤销。`Message` 是过程给出的提示 |
 | `DbException` | 其他数据库错误，例如开始事务时数据库被锁定，由驱动抛出 |
 | `OperationCanceledException` | 已取消 |
 
-转换 SQL Server 对象由应用负责。写法详见[语法与案例](../SQLITE-PROCEDURES.zh-CN.md)。
+通过 `IProcedureError.Code` 判断组件错误。可用时读取 ProcedureName、LineNumber、StatementIndex，行号和语句序号从 1 开始。驱动自身的 ErrorCode 保留原值。取消仍抛出 OperationCanceledException。
+
+| 代码 | 含义 |
+| --- | --- |
+| DP1001 / DP1002 / DP1003 | 定义或输入无效 / 未声明变量 / 重复传参 |
+| DP2001 / DP2002 / DP2003 / DP2004 | 缺少必填参数 / 类型错误 / 小数溢出 / 未知参数 |
+| DP3001 / DP3002 / DP3003 | 过程不存在 / 重名 / 定义冲突 |
+| DP4001 / DP4004 | SQL 语句失败 / RAISE 主动停止 |
+
+转换 SQL Server 对象由应用负责。独立组件只执行可信的 DataPie 定义。
 
 ## 验证
 

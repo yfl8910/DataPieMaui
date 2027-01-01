@@ -10,6 +10,7 @@ internal static partial class ProcedureRuntime
         public string Name { get; set; } = null!;
         public DbType Type { get; set; }
         public bool HasDefault { get; set; }
+        public bool IsOutput { get; set; }
         public string? DefaultValue { get; set; }
         public string? Initializer { get; set; }
         public string? SourceVariable { get; set; }

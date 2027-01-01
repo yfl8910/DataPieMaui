@@ -49,6 +49,13 @@ internal static partial class ProcedureRuntime
             // SQLite does not limit values. SQL Server would cut text to one character here, and round decimals.
             bool unlimited = variable.Size == null && variable.SqlType!.ToLowerInvariant() is "char" or "varchar" or "nchar" or "nvarchar" or "decimal" or "numeric";
             variable.Declared = unlimited ? null : DeclaredType(variable);
+            if (variable.Type == DbType.Decimal && variable.Size != null)
+            {
+                var parts = variable.Size[1..^1].Split(',');
+                if (parts.Length > 2 || !int.TryParse(parts[0], out int precision) || precision is < 1 or > 38 ||
+                    parts.Length == 2 && (!int.TryParse(parts[1], out int scale) || scale < 0 || scale > precision))
+                    throw new InvalidInputException($"Invalid precision or scale for {variable.Name}.", $"{variable.Name} 的精度或小数位数无效。");
+            }
         }
         string body = text[bodyStart..];
         // A copy of a partly converted procedure stays marked.
@@ -63,12 +70,11 @@ internal static partial class ProcedureRuntime
         bool enclosed = reader.Take("(");
         while (reader.AtVariable)
         {
-            ReadParameter(reader, metadata);
+            ReadParameter(reader, metadata, allowOutput: true);
             if (!reader.Take(",")) break;
         }
         if (enclosed && !reader.Take(")")) throw new NotSupportedException("Unsupported parameter list.");
         if (!reader.AtEnd) throw new NotSupportedException("Unsupported parameter or procedure option: " + reader.Next());
-        if (metadata.Warnings.Count > 0) throw new InvalidInputException("SQLite procedures have no output parameters. Return the value with SELECT.", "SQLite 存储过程没有输出参数，请用 SELECT 返回结果。");
         if (metadata.Parameters.Find(p => !Regex.IsMatch(p.Name, @"^@[\p{L}_][\p{L}\p{N}_]*$")) is { } invalid) throw new InvalidInputException("Invalid parameter name: " + invalid.Name, "参数名称无效：" + invalid.Name);
     }
 

@@ -64,5 +64,6 @@ static void Check(DbConnection db)
     StorageChecks.Changes(db);
     StorageChecks.Names(db);
     StorageChecks.Files(db);
+    ResultChecks.RunAll(db);
     Console.WriteLine($"{db.GetType().FullName} passed");
 }

@@ -65,8 +65,7 @@ internal static partial class ProcedureRuntime
                     break;
                 case "RAISE": step = new(StepKind.Raise, "SELECT " + Rest(1), []); break;
                 case "RETURN":
-                    if (tokens.Count > 1) throw Invalid(tokens);
-                    step = new(StepKind.Return, null, []);
+                    step = new(StepKind.Return, tokens.Count == 1 ? null : "SELECT (" + Rest(1) + "\n)", []);
                     break;
                 default: step = new(StepKind.Sql, script[start..end], []); break;
             }
@@ -83,9 +82,11 @@ internal static partial class ProcedureRuntime
         int line = script.LineOf(step);
         string statement = Regex.Replace(script.Sql[step.Start..step.End].Trim(), @"\s+", " ");
         if (statement.Length > 60) statement = statement[..60] + "…";
-        return error is InvalidInputException input
-            ? new InvalidInputException($"Line {line} ({statement}): {input.Message}", $"第 {line} 行（{statement}）：{input.ChineseMessage}", input)
-            : new ProcedureStatementException(line, statement, (DbException)error);
+        int index = script.Steps.IndexOf(step) + 1;
+        if (error is InvalidInputException input)
+            return new InvalidInputException($"Line {line} ({statement}): {input.Message}", $"第 {line} 行（{statement}）：{input.ChineseMessage}", input)
+                { Code = input.Code, LineNumber = line, StatementIndex = index };
+        return new ProcedureStatementException(line, statement, (DbException)error) { StatementIndex = index };
     }
 
     /// <summary>Runs an action that is undone as a whole when it fails, also inside a transaction of the caller.
@@ -134,7 +135,7 @@ internal static partial class ProcedureRuntime
     internal static int Run(DbConnection connection, DbTransaction? transaction, Script script, IEnumerable<IDbDataParameter> bound,
         CancellationToken cancellation, Action<DbDataReader>? read,
         Func<DbCommand, CancellationToken, IDisposable>? interrupt = null,
-        Func<DbDataReader, int, object>? storedValue = null)
+        Func<DbDataReader, int, object>? storedValue = null, ExecutionOutput? output = null)
     {
         var steps = script.Steps;
         var variables = bound.ToDictionary(variable => variable.ParameterName,
@@ -223,8 +224,17 @@ internal static partial class ProcedureRuntime
             {
                 switch (step.Kind)
                 {
-                    case StepKind.Return: return changed;
-                    case StepKind.Raise: throw new ProcedureRaisedException(LastRow(step.Sql!, 1)![0]);
+                    case StepKind.Return:
+                        if (step.Sql != null)
+                        {
+                            object code = LastRow(step.Sql, 1)![0];
+                            if (code is not long and not int || Convert.ToInt64(code) is < int.MinValue or > int.MaxValue)
+                                throw new InvalidInputException("RETURN requires a 32-bit integer.", "RETURN 需要 32 位整数。") { Code = "DP2002" };
+                            if (output != null) output.ReturnCode = Convert.ToInt32(code);
+                        }
+                        goto Completed;
+                    case StepKind.Raise: throw new ProcedureRaisedException(LastRow(step.Sql!, 1)![0])
+                        { LineNumber = script.LineOf(step), StatementIndex = i + 1 };
                     case StepKind.Else: i = step.Next - 1; break;
                     case StepKind.If: if (Convert.ToInt64(LastRow(step.Sql!, 1)![0], CultureInfo.InvariantCulture) == 0) i = step.Next - 1; break;
                     case StepKind.Set or StepKind.Read:
@@ -242,6 +252,13 @@ internal static partial class ProcedureRuntime
             }
             catch (Exception ex) when (ex is DbException or InvalidInputException) { throw At(script, step, ex); }
         }
+        Completed:
+        if (output != null)
+            foreach (var parameter in script.Metadata.Parameters.Where(p => p.IsOutput))
+            {
+                var value = variables[parameter.Name].Value;
+                output.Values.Add(parameter.Name[1..], value is DBNull ? null : value);
+            }
         return changed;
     }
 

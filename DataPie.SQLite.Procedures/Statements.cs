@@ -105,7 +105,7 @@ internal static partial class ProcedureRuntime
         var parameters = script.Metadata.Parameters.Concat(script.Metadata.Locals).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var token in Statements(script.Sql).SelectMany(s => s))
             if (token[0] is '@' or ':' or '$' or '?' && (!parameters.Contains(token) || token[0] != '@'))
-                throw new InvalidInputException("Unknown parameter or variable: " + token + ". Add it before AS, or with DECLARE after AS.", "没有参数或变量 " + token + "。请在 AS 前面添加参数，或在 AS 后面用 DECLARE 声明变量。");
+                throw new InvalidInputException("Unknown parameter or variable: " + token + ". Add it before AS, or with DECLARE after AS.", "没有参数或变量 " + token + "。请在 AS 前面添加参数，或在 AS 后面用 DECLARE 声明变量。") { Code = "DP1002" };
         return parameters;
     }
 }

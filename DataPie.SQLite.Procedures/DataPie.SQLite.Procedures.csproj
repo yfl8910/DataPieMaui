@@ -3,14 +3,19 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.1.0-preview.1</Version>
+    <Version>0.2.0-preview.1</Version>
+    <Authors>DataPie</Authors>
+    <PackageId>DataPie.SQLite.Procedures</PackageId>
+    <PackageTags>sqlite;ado.net;stored-procedures</PackageTags>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>Run DataPie SQLite procedures on an open ADO.NET SQLite connection.</Description>
   </PropertyGroup>
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Update="README.en.md" Pack="true" PackagePath="/" />
     <InternalsVisibleTo Include="DataPieCore" />
-    <InternalsVisibleTo Include="DataPieMaui.UI" />
-    <InternalsVisibleTo Include="DataPieMaui.Tests" />
   </ItemGroup>
 </Project>

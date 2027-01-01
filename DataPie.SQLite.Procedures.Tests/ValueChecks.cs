@@ -159,6 +159,12 @@ internal static class ValueChecks
             }
             Throws<DbException>(() => SQLiteProcedure.Parse("AS WITH c AS (SELECT 2 AS id) INSERT INTO t SELECT id FROM c;").Execute(other));
             Run(writer, "COMMIT");
+            SQLiteProcedures.Create(writer, "Concurrent", "AS SELECT 1;");
+            var stale = SQLiteProcedures.Load(other, "Concurrent").Definition;
+            SQLiteProcedures.Alter(writer, "Concurrent", "AS SELECT 2;", stale);
+            Same("DP3003", Throws<InvalidInputException>(() => SQLiteProcedures.RenameIfUnchanged(other, "Concurrent", "Wrong", stale)).Code);
+            Same("DP3003", Throws<InvalidInputException>(() => SQLiteProcedures.Alter(other, "Concurrent", "AS SELECT 3;", stale)).Code);
+            Same(2, SQLiteProcedures.ExecuteScalar<int>(other, "Concurrent"));
             Same(1, SQLiteProcedure.Parse("AS DECLARE @n INT; SET @n = 1; WITH c AS (SELECT 2 AS id) INSERT INTO t SELECT id FROM c;").Execute(other));
         }
         finally { File.Delete(file); }
