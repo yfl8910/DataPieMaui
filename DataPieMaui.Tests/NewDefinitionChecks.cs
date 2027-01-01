@@ -139,7 +139,7 @@ internal static class NewDefinitionChecks
             form.Name = "Add item"; form.Body = "    -- What to add\n    @Id INTEGER,\n    @Name TEXT = 'it''s', @Price DECIMAL = 1.25\nAS -- body\nDECLARE @Next INTEGER = @Id + 1;\n\n-- Two rows\nINSERT INTO Items VALUES(@Id, @Nme, @Price);\nIF @Id > 5;\n    INSERT INTO Items VALUES(@Next, 'next', NULL);\nEND IF;\n";
             form.Review(); Check(form.Error == null && form.ReviewSql!.StartsWith("CREATE PROCEDURE \"Add item\"\n"), "Review: " + form.Error); await form.CreateAsync();
             Check(form.Error?.Chinese().Contains("@Nme") == true && Rows("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '_datapie%'") == "0" && form.Body.Contains("@Nme"), "An unknown parameter was accepted: " + form.Error);
-            string text = form.Body = form.Body.Replace("@Nme", "@Name"); form.Review(); await form.CreateAsync(); Check(form.Error == null, "Not created: " + form.Error); context.Dialogs.Complete(true); await run;
+            string text = form.Body = form.Body.Replace("@Nme", "@Name"); await form.CreateAsync(); Check(form.Error == null, "Not created: " + form.Error); context.Dialogs.Complete(true); await run;
             var item = browser.Selected!; Check(item is { Kind: "Procedure", Name: "Add item", HasParameters: true } && Rows("SELECT COUNT(*) FROM Items") == "0", "The procedure is not selected, or it ran: " + context.State.Status);
 
             using var database = (SQLiteDbAccess)DbAccessFactory.Create(connection, "SQLITE");
@@ -151,11 +151,11 @@ internal static class NewDefinitionChecks
             // Editing keeps every character, and may change the parameters.
             var original = database.ReadDefinition(item); Check(original.Sql == text && original.CanEdit, "The text differs: " + original.Sql);
             var editor = new DefinitionEditorSession(item, original, "test", (before, draft) => Task.FromResult(database.SaveDefinition(item, before, draft)), draft => SQLiteDefinitionValidator.Prepare(item, draft));
-            editor.BeginEdit(); editor.Draft = text.Replace("@Price DECIMAL = 1.25", "@Price DECIMAL = 9, @Unit TEXT = 'kg'").Replace("VALUES(@Id, @Name", "VALUES(@Id, @Name || @Unit"); string changed = editor.Draft; editor.Review(); await editor.ConfirmSaveAsync();
+            editor.BeginEdit(); editor.Draft = text.Replace("@Price DECIMAL = 1.25", "@Price DECIMAL = 9, @Unit TEXT = 'kg'").Replace("VALUES(@Id, @Name", "VALUES(@Id, @Name || @Unit"); string changed = editor.Draft; await editor.SaveAsync();
             Check(!editor.Editing && database.ReadDefinition(item).Sql == changed && database.ReadProcedureParameters(item).Count == 4, "Not saved: " + editor.Error); Run("Add item", ("@Id", 1L)); Check(Rows("SELECT Name, Price FROM Items WHERE Id = 1") == "it'skg|9", "The changed procedure: " + Rows("SELECT Name, Price FROM Items WHERE Id = 1"));
             editor.BeginEdit(); editor.FormatDraft(); SQLiteDefinitionValidator.Prepare(item, editor.Draft);
 
-            await browser.SelectAsync(item); run = browser.CopySelectedAsync(); form = await Show(run); Check(form is { Name: "Add item_copy", UsesOriginal: false } && form.Body == changed, "The copy: " + form.Body); form.Review(); await form.CreateAsync(); Check(form.Error == null, "Not copied: " + form.Error); context.Dialogs.Complete(true); await run;
+            await browser.SelectAsync(item); run = browser.CopySelectedAsync(); form = await Show(run); Check(form is { Name: "Add item_copy", UsesOriginal: false } && form.Body == changed, "The copy: " + form.Body); await form.CreateAsync(); Check(form.Error == null, "Not copied: " + form.Error); context.Dialogs.Complete(true); await run;
             Check(Procedures().Length == 2, "Procedures: " + Procedures().Length);
             // A procedure without IF can also become a SQL Server script.
             // The example of the user guide.

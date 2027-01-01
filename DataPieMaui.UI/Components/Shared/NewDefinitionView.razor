@@ -11,38 +11,47 @@ else if (Form.ReviewSql is { } sql)
 {
     <p>@(Form.Kind == "View" ? L("This SQL creates the view. No data changes.", "将用以下 SQL 创建视图，不会修改数据。") : Form.IsScript ? L("The procedure is saved in the database. It does not run now.", "存储过程将保存在数据库中，不会运行它。") : L("This SQL creates the procedure. It does not run it.", "将用以下 SQL 创建存储过程，不会运行它。"))</p>
     <SqlDefinitionView Sql="@sql" />
-    <div class="actions dialog-actions"><button type="button" data-dismiss disabled="@Form.Running" @onclick="Form.Back">@L("Back to editing", "返回编辑")</button><button type="button" class="primary" data-accept disabled="@Form.Running" @onclick="CreateAsync">@(Form.Running ? L("Creating…", "正在创建…") : L("Create", "创建"))</button></div>
+    <div class="actions dialog-actions"><button type="button" data-dismiss disabled="@Form.Running" @onclick="Form.Back">@L("Back to editing", "返回编辑")</button><button type="button" class="primary" data-accept disabled="@Form.Running" @onclick="CreateAsync">@CreateLabel</button></div>
 }
 else
 {
     <div class="new-definition-name">
         @if (Form.Schemas.Count > 0)
         {
-            <label>@L("Schema", "架构")<select data-new-schema @bind="Form.Schema">@foreach (string schema in Form.Schemas) { <option value="@schema">@schema</option> }</select></label>
+            <label>@L("Schema", "架构")<select data-new-schema disabled="@Form.Running" @bind="Form.Schema">@foreach (string schema in Form.Schemas) { <option value="@schema">@schema</option> }</select></label>
         }
-        <label>@L("Name", "名称")<input type="text" data-new-name data-autofocus spellcheck="false" autocomplete="off" maxlength="128" @bind="Form.Name" @bind:event="oninput" /></label>
+        <label>@L("Name", "名称")<input type="text" data-new-name disabled="@Form.Running" data-autofocus spellcheck="false" autocomplete="off" maxlength="128" @bind="Form.Name" @bind:event="oninput" /></label>
     </div>
     <div class="sql-field definition-field @(Form.CopyOf != null || Form.IsScript ? "with-notes" : "")">
         <code class="new-definition-header" title="@Form.Header">@Form.Header</code>
-        <SqlCodeEditor Label="@(Form.Kind == "View" ? L("Query of the view", "视图的查询") : L("Parameters and statements", "参数和语句"))" Value="@Form.Body" SaveValue="SaveBody"
+        <SqlCodeEditor Label="@(Form.Kind == "View" ? L("Query of the view", "视图的查询") : L("Parameters and statements", "参数和语句"))" Value="@Form.Body" SaveValue="SaveBody" Busy="@Form.Running"
                        Placeholder="@(Form.Kind == "View" ? L("SELECT … FROM …", "SELECT … FROM …") : "AS")" />
     </div>
     @if (Form.IsScript)
     {
-        <p class="object-browser-note" data-script-help>@L("Parameters come before AS, variables directly after it: DECLARE @n INTEGER = 0; Then use SELECT, INSERT, UPDATE and DELETE, SET @n = …; and IF condition; … ELSE; … END IF; RAISE 'message'; stops with an error. End each statement with a semicolon. If the procedure fails, nothing is changed.", "参数写在 AS 前面，变量紧跟在 AS 后面：DECLARE @n INTEGER = 0; 然后写 SELECT、INSERT、UPDATE、DELETE，也可以用 SET @n = …; 和 IF 条件; … ELSE; … END IF; 需要报错并停止时写 RAISE '提示'; 每条语句以分号结尾。运行失败时不会修改任何数据。")</p>
+        <details class="object-browser-note" data-script-help>
+            <summary>@L("Syntax help", "语法帮助")</summary>@L("Parameters come before AS, variables directly after it: DECLARE @n INTEGER = 0; Then use SELECT, INSERT, UPDATE and DELETE, SET @n = …; and IF condition; … ELSE; … END IF; RAISE 'message'; stops with an error. End each statement with a semicolon. If the procedure fails, nothing is changed.", "参数写在 AS 前面，变量紧跟在 AS 后面：DECLARE @n INTEGER = 0; 然后写 SELECT、INSERT、UPDATE、DELETE，也可以用 SET @n = …; 和 IF 条件; … ELSE; … END IF; 需要报错并停止时写 RAISE '提示'; 每条语句以分号结尾。运行失败时不会修改任何数据。")
+        </details>
     }
     @if (Form.CopyOf != null)
     {
-        <p class="object-browser-note">@(Form.Kind == "View" ? L("The original does not change. Its permissions, indexes and triggers are not copied.", "原视图不会改变，它的权限、索引和触发器不会一起复制。") : Form.IsScript ? L("The original does not change.", "原存储过程不会改变。") : L("The original does not change. Its permissions are not copied.", "原存储过程不会改变，它的权限不会一起复制。"))</p>
+        <p class="object-browser-note">@(Form.Kind == "View" ? L("The original does not change. Its permissions, indexes and triggers are not copied.", "原视图不会改变，它的权限、索引和触发器不会一起复制。") : Form.IsScript ? L("Creating a copy does not run the procedure or change the original.", "创建副本不会执行存储过程，也不会修改原存储过程。") : L("The original does not change. Its permissions are not copied.", "原存储过程不会改变，它的权限不会一起复制。"))</p>
         @if (Form.UsesOriginal) { <p class="object-browser-note" data-uses-original role="status"><strong>@L($"The text still contains the name {Form.CopyOf.Name}. Check whether the copy should use its own name there.", $"内容中仍有原名称 {Form.CopyOf.Name}，请检查是否需要改成新名称。")</strong></p> }
     }
-    <div class="actions dialog-actions"><button type="button" data-dismiss @onclick="CloseAsync">@L("Cancel", "取消")</button><button type="button" class="primary" data-review disabled="@(string.IsNullOrWhiteSpace(Form.Name) || string.IsNullOrWhiteSpace(Form.Body))" @onclick="Form.Review">@L("Review SQL", "查看 SQL")</button></div>
+    <div class="actions dialog-actions">
+        <button type="button" data-dismiss disabled="@Form.Running" @onclick="CloseAsync">@L("Cancel", "取消")</button>
+        <button type="button" data-review disabled="@(!Form.CanCreate)" @onclick="Form.Review">@L("Preview SQL", "预览 SQL")</button>
+        <button type="button" class="primary" data-accept data-definition-save title="Ctrl+S" disabled="@(!Form.CanCreate)" @onclick="CreateAsync">@CreateLabel</button>
+    </div>
 }
 @code {
+    private string CreateLabel => Form.Running ? L("Creating…", "正在创建…") :
+        Form.CopyOf == null ? L("Create", "创建") : L("Create copy", "创建副本");
     private void SaveBody(string value) { Form.Body = value; StateHasChanged(); }
     private async Task CloseAsync() { if (Form.RequestClose()) await OnComplete.InvokeAsync(false); }
     private async Task CreateAsync()
     {
+        if (!Form.CanCreate) return;
         await Form.CreateAsync();
         if (Form.Created != null) await OnComplete.InvokeAsync(true);
     }

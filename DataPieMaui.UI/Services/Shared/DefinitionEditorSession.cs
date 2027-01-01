@@ -104,6 +104,13 @@ public sealed class DefinitionEditorSession(
     {
         draft = Original.Sql; Editing = false; ReviewSql = null; Error = ""; DiscardAction = null;
     }
+    public Task SaveAsync()
+    {
+        if (!Editing || Saving || !Dirty || DiscardAction != null || !Original.CanEdit) return Task.CompletedTask;
+        Review();
+        return ConfirmSaveAsync();
+    }
+
     public async Task ConfirmSaveAsync()
     {
         if (Saving || ReviewSql is not { } sql || !Original.CanEdit || DiscardAction != null) return;

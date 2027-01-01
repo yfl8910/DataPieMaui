@@ -75,7 +75,7 @@
 .sql-field > .sql-code-box { flex:none; height:230px; resize:vertical; }
 .saved-sql-field > .sql-code-box { height:170px; }
 .definition-field > .sql-code-box { height:38vh; min-height:180px; }
-.definition-field.with-notes > .sql-code-box { height:28vh; min-height:150px; }
+.definition-field.with-notes > .sql-code-box { height:36vh; min-height:150px; }
 .sql-line-numbers { position:sticky; left:0; z-index:2; display:flex; flex-direction:column; flex:none; min-width:3em; min-height:100%; padding:10px 8px; text-align:right; background:var(--bg); color:var(--muted); font:13px/22px Consolas,monospace; user-select:none; }
 .sql-code-layer { position:relative; flex:1 0 auto; width:max-content; min-height:100%; }
 .sql-code-layer pre, .sql-code-layer textarea.sql-code-input { margin:0; padding:10px; font:13px/22px Consolas,monospace; tab-size:4; white-space:pre; letter-spacing:normal; }

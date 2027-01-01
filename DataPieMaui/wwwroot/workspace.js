@@ -9,8 +9,20 @@ window.dataPie = {
         });
         dialog.showModal();
         (dialog.querySelector('[data-autofocus]') || dialog.querySelector('[data-dismiss]') || dialog.querySelector('[data-accept]')).focus();
+        const name = dialog.querySelector("[data-new-name]");
+        if (name?.value) name.select();
     }
 };
+
+// Handle the shortcut before the SQL editor's file-save handler.
+document.addEventListener("keydown", event => {
+    if (!event.ctrlKey || event.code !== "KeyS" || event.shiftKey || event.altKey || event.isComposing) return;
+    const save = event.target.closest("dialog[open]")?.querySelector("[data-definition-save]");
+    if (!save) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat && !save.disabled) save.click();
+}, true);
 
 // Escape dismisses only the top dialog. The browser itself can close several at once, without asking the page.
 document.addEventListener("keydown", event => {

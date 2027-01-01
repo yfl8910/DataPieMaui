@@ -15,7 +15,7 @@ public sealed class NewDefinitionForm(string kind, string databaseType, string d
     /// <summary>Whether a copied procedure still uses the original, for example because it calls itself.</summary>
     public bool UsesOriginal => Kind == "Procedure" && !IsScript && CopyOf != null && NewDefinition.Mentions(Body, CopyOf.Name);
     public string Kind { get; } = kind;
-    /// <summary>Whether this is a SQLite procedure, which is a file beside the database.</summary>
+    /// <summary>Whether this is a SQLite procedure, stored in the database.</summary>
     public bool IsScript => Kind == "Procedure" && databaseType == DatabaseTypes.SQLite;
     public string Database { get; } = database;
     /// <summary>The schemas to choose from. Empty for SQLite.</summary>
@@ -38,6 +38,9 @@ public sealed class NewDefinitionForm(string kind, string databaseType, string d
     public DefinitionObject? Created { get; private set; }
     public event Action? BecameIdle;
 
+    public bool CanCreate => !Running && !ConfirmDiscard && Created == null &&
+        !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Body);
+
     public void Review()
     {
         if (Running) return;
@@ -57,10 +60,16 @@ public sealed class NewDefinitionForm(string kind, string databaseType, string d
 
     public async Task CreateAsync()
     {
-        if (Running || ReviewSql == null || Created != null) return;
+        if (!CanCreate) return;
         Running = true; Error = null;
         var target = Target;
-        try { await create(target, Body); Created = target; }
+        try
+        {
+            var body = Body;
+            NewDefinition.Prepare(target, databaseType, body, copied);
+            await create(target, body);
+            Created = target;
+        }
         catch (Exception ex) { Error = ex; ReviewSql = null; }
         finally { Running = false; BecameIdle?.Invoke(); }
     }
